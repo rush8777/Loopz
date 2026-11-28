@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Disposable invoice test app</title>
+  <style>
+    body { font: 16px system-ui; margin: 48px; color: #19233a; }
+    main { max-width: 600px; }
+    form { display: grid; gap: 30px; justify-items: start; }
+    nav { display: flex; gap: 24px; }
+  </style>
+</head>
+<body>
+<nav><a href="/guidance/home">Home</a><a href="/guidance/invoices">Invoices</a></nav>
+<main id="app"></main>
+<script type="module">
+  import { createAnalytics } from "/dist/sdk.esm.js";
+  const url = new URL(location.href);
+  const site = url.searchParams.get("site") ?? sessionStorage.getItem("guidance-test-site");
+  if (site) sessionStorage.setItem("guidance-test-site", site);
+  const app = document.querySelector("#app");
+  const analytics = createAnalytics({
+    siteId: site, endpoint: "http://127.0.0.1:4310",
+    autocapture: { click: false, scroll: false, rageClick: false },
+  });
+  window.analytics = analytics;
+  function render() {
+    if (location.pathname === "/guidance/invoices") {
+      app.innerHTML = '<h1>Invoices</h1><a id="new-invoice" href="/guidance/new-invoice">New invoice</a>';
+    } else if (location.pathname === "/guidance/new-invoice") {
+      if (location.hash !== "#/details") {
+        app.innerHTML = '<h1>New invoice</h1><button id="details">Invoice details</button>';
+        app.querySelector("#details").onclick = () => { location.hash = "/details"; };
+      } else {
+        app.innerHTML = '<h1>Invoice details</h1><form><label>Customer <input id="customer" required></label><button id="save-invoice">Save invoice</button></form><p role="status" id="notice"></p>';
+        app.querySelector("form").onsubmit = event => {
+          event.preventDefault();
+          sessionStorage.setItem("test-invoice-saved", "yes");
+          document.querySelector("#notice").textContent = "Invoice saved by the host app";
+          analytics.event("test_invoice_saved");
+        };
+      }
+    } else {
+      app.innerHTML = "<h1>Billing home</h1>";
+    }
+  }
+  addEventListener("hashchange", render);
+  render();
+</script>
+</body>
+</html>

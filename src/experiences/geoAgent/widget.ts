@@ -1,24 +1,30 @@
-import type { DeliveredGeoAgent, GeoAgentMountOptions, GeoAgentRuntime } from "./types";
+import { completedActions } from "./actions";
+import { applyThemeStyles } from "../runtime/ThemeStyles";
+export { createGeoGuidance } from "../runtime/GeoGuidance";
+import type { DeliveredGeoAgent, GeoAgentMountOptions, GeoAgentRuntime, GuideRecommendationAction, GuidanceStatus } from "./types";
 
 interface Citation { documentId: string; title: string; url: string | null }
-interface Answer { schemaVersion: number; messageId: string; message: string; citations: Citation[] }
+interface Answer { schemaVersion: number; messageId: string; message: string; citations: Citation[]; actions?: unknown }
 interface Turn { requestId: string; question: string; answer?: Answer; partial?: string; feedback?: string; error?: string }
 interface StoredSession { token: string; verified: boolean; conversationId?: string }
 
 const styles = `
 :host{all:initial;position:fixed;bottom:max(16px,env(safe-area-inset-bottom));right:16px;z-index:2147481000;color-scheme:light;font:14px/1.45 system-ui,sans-serif;--bg:#fff;--ink:#182238;--muted:#556275;--border:#dce2eb;--surface:#eff3f8;color:var(--ink)}
+:host([data-movcues-themed]){--bg:var(--movcues-bg);--ink:var(--movcues-fg);--muted:var(--movcues-muted);--border:var(--movcues-border);--surface:var(--movcues-surface);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body)}
 :host([data-side="bottom-left"]){right:auto;left:16px}
 :host([data-theme="dark"]){color-scheme:dark;--bg:#171c28;--ink:#f2f5ff;--muted:#b2bdd1;--border:#404a5b;--surface:#272f40}
 @media(prefers-color-scheme:dark){:host([data-theme="system"]){color-scheme:dark;--bg:#171c28;--ink:#f2f5ff;--muted:#b2bdd1;--border:#404a5b;--surface:#272f40}}
+:host([data-movcues-themed]) :where(section){width:min(var(--movcues-theme-width,368px),calc(100vw - 32px))}
+:host([data-movcues-themed]) h2{font-family:var(--movcues-font-heading);font-size:var(--movcues-font-heading-size);font-weight:var(--movcues-font-heading-weight);line-height:var(--movcues-font-heading-line-height)}
 *{box-sizing:border-box} [hidden]{display:none!important}
-button,input{font:inherit} button{cursor:pointer;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--ink);padding:5px 9px}
-button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
+button,input{font:inherit} button{cursor:pointer;border:1px solid var(--border);border-radius:var(--movcues-secondary-radius,var(--movcues-button-radius,7px));background:var(--movcues-secondary-bg,var(--bg));color:var(--movcues-secondary-fg,var(--ink));min-height:var(--movcues-secondary-height,auto);padding:5px 9px}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--movcues-focus,var(--brand));outline-offset:3px}
 button:disabled{cursor:default;opacity:.58} a{color:inherit} img{object-fit:cover;border-radius:50%}
 .launcher{margin-left:auto;display:grid;place-items:center;min-width:52px;min-height:52px;padding:10px 15px;border-radius:999px;background:var(--brand);color:var(--on-brand);border:none;box-shadow:0 4px 18px #1422374d}
 :host([data-side="bottom-left"]) .launcher{margin-left:0}
-section{width:min(368px,calc(100vw - 32px));height:min(540px,calc(100vh - 94px));height:min(540px,calc(100dvh - 94px));display:grid;grid-template-rows:auto 1fr auto;overflow:hidden;margin-bottom:10px;background:var(--bg);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 36px #111c303b}
+section{width:min(368px,calc(100vw - 32px));height:min(540px,calc(100vh - 94px));height:min(540px,calc(100dvh - 94px));display:grid;grid-template-rows:auto 1fr auto auto;overflow:hidden;margin-bottom:10px;background:var(--bg);border:1px solid var(--border);border-radius:var(--movcues-theme-radius,14px);box-shadow:var(--movcues-theme-shadow,0 12px 36px #111c303b)}
 header{display:flex;align-items:center;gap:8px;padding:11px 12px;border-bottom:2px solid var(--brand)} h2{margin:0;min-width:0;flex:1;font-size:15px;overflow-wrap:anywhere}
-.messages{overflow:auto;padding:12px;display:flex;flex-direction:column;gap:9px}
+.messages{overflow:auto;padding:var(--movcues-theme-spacing,12px);display:flex;flex-direction:column;gap:9px}
 .messages p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .question,.response{border-radius:10px;padding:8px 10px}
 .question{align-self:flex-end;max-width:88%;background:var(--surface)}
@@ -28,8 +34,12 @@ header{display:flex;align-items:center;gap:8px;padding:11px 12px;border-bottom:2
 .actions{margin-top:7px;display:flex;flex-wrap:wrap;gap:5px}.actions button{font-size:12px}
 [aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--brand)}
 footer{border-top:1px solid var(--border);padding:9px 10px}
-form{display:flex;gap:5px} input{width:100%;min-width:0;border:1px solid var(--border);background:var(--bg);color:var(--ink);border-radius:8px;padding:7px}
+form{display:flex;gap:5px} input{width:100%;min-width:0;border:1px solid var(--border);background:var(--movcues-input-bg,var(--bg));color:var(--movcues-input-fg,var(--ink));border-radius:var(--movcues-input-radius,8px);min-height:var(--movcues-input-height,auto);padding:7px}
 .status{margin:4px 0 0;font-size:12px;color:var(--muted);min-height:1em}.warning{color:var(--ink)}
+.guidance{padding:8px 12px;border-top:1px solid var(--border);font-size:.82em}
+.guidance p{margin:0 0 5px}.guidance button{margin:2px 4px 2px 0}
+.guide-action,button[type="submit"]{background:var(--movcues-primary-bg,var(--brand));color:var(--movcues-primary-fg,var(--on-brand));border-radius:var(--movcues-primary-radius,var(--movcues-button-radius,7px));min-height:var(--movcues-primary-height,auto)}
+
 `;
 
 function create<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string) {
@@ -65,6 +75,13 @@ function usable(session: StoredSession) {
 class GeoRequestError extends Error {
   constructor(readonly code: string, readonly status: number) { super(code); }
 }
+
+const guidanceLive = (state: GuidanceStatus["state"]) => ["starting", "navigate", "started", "waiting"].includes(state);
+const guidanceMessage: Partial<Record<GuidanceStatus["state"], string>> = {
+  starting: "Preparing walkthrough…", waiting: "The walkthrough is waiting for the next step.",
+  completed: "Your walkthrough is complete.", cancelled: "The walkthrough was cancelled.",
+  expired: "This walkthrough expired. Ask for fresh guidance.",
+};
 
 async function readFrames(response: Response, onDelta: (text: string) => void): Promise<Answer> {
   if (!response.body) throw new Error("empty_response");
@@ -111,6 +128,12 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private panel = create("section");
   private messages = create("div", undefined, "messages");
   private status = create("p", "", "status");
+  private guidancePanel = create("div", undefined, "guidance");
+  private guidance: GuidanceStatus = { state: "idle" };
+  private conflict?: GuideRecommendationAction;
+  private acceptedActions = new Set<string>();
+  private actionPending = false;
+  private hasStartedGuidance = false;
   private announcement = create("span");
   private input = create("input");
   private submitButton = create("button", "Send");
@@ -130,7 +153,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
 
   constructor(private delivery: DeliveredGeoAgent, private options: GeoAgentMountOptions) {
     const { appearance, persistence } = delivery.configuration;
-    this.storageKey = persistence === "tab" ? `movcues:geo-agent:${JSON.stringify([options.siteId, delivery.id, delivery.versionId, options.ownerKey])}` : null;
+    this.storageKey = !options.preview && persistence === "tab" ? `movcues:geo-agent:${JSON.stringify([options.siteId, delivery.id, delivery.versionId, options.ownerKey])}` : null;
     this.base = `${options.apiBase.replace(/\/$/, "")}/public/sites/${encodeURIComponent(options.siteId)}/geo-agent/${encodeURIComponent(delivery.id)}`;
     try {
       if (this.storageKey) {
@@ -138,6 +161,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
         if (data && typeof data.token === "string") this.session = data;
       }
     } catch { /* Storage may be unavailable. */ }
+    this.session ??= options.guidanceVisitor ?? null;
     const root = this.host.attachShadow({ mode: "open" });
     this.host.dataset.movcuesGeoAgent = delivery.id;
     this.host.dataset.private = "";
@@ -146,6 +170,12 @@ class GeoAgentWidget implements GeoAgentRuntime {
     const color = /^#[0-9a-f]{6}$/i.test(appearance.brandColor) ? appearance.brandColor : "#2563eb";
     this.host.style.setProperty("--brand", color);
     this.host.style.setProperty("--on-brand", onBrand(color));
+    const theme = delivery.configuration.theme;
+    if (theme) {
+      this.host.dataset.movcuesThemed = "";
+      applyThemeStyles(this.host, { width: "md", theme: { siteTheme: theme, spacing: theme.spacing,
+        primary: color, background: theme.colors.background, foreground: theme.colors.text, borderRadius: "md" } });
+    }
     const style = create("style", styles);
     this.launcher.textContent = appearance.launcher === "label" ? appearance.launcherLabel : "💬";
     this.launcher.setAttribute("aria-label", `Chat with ${appearance.name}`);
@@ -153,7 +183,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.launcher.setAttribute("aria-controls", "geo-agent-panel");
     this.launcher.addEventListener("click", () => this.toggle(this.panel.hidden));
     this.panel.id = "geo-agent-panel";
-    this.panel.hidden = true;
+    this.panel.hidden = !options.preview;
     this.panel.setAttribute("role", "dialog");
     this.panel.setAttribute("aria-labelledby", "geo-agent-title");
     const header = create("header");
@@ -195,7 +225,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.announcement.setAttribute("role", "status");
     this.announcement.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
     footer.append(form, this.status, this.announcement);
-    this.panel.append(header, this.messages, footer);
+    this.panel.append(header, this.messages, this.guidancePanel, footer);
     this.panel.addEventListener("keydown", event => {
       if (event.key === "Escape" && !event.defaultPrevented) {
         event.preventDefault();
@@ -203,9 +233,27 @@ class GeoAgentWidget implements GeoAgentRuntime {
         this.toggle(false);
       }
     });
+    if (options.preview) {
+      this.input.disabled = true;
+      this.submitButton.disabled = true;
+      this.launcher.disabled = true;
+      this.newButton.disabled = true;
+      close.disabled = true;
+      this.turns = [{ requestId: "preview", question: "How do I create an invoice?",
+        answer: { schemaVersion: 1, messageId: "preview", message: "Open Billing and create a new invoice.", citations: [] } }];
+    }
     this.render();
+    if (options.guidance) this.guidanceChanged(options.guidance.status(), false);
     root.append(style, this.panel, this.launcher);
     (document.body ?? document.documentElement).append(this.host);
+  }
+
+  revokeGuidance() {
+    const session = this.session;
+    if (!this.options.guidance || !session?.conversationId || !session.token) return;
+    void fetch(`${this.base}/conversations/${encodeURIComponent(session.conversationId)}/guidance/revoke?${new URLSearchParams({ url: location.href })}`, {
+      method: "POST", credentials: "omit", keepalive: true, headers: { authorization: `Bearer ${session.token}` },
+    }).catch(() => {});
   }
 
   destroy(clearPersistence = false) {
@@ -244,6 +292,10 @@ class GeoAgentWidget implements GeoAgentRuntime {
           const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId)}`);
           const history = await response.json() as { messages: { messageId: string; question: string; answer: Answer; feedback?: string }[] };
           this.turns = (history.messages ?? []).map(item => ({ requestId: item.messageId, question: item.question, answer: item.answer, feedback: item.feedback }));
+          const last = (history as { guidance?: GuidanceStatus }).guidance;
+          if (last && ["completed", "cancelled", "failed", "expired"].includes(last.state) && !guidanceLive(this.guidance.state)) {
+            this.guidanceChanged(last, false);
+          }
         } catch (error) {
           if (!(error instanceof GeoRequestError) || error.code !== "conversation_not_found") throw error;
           delete session.conversationId;
@@ -366,7 +418,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   }
 
   private newConversation() {
-    if (this.pending || this.opening) return;
+    if (this.pending || this.opening || guidanceLive(this.guidance.state)) return;
     if (this.session) delete this.session.conversationId;
     this.persist();
     this.turns = [];
@@ -390,6 +442,81 @@ class GeoAgentWidget implements GeoAgentRuntime {
       this.render();
       this.setStatus("Feedback saved.");
     } catch { this.setStatus("Couldn’t save feedback. Try again."); }
+  }
+
+  guidanceChanged(status: GuidanceStatus, managePanel = true) {
+    if (this.destroyed) return;
+    const wasLive = guidanceLive(this.guidance.state);
+    this.guidance = status;
+    this.renderGuidance();
+    this.render();
+    this.updateControls();
+    if (!managePanel) return;
+    if (status.state === "started" && !this.hasStartedGuidance) {
+      this.hasStartedGuidance = true;
+      if (this.delivery.configuration.guidance?.collapseOnStart && !this.panel.hidden) this.toggle(false);
+    }
+    if (wasLive && !guidanceLive(status.state)) {
+      this.hasStartedGuidance = false;
+      if (this.delivery.configuration.guidance?.reopenOnEnd && this.panel.hidden) this.toggle(true);
+    }
+  }
+
+  private renderGuidance() {
+    this.guidancePanel.replaceChildren();
+    const status = this.guidance;
+    let message = guidanceMessage[status.state];
+    if (status.state === "navigate") message = `This walkthrough starts at ${status.path ?? "another page"}.`;
+    if (status.state === "started") message = status.step && status.total ? `Walkthrough in progress · Step ${status.step} of ${status.total}` : "Walkthrough in progress";
+    if (status.state === "failed") message = status.failure === "missing_target" ? "I couldn’t find the next element."
+      : status.failure === "unavailable" ? "The guide is no longer available." : "The walkthrough couldn’t continue. Ask for fresh guidance.";
+    if (this.conflict) {
+      const action = this.conflict;
+      const keep = button("Continue current guide");
+      const change = button("Switch guide");
+      const notice = create("p", "A different guide is already active.");
+      keep.addEventListener("click", () => { this.conflict = undefined; this.renderGuidance(); this.input.focus(); });
+      change.addEventListener("click", () => { this.conflict = undefined; void this.startGuidance(action, true); });
+      this.guidancePanel.append(notice, keep, change);
+    } else if (message) {
+      const notice = create("p", message);
+      notice.setAttribute("role", "status");
+      this.guidancePanel.append(notice);
+    }
+    if (status.state === "navigate") {
+      const navigate = button("Go to start page", "guide-action");
+      navigate.addEventListener("click", () => this.options.guidance?.navigate());
+      this.guidancePanel.append(navigate);
+    }
+    if (guidanceLive(status.state)) {
+      const cancel = button("Cancel walkthrough");
+      cancel.addEventListener("click", () => this.options.guidance?.cancel());
+      this.guidancePanel.append(cancel);
+    }
+    this.guidancePanel.hidden = !this.guidancePanel.childElementCount;
+  }
+
+  private async startGuidance(action: GuideRecommendationAction, replace = false) {
+    if (this.actionPending || guidanceLive(this.guidance.state) || !this.options.guidance) return;
+    if (action.expiresAt <= Date.now()) { this.setStatus("This recommendation expired. Ask for fresh guidance."); return; }
+    this.actionPending = true;
+    this.render();
+    this.setStatus("Checking guide availability…");
+    try {
+      const session = await this.authenticate();
+      if (!session.conversationId || this.destroyed) return;
+      const result = await this.options.guidance.start({ actionId: action.actionId, conversationId: session.conversationId,
+        token: session.token, verified: session.verified, replace });
+      if (this.destroyed) return;
+      if (result === "starting" || result === "navigate") this.acceptedActions.add(action.actionId);
+      this.setStatus(result === "expired" ? "This recommendation expired. Ask for fresh guidance."
+        : result === "no_entry" ? "The guide has no available start page."
+        : result === "busy" ? "Close the current experience or finish the active walkthrough, then try again."
+        : result === "unavailable" ? "The guide is no longer available."
+        : result === "retry" ? "Couldn’t start the walkthrough. Try again or ask for fresh guidance." : "");
+      if (result === "conflict") { this.conflict = action; this.renderGuidance(); }
+    } catch { this.setStatus("Couldn’t check this walkthrough. Try again."); }
+    finally { this.actionPending = false; if (!this.destroyed) this.render(); }
   }
 
   private render() {
@@ -424,9 +551,17 @@ class GeoAgentWidget implements GeoAgentRuntime {
         }
         response.append(links);
       }
-      if (turn.answer || turn.error) {
+      if (!this.options.preview && (turn.answer || turn.error)) {
         const actions = create("div", undefined, "actions");
         if (turn.answer) {
+          if (this.options.guidance) for (const action of completedActions(turn.answer.actions)) {
+            if (this.acceptedActions.has(action.actionId) || this.guidance.messageId === turn.answer.messageId) continue;
+            const expired = action.expiresAt <= Date.now();
+            const guide = button(expired ? "Guide recommendation expired" : action.label, "guide-action");
+            guide.disabled = expired || this.actionPending || guidanceLive(this.guidance.state);
+            guide.addEventListener("click", () => void this.startGuidance(action));
+            actions.append(guide);
+          }
           for (const [value, label] of [["helpful", "Helpful"], ["unhelpful", "Unhelpful"]] as const) {
             const rating = button(label);
             rating.setAttribute("aria-pressed", String(turn.feedback === value));
@@ -448,7 +583,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private setStatus(text: string) { if (!this.destroyed) this.status.textContent = text; }
   private updateControls() {
     this.submitButton.disabled = Boolean(this.pending) || this.opening;
-    this.newButton.disabled = this.submitButton.disabled;
+    this.newButton.disabled = this.submitButton.disabled || guidanceLive(this.guidance.state);
     this.cancelButton.hidden = !this.pending;
   }
 }

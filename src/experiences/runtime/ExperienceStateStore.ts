@@ -1,3 +1,4 @@
+import type { ExperienceLaunchContext } from "../types";
 const ONCE_KEY = "__movcues_experiences_seen__";
 const SESSION_KEY = "__movcues_experiences_session_seen__";
 const GUIDE_KEY = "__movcues_active_guide__";
@@ -8,7 +9,7 @@ export interface GuideProgress {
   currentStepId: string;
   status: "active" | "paused";
   impressionId?: string;
-  launchContext?: { source: "api" } | { source: "checklist"; sourceExperienceId: string; sourceItemId: string };
+  launchContext?: ExperienceLaunchContext;
   navigationAttempted?: boolean;
   shownRequested?: boolean;
   seenStepIds?: string[];

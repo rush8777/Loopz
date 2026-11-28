@@ -18,6 +18,8 @@ export declare class ExperienceLoader {
     private hasChecklistCandidates;
     private checklist;
     private geoAgent;
+    private guidance;
+    private guidanceControl?;
     private geoAgentDelivery;
     private geoGeneration;
     private geoRefreshTimer;
@@ -32,6 +34,7 @@ export declare class ExperienceLoader {
     constructor(apiBase: string, siteId: string, session: ExperienceSession, trackEvent?: ((name: string) => void) | undefined, geoOptions?: GeoAgentOptions | undefined, loadGeoAgent?: LoadGeoAgent | undefined);
     evaluate(trigger?: string): Promise<void>;
     onRouteChange(): void;
+    private applyRouteChange;
     onCustomEvent(name: string): void;
     refreshChecklist(): Promise<void>;
     hasActiveChecklist(): boolean;
@@ -45,6 +48,10 @@ export declare class ExperienceLoader {
     private owns;
     launchExperience(experienceId: string): Promise<void>;
     private clearGeoAgent;
+    private hasStoredGuidance;
+    private notifyGuidance;
+    private ensureGuidance;
+    private mountGuidance;
     private reconcileGeoAgent;
     private scheduleGeoAgentCheck;
     destroy(): void;
@@ -55,6 +62,7 @@ export declare class ExperienceLoader {
     private handleAction;
     private recordAction;
     private finish;
+    private reportGuidance;
     private advanceGuide;
     private backGuide;
     private renderActiveGuide;

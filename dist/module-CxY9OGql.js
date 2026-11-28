@@ -4337,6 +4337,7 @@ class ExperienceLoader {
     this.destroyed = false;
     this.hasChecklistCandidates = false;
     this.geoAgent = null;
+    this.guidance = null;
     this.geoGeneration = 0;
     this.lastRoute = location.href;
     this.deliveryEpoch = 0;
@@ -4352,7 +4353,7 @@ class ExperienceLoader {
     this.state = new ExperienceStateStore(this.stateScope());
   }
   async evaluate(trigger) {
-    var _a;
+    var _a, _b, _c, _d, _e, _f;
     if (this.destroyed) return;
     this.syncContext();
     const epoch = this.deliveryEpoch;
@@ -4381,7 +4382,15 @@ class ExperienceLoader {
         } else this.triggerLeases.delete(trigger);
         while (this.triggerLeases.size > 20) this.triggerLeases.delete(this.triggerLeases.keys().next().value);
       }
-      if (!trigger) this.reconcileGeoAgent(manifest.geoAgent);
+      if (!trigger) {
+        this.reconcileGeoAgent(manifest.geoAgent);
+        if (!this.guidance && this.hasStoredGuidance()) {
+          const bundle = await ((_c = this.loadGeoAgent) == null ? void 0 : _c.call(this, (_b = this.geoOptions) == null ? void 0 : _b.bundleUrl));
+          if (bundle && !this.destroyed && context === this.contextKey()) this.ensureGuidance(bundle);
+        }
+        await ((_d = this.guidance) == null ? void 0 : _d.restore());
+        if (this.destroyed || request !== this.requestGeneration || context !== this.contextKey()) return;
+      }
       this.hasChecklistCandidates = manifest.hasChecklists;
       this.checklist.setChecklist(manifest.checklists[0] ?? null);
       const experiences = manifest.experiences;
@@ -4393,7 +4402,7 @@ class ExperienceLoader {
       this.justFinishedId = null;
       if (this.active) {
         const activeGuide = this.activeGuide();
-        if (activeGuide && chosen && chosen.priority > activeGuide.experience.priority && chosen.interruptPolicy === "interrupt") {
+        if (activeGuide && ((_e = activeGuide.launchContext) == null ? void 0 : _e.source) !== "geo_agent" && chosen && chosen.priority > activeGuide.experience.priority && chosen.interruptPolicy === "interrupt") {
           this.pauseGuide();
           this.show(chosen);
         } else if (chosen) this.queued = chosen;
@@ -4406,7 +4415,7 @@ class ExperienceLoader {
       }
       if (!chosen) return;
       const stored = this.state.getGuideProgress();
-      const stepId = isGuideDefinition(chosen.definition) && (stored == null ? void 0 : stored.experienceId) === chosen.id && stored.versionId === chosen.versionId ? stored.currentStepId : void 0;
+      const stepId = ((_f = stored == null ? void 0 : stored.launchContext) == null ? void 0 : _f.source) !== "geo_agent" && isGuideDefinition(chosen.definition) && (stored == null ? void 0 : stored.experienceId) === chosen.id && stored.versionId === chosen.versionId ? stored.currentStepId : void 0;
       if (stepId && (stored == null ? void 0 : stored.launchContext) && stored.navigationAttempted && isGuideDefinition(chosen.definition)) {
         const step = chosen.definition.steps.find((item) => item.id === stepId);
         const target = step && guideStepRequiresTarget(step) ? step.target : void 0;
@@ -4425,6 +4434,15 @@ class ExperienceLoader {
     if (this.destroyed) return;
     if (this.lastRoute === location.href) return;
     this.lastRoute = location.href;
+    const route = this.lastRoute;
+    if ((_a = this.guidance) == null ? void 0 : _a.hasSession()) {
+      void this.guidance.check().then(() => {
+        if (!this.destroyed && location.href === route) this.applyRouteChange();
+      });
+    } else this.applyRouteChange();
+  }
+  applyRouteChange() {
+    var _a;
     if (((_a = this.geoAgentDelivery) == null ? void 0 : _a.configuration.persistence) === "page") this.clearGeoAgent(true);
     const activeGuide = this.activeGuide();
     if (activeGuide) {
@@ -4471,9 +4489,13 @@ class ExperienceLoader {
   /** First identification promotes anonymous guide continuation. Different
    * accounts/logout never inherit active UI; persisted server progress is kept. */
   resetContext(preserveAnonymousProgress = false) {
-    var _a;
+    var _a, _b, _c, _d, _e, _f, _g, _h;
     const progress = preserveAnonymousProgress ? this.state.getGuideProgress() : null;
-    (_a = this.manifestAbort) == null ? void 0 : _a.abort();
+    if (((_b = (_a = this.state.getGuideProgress()) == null ? void 0 : _a.launchContext) == null ? void 0 : _b.source) === "geo_agent") this.state.clearGuideProgress();
+    (_d = (_c = this.geoAgent) == null ? void 0 : _c.revokeGuidance) == null ? void 0 : _d.call(_c);
+    (_e = this.guidance) == null ? void 0 : _e.reset();
+    (_f = this.guidanceControl) == null ? void 0 : _f.remove();
+    (_g = this.manifestAbort) == null ? void 0 : _g.abort();
     this.requestGeneration++;
     this.deliveryEpoch++;
     for (const runtime of [this.active, this.pausedGuide]) if (runtime) runtime.invalidated = true;
@@ -4491,7 +4513,7 @@ class ExperienceLoader {
     this.owner = this.ownerKey();
     this.context = this.contextKey();
     this.state = new ExperienceStateStore(this.stateScope());
-    if (progress) this.state.setGuideProgress(progress);
+    if (progress && ((_h = progress.launchContext) == null ? void 0 : _h.source) !== "geo_agent") this.state.setGuideProgress(progress);
   }
   syncContext() {
     var _a;
@@ -4518,6 +4540,71 @@ class ExperienceLoader {
     (_a = this.geoAgent) == null ? void 0 : _a.destroy(clearPersistence);
     this.geoAgent = null;
     this.geoAgentDelivery = void 0;
+    if (this.guidance) this.notifyGuidance(this.guidance.status());
+  }
+  hasStoredGuidance() {
+    try {
+      return !!sessionStorage.getItem(`movcues:geo-guidance:${this.ownerKey()}`);
+    } catch {
+      return false;
+    }
+  }
+  notifyGuidance(status) {
+    var _a, _b, _c;
+    (_b = (_a = this.geoAgent) == null ? void 0 : _a.guidanceChanged) == null ? void 0 : _b.call(_a, status);
+    (_c = this.guidanceControl) == null ? void 0 : _c.remove();
+    this.guidanceControl = void 0;
+    if (this.geoAgent || !["starting", "started", "waiting"].includes(status.state)) return;
+    const control = document.createElement("button");
+    control.type = "button";
+    control.textContent = "Cancel walkthrough";
+    control.dataset.movcuesGuidanceCancel = "";
+    control.dataset.private = "";
+    control.style.cssText = "position:fixed;bottom:16px;right:16px;z-index:2147483647;padding:8px 12px;border:1px solid #64748b;border-radius:8px;background:#fff;color:#0f172a;font:14px system-ui;cursor:pointer";
+    control.onclick = () => {
+      var _a2;
+      return (_a2 = this.guidance) == null ? void 0 : _a2.cancel();
+    };
+    (document.body ?? document.documentElement).append(control);
+    this.guidanceControl = control;
+  }
+  ensureGuidance(bundle) {
+    var _a, _b;
+    if (this.guidance || !bundle.createGuidance) return;
+    this.guidance = bundle.createGuidance(this.apiBase, this.siteId, {
+      owner: () => this.ownerKey(),
+      identity: (_a = this.geoOptions) == null ? void 0 : _a.identityToken,
+      navigate: (_b = this.geoOptions) == null ? void 0 : _b.navigateToGuidanceEntry,
+      blocker: () => this.activeGuide() || this.pausedGuide ? "guide" : this.active ? "experience" : null,
+      mount: (experience, id, stepId, replace) => this.mountGuidance(experience, id, stepId, replace),
+      stop: (id) => {
+        var _a2, _b2;
+        const context = (_a2 = this.active) == null ? void 0 : _a2.launchContext;
+        if ((context == null ? void 0 : context.source) === "geo_agent" && context.guidanceId === id) {
+          void this.finish(this.active, "dismissed", false, true);
+        }
+        const progress = this.state.getGuideProgress();
+        if (((_b2 = progress == null ? void 0 : progress.launchContext) == null ? void 0 : _b2.source) === "geo_agent" && progress.launchContext.guidanceId === id) this.state.clearGuideProgress();
+      },
+      notify: (status) => this.notifyGuidance(status)
+    });
+  }
+  async mountGuidance(experience, id, stepId, replace) {
+    var _a, _b, _c, _d, _e;
+    const owner = this.ownerKey();
+    const active = this.activeGuide() ?? this.pausedGuide;
+    if (this.active && !this.activeGuide()) return false;
+    if (active) {
+      if (!replace || ((_a = active.launchContext) == null ? void 0 : _a.source) === "geo_agent") return false;
+      await this.finish(active, "dismissed", false, true);
+      if (this.destroyed || this.active || this.ownerKey() !== owner || !((_b = this.guidance) == null ? void 0 : _b.hasSession())) return false;
+    }
+    this.deliveryEpoch++;
+    (_c = this.manifestAbort) == null ? void 0 : _c.abort();
+    const progress = this.state.getGuideProgress();
+    const saved = ((_d = progress == null ? void 0 : progress.launchContext) == null ? void 0 : _d.source) === "geo_agent" && progress.launchContext.guidanceId === id && progress.experienceId === experience.id && progress.versionId === experience.versionId ? progress : void 0;
+    this.show({ ...experience, launchContext: { source: "geo_agent", guidanceId: id } }, (saved == null ? void 0 : saved.currentStepId) ?? stepId, saved);
+    return ((_e = this.activeGuide()) == null ? void 0 : _e.experience.id) === experience.id;
   }
   reconcileGeoAgent(candidate) {
     var _a, _b;
@@ -4529,20 +4616,32 @@ class ExperienceLoader {
     const generation = this.geoGeneration;
     const ownerKey = this.ownerKey();
     void this.loadGeoAgent((_b = this.geoOptions) == null ? void 0 : _b.bundleUrl).then((bundle) => {
+      var _a2, _b2, _c;
       if (generation !== this.geoGeneration || this.destroyed || ownerKey !== this.ownerKey()) return;
       if (!bundle) {
         this.clearGeoAgent();
         return;
       }
+      if ((_a2 = candidate.configuration.guidance) == null ? void 0 : _a2.enabled) this.ensureGuidance(bundle);
       this.geoAgent = bundle.mount(candidate, {
         ...this.geoOptions,
+        guidanceVisitor: (_b2 = this.guidance) == null ? void 0 : _b2.visitor(candidate.id),
         siteId: this.siteId,
         apiBase: this.apiBase,
         ownerKey,
         onUnavailable: () => {
           if (generation === this.geoGeneration) this.clearGeoAgent(true);
-        }
+        },
+        ...this.guidance && ((_c = candidate.configuration.guidance) == null ? void 0 : _c.enabled) ? { guidance: {
+          start: (input) => this.guidance.start(candidate, input),
+          navigate: () => {
+            void this.guidance.navigate();
+          },
+          cancel: () => this.guidance.cancel(),
+          status: () => this.guidance.status()
+        } } : {}
       });
+      if (this.guidance) this.notifyGuidance(this.guidance.status());
       this.scheduleGeoAgentCheck(generation);
     }).catch(() => {
       if (generation === this.geoGeneration) this.clearGeoAgent();
@@ -4550,13 +4649,17 @@ class ExperienceLoader {
   }
   scheduleGeoAgentCheck(generation) {
     this.geoRefreshTimer = setTimeout(async () => {
+      var _a;
       if (generation !== this.geoGeneration || this.destroyed) return;
       if (document.visibilityState !== "hidden") {
         const context = this.contextKey();
         const signal = AbortSignal.timeout(8e3);
         try {
           const manifest = await this.fetchExperiences(void 0, signal);
-          if (generation === this.geoGeneration && context === this.contextKey()) this.reconcileGeoAgent(manifest.geoAgent);
+          if (generation === this.geoGeneration && context === this.contextKey()) {
+            await ((_a = this.guidance) == null ? void 0 : _a.check());
+            this.reconcileGeoAgent(manifest.geoAgent);
+          }
         } catch {
         }
       }
@@ -4564,9 +4667,12 @@ class ExperienceLoader {
     }, 6e4);
   }
   destroy() {
-    var _a;
+    var _a, _b, _c, _d;
+    (_a = this.guidance) == null ? void 0 : _a.destroy();
+    (_b = this.guidanceControl) == null ? void 0 : _b.remove();
     this.clearGeoAgent();
-    (_a = this.manifestAbort) == null ? void 0 : _a.abort();
+    (_c = this.guidanceControl) == null ? void 0 : _c.remove();
+    (_d = this.manifestAbort) == null ? void 0 : _d.abort();
     this.requestGeneration++;
     this.destroyed = true;
     this.renderer.destroy();
@@ -4576,12 +4682,13 @@ class ExperienceLoader {
     this.queued = null;
   }
   async fetchExperiences(trigger, signal) {
+    var _a;
     const query = new URLSearchParams({ url: location.href, anonymousId: this.session.getAnonymousId(), sessionId: this.session.getSessionId() });
     const userId = this.session.getIdentifiedUserId();
     if (userId) query.set("trackedUserId", userId);
     if (trigger) query.set("trigger", trigger);
     const stored = this.state.getGuideProgress();
-    if (stored) {
+    if (stored && ((_a = stored.launchContext) == null ? void 0 : _a.source) !== "geo_agent") {
       query.set("activeGuideId", stored.experienceId);
       query.set("activeGuideVersionId", stored.versionId);
     }
@@ -4624,6 +4731,11 @@ class ExperienceLoader {
         runtime.readyStepId = stepId ?? null;
         this.shown(runtime);
         this.stepVisible(runtime);
+        this.reportGuidance(runtime, "visible");
+      },
+      onGuideStatus: (status) => {
+        if (!valid()) return;
+        if (status === "delay" || status === "waiting") this.reportGuidance(runtime, "waiting");
       },
       onDismiss: () => {
         if (valid()) return this.finish(runtime, "dismissed");
@@ -4641,7 +4753,12 @@ class ExperienceLoader {
         if (valid()) this.backGuide();
       },
       onUnavailable: () => {
+        var _a;
         if (!valid()) return;
+        if (((_a = runtime.launchContext) == null ? void 0 : _a.source) === "geo_agent") {
+          this.reportGuidance(runtime, "failed", "missing_target");
+          return;
+        }
         this.active = null;
         if (runtime.currentStepId && runtime.launchContext) {
           this.state.clearGuideProgress(runtime.experience.id);
@@ -4699,7 +4816,7 @@ class ExperienceLoader {
     await runtime.shownPromise;
     await this.post(runtime, "action", action, "widget_interacted");
   }
-  async finish(runtime, event, surveyAlreadyPersisted = false) {
+  async finish(runtime, event, surveyAlreadyPersisted = false, suppressDelivery = false) {
     if (!this.owns(runtime) || runtime.finished) return;
     if (runtime.experience.widgetType === "survey" && event === "dismissed" && !surveyAlreadyPersisted) await this.persistSurvey(runtime, runtime.surveyAnswers, null, "abandoned");
     if (!this.owns(runtime) || runtime.finished) return;
@@ -4711,7 +4828,9 @@ class ExperienceLoader {
       this.renderer.destroy();
       this.active = null;
     }
+    if (this.pausedGuide === runtime) this.pausedGuide = null;
     if (runtime.currentStepId) this.state.clearGuideProgress(runtime.experience.id);
+    this.reportGuidance(runtime, event === "completed" ? "completed" : "cancelled");
     await runtime.shownPromise;
     if (!this.owns(runtime)) return;
     const guide = isGuideDefinition(runtime.experience.definition);
@@ -4722,7 +4841,13 @@ class ExperienceLoader {
     this.finishing.delete(runtime.experience.id);
     this.checklist.setTransientActive(false);
     void this.checklist.refresh();
-    if (!this.destroyed) void this.evaluate();
+    if (!this.destroyed && !suppressDelivery) void this.evaluate();
+  }
+  reportGuidance(runtime, type, failure) {
+    var _a, _b;
+    if (((_a = runtime.launchContext) == null ? void 0 : _a.source) !== "geo_agent" || !isGuideDefinition(runtime.experience.definition)) return;
+    const steps = runtime.experience.definition.steps;
+    (_b = this.guidance) == null ? void 0 : _b.report(type, runtime.currentStepId, steps.findIndex((step) => step.id === runtime.currentStepId) + 1, steps.length, failure);
   }
   advanceGuide(source) {
     var _a;
@@ -4741,6 +4866,7 @@ class ExperienceLoader {
     }
     const next = definition.steps[index + 1];
     runtime.currentStepId = next.id;
+    this.reportGuidance(runtime, "advanced");
     runtime.stepEntryRoute = location.href;
     runtime.clickPending = source === "element_click" && ((_a = next.advance) == null ? void 0 : _a.type) === "route";
     if (runtime.clickPending) window.setTimeout(() => {
@@ -4772,7 +4898,10 @@ class ExperienceLoader {
     if (!runtime) return;
     this.renderer.destroy();
     runtime.readyStepId = null;
-    if (!this.currentGuideStepMatchesPage(runtime)) return;
+    if (!this.currentGuideStepMatchesPage(runtime)) {
+      this.reportGuidance(runtime, "waiting");
+      return;
+    }
     this.renderer.render(runtime.experience, this.callbacks(runtime), runtime.currentStepId);
   }
   stepVisible(runtime) {
@@ -4811,8 +4940,8 @@ class ExperienceLoader {
     this.persistGuide(runtime, "paused");
   }
   async launch(experienceId, context) {
-    var _a, _b;
-    if (this.destroyed) return;
+    var _a, _b, _c;
+    if (this.destroyed || ((_a = this.guidance) == null ? void 0 : _a.hasSession())) return;
     this.syncContext();
     const contextKey = this.contextKey();
     const epoch = this.deliveryEpoch;
@@ -4826,7 +4955,7 @@ class ExperienceLoader {
       const experience = await response.json();
       if (this.destroyed || epoch !== this.deliveryEpoch || contextKey !== this.contextKey() || !isGuideDefinition(experience.definition)) return;
       const first = experience.definition.steps[0];
-      const targetPath = first && guideStepRequiresTarget(first) ? (_b = (_a = first.target) == null ? void 0 : _a.targetContext) == null ? void 0 : _b.pagePath : void 0;
+      const targetPath = first && guideStepRequiresTarget(first) ? (_c = (_b = first.target) == null ? void 0 : _b.targetContext) == null ? void 0 : _c.pagePath : void 0;
       if (targetPath && !matchesGuideTargetPage(first.target, currentPagePath())) {
         const destination = new URL(targetPath, location.origin);
         if (destination.origin !== location.origin) return;
@@ -4943,12 +5072,12 @@ function currentPagePath() {
 const bundledRuntimeProviders = {
   experiences: {
     createLoader: (apiBase, siteId, session, trackEvent, geoAgent) => new ExperienceLoader(apiBase, siteId, session, trackEvent, geoAgent, async () => {
-      const { mountGeoAgent } = await import("./widget-BECBPZJl.js");
-      return { mount: mountGeoAgent };
+      const { createGeoGuidance, mountGeoAgent } = await import("./widget-DMqnQwyO.js");
+      return { mount: mountGeoAgent, createGuidance: createGeoGuidance };
     })
   },
   loadEditor: async () => {
-    const { EditorModeController } = await import("./EditorModeController-LtQkZMYC.js");
+    const { EditorModeController } = await import("./EditorModeController-CqMeXpMx.js");
     return { createController: (apiBase) => new EditorModeController(apiBase) };
   }
 };
@@ -4972,41 +5101,42 @@ function createAnalytics(config) {
   return analytics;
 }
 export {
-  matchesGuideRoute as A,
+  readEditorContinuation as A,
   BUILDER_ALLOWED_TAGS as B,
   ChecklistRenderer as C,
-  storeEditorContinuation as D,
+  matchesGuideRoute as D,
   ExperienceRenderer as E,
-  Analytics2 as F,
-  createAnalytics as G,
+  storeEditorContinuation as F,
+  Analytics2 as G,
+  createAnalytics as H,
   ORDINARY_ACTION_ID_PATTERN as O,
   RouteObserver as R,
   SensitiveElementDetector as S,
-  BUILDER_SURVEY_INPUT_TAGS as a,
-  BUILDER_ALLOWED_ATTRIBUTES as b,
-  builderImageUrlIsSafe as c,
-  builderLinkUrlIsSafe as d,
-  builderInputTypeIsSafe as e,
-  ordinaryButtonActionErrors as f,
-  surveyBranchErrors as g,
-  computeElementRole as h,
-  computeElementLabel as i,
-  findTarget as j,
-  sanitizeBuilderHtml as k,
-  getGuideStepPattern as l,
-  guideStepRequiresTarget as m,
-  guideStepConfigurationErrors as n,
+  applyThemeStyles as a,
+  BUILDER_SURVEY_INPUT_TAGS as b,
+  BUILDER_ALLOWED_ATTRIBUTES as c,
+  builderImageUrlIsSafe as d,
+  builderLinkUrlIsSafe as e,
+  builderInputTypeIsSafe as f,
+  ordinaryButtonActionErrors as g,
+  surveyBranchErrors as h,
+  isGuideDefinition as i,
+  computeElementRole as j,
+  computeElementLabel as k,
+  findTarget as l,
+  sanitizeBuilderHtml as m,
+  getGuideStepPattern as n,
   ordinaryButtonActionsFor as o,
-  exchangeEditorSession as p,
-  clearEditorContinuation as q,
-  isChecklistDefinition as r,
+  guideStepRequiresTarget as p,
+  guideStepConfigurationErrors as q,
+  exchangeEditorSession as r,
   safeScopedBuilderCss as s,
-  isGuideDefinition as t,
-  EXPERIENCE_PRESETS as u,
-  resolvedTheme as v,
-  authoringThemeSnapshot as w,
-  guideInteractionTarget as x,
-  matchesGuideTargetPage as y,
-  readEditorContinuation as z
+  clearEditorContinuation as t,
+  isChecklistDefinition as u,
+  EXPERIENCE_PRESETS as v,
+  resolvedTheme as w,
+  authoringThemeSnapshot as x,
+  guideInteractionTarget as y,
+  matchesGuideTargetPage as z
 };
-//# sourceMappingURL=module-C96yO9Jg.js.map
+//# sourceMappingURL=module-CxY9OGql.js.map

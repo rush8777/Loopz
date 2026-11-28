@@ -346,6 +346,9 @@ export interface ChecklistProgress {
 }
 export type RuntimeDefinition = RuntimeWidgetDefinition | RuntimeGuideDefinition;
 export type ExperienceLaunchContext = {
+    source: "geo_agent";
+    guidanceId: string;
+} | {
     source: "api";
 } | {
     source: "checklist";

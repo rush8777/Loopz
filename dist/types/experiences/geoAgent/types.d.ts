@@ -1,3 +1,5 @@
+import type { SiteThemeTokens } from "../../themes/types";
+import type { createGeoGuidance } from "../runtime/GeoGuidance";
 export interface DeliveredGeoAgent {
     id: string;
     versionId: string;
@@ -16,22 +18,66 @@ export interface DeliveredGeoAgent {
             suggestions: string[];
         };
         persistence: "page" | "tab";
+        theme?: SiteThemeTokens;
+        guidance?: {
+            enabled: boolean;
+            collapseOnStart: boolean;
+            reopenOnEnd: boolean;
+        };
     };
 }
 export interface GeoAgentOptions {
     bundleUrl?: string;
     identityToken?: () => string | null | Promise<string | null>;
+    navigateToGuidanceEntry?: (url: string) => boolean | Promise<boolean>;
 }
 export interface GeoAgentMountOptions extends GeoAgentOptions {
     siteId: string;
     apiBase: string;
     ownerKey: string;
     onUnavailable: () => void;
+    guidance?: GeoGuidanceBridge;
+    preview?: boolean;
+    guidanceVisitor?: {
+        token: string;
+        verified: boolean;
+    };
 }
 export interface GeoAgentRuntime {
     destroy(clearPersistence?: boolean): void;
+    revokeGuidance?(): void;
+    guidanceChanged?(status: GuidanceStatus): void;
 }
 export interface GeoAgentBundle {
+    createGuidance?: typeof createGeoGuidance;
     mount(delivery: DeliveredGeoAgent, options: GeoAgentMountOptions): GeoAgentRuntime;
 }
 export type LoadGeoAgent = (bundleUrl?: string) => Promise<GeoAgentBundle | null>;
+export interface GuideRecommendationAction {
+    type: "start_guide";
+    actionId: string;
+    label: "Guide me";
+    expiresAt: number;
+}
+export type GuidanceStart = {
+    actionId: string;
+    conversationId: string;
+    token: string;
+    verified: boolean;
+    replace: boolean;
+};
+export type GuidanceStartResult = "starting" | "navigate" | "conflict" | "busy" | "expired" | "unavailable" | "no_entry" | "retry";
+export type GuidanceStatus = {
+    state: "idle" | "starting" | "navigate" | "started" | "waiting" | "completed" | "cancelled" | "failed" | "expired";
+    path?: string;
+    messageId?: string;
+    step?: number;
+    total?: number;
+    failure?: "missing_target" | "unavailable" | "runtime";
+};
+export interface GeoGuidanceBridge {
+    start(input: GuidanceStart): Promise<GuidanceStartResult>;
+    navigate(): void;
+    cancel(): void;
+    status(): GuidanceStatus;
+}

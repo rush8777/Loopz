@@ -20,7 +20,7 @@ export interface SiteThemeTokens {
   shared?: Partial<Record<ThemeControl, ThemeControlStyle>>;
   components?: Partial<Record<ThemeComponent, ThemeComponentStyle>>;
 }
-export type ThemeComponent = "modal" | "anchored_card" | "survey" | "checklist" | "banner" | "slideout" | "toast" | "hotspot" | "cursor_follow" | "guide";
+export type ThemeComponent = "modal" | "anchored_card" | "survey" | "checklist" | "banner" | "slideout" | "toast" | "hotspot" | "cursor_follow" | "guide" | "geo_agent";
 
 export type DesignRole = "page" | "navigation" | "heading" | "display" | "dialog" | "card" | "button" |
   "primaryButton" | "secondaryButton" | "input" | "label" | "badge" | "notification" | "popover" | "tooltip" | "body";

@@ -1,14 +1,19 @@
+import { mountGeoAgent } from "./geoAgent/widget";
+import type { DeliveredGeoAgent, GeoAgentRuntime } from "./geoAgent/types";
 import { ChecklistRenderer } from "./runtime/ChecklistRenderer";
 import { ExperienceRenderer } from "./runtime/ExperienceRenderer";
 import { getGuideStepPattern, isGuideDefinition, type DeliveredChecklist, type DeliveredExperience } from "./types";
 
 type Preview = ((DeliveredExperience & { kind: "widget" | "guide" }) | Omit<DeliveredChecklist, "progress">) & { stepId?: string };
 
+type GeoThemeSample = { kind: "widget"; widgetType: "geo_agent"; definition: Pick<DeliveredGeoAgent, "configuration"> };
+
 const experience = new ExperienceRenderer();
 const checklist = new ChecklistRenderer();
 const ignore = () => {};
 const previewTarget = { primarySelector: "#theme-preview-target", fallbackSelectors: [], reliability: "reliable" as const };
 let observer: ResizeObserver | undefined;
+let geoAgent: GeoAgentRuntime | undefined;
 
 
 function prepareCanvasSample(sample: Preview): Preview {
@@ -36,7 +41,8 @@ function prepareCanvasSample(sample: Preview): Preview {
 function reportCanvasBounds(renderId: number, anchored: boolean) {
   const experienceRoot = document.querySelector("[data-movcues-experience-root]")?.shadowRoot;
   const checklistRoot = document.querySelector("[data-movcues-checklist]")?.shadowRoot;
-  const component = experienceRoot?.querySelector(".card") ?? checklistRoot?.querySelector(".surface");
+  const geoPanel = document.querySelector("[data-movcues-geo-agent]")?.shadowRoot?.querySelector("section");
+  const component = geoPanel ?? experienceRoot?.querySelector(".card") ?? checklistRoot?.querySelector(".surface");
   const target = anchored ? document.getElementById("theme-preview-target") : null;
   let previous = "";
   function publish() {
@@ -67,14 +73,25 @@ function reportCanvasBounds(renderId: number, anchored: boolean) {
 // analytics, storage, navigation, or visitor requests are needed.
 if (window.parent !== window) window.addEventListener("message", event => {
   if (event.source !== window.parent || event.data?.type !== "movcues:theme-preview") return;
-  const requested = event.data.sample as Preview;
+  const requested = event.data.sample as Preview | GeoThemeSample;
   if (!requested?.definition) return;
   const canvas = event.data.canvas === true && Number.isSafeInteger(event.data.renderId);
   const studio = canvas && event.data.studio === true;
-  const sample = canvas ? prepareCanvasSample(requested) : requested;
   observer?.disconnect();
+  geoAgent?.destroy();
+  geoAgent = undefined;
   experience.destroy();
   checklist.destroy();
+  if (requested.kind === "widget" && requested.widgetType === "geo_agent") {
+    document.getElementById("theme-preview-target")?.remove();
+    const { configuration } = requested.definition;
+    if (configuration?.schemaVersion !== 1) return;
+    geoAgent = mountGeoAgent({ id: "theme-preview-geo-agent", versionId: "preview", configuration },
+      { preview: true, ownerKey: "", siteId: "", apiBase: "", onUnavailable: ignore });
+    if (canvas) reportCanvasBounds(event.data.renderId, false);
+    return;
+  }
+  const sample = canvas ? prepareCanvasSample(requested) : requested;
   const anchoredGuide = sample.kind === "guide" && isGuideDefinition(sample.definition) &&
     sample.definition.steps.some(step => step.id === sample.stepId && getGuideStepPattern(step) === "anchored_card");
   const needsTarget = (canvas ? anchoredGuide : sample.kind === "guide") || (sample.kind === "widget" && (sample.widgetType === "anchored_card" || sample.widgetType === "hotspot"));

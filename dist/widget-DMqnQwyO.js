@@ -1,0 +1,977 @@
+import { i as isGuideDefinition, a as applyThemeStyles } from "./module-CxY9OGql.js";
+function completedActions(value) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 4).flatMap((action) => {
+    if (!action || typeof action !== "object" || Object.keys(action).length !== 4 || action.type !== "start_guide" || action.label !== "Guide me" || typeof action.actionId !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(action.actionId) || !Number.isSafeInteger(action.expiresAt) || action.expiresAt <= 0) return [];
+    return [{ type: "start_guide", actionId: action.actionId, label: "Guide me", expiresAt: action.expiresAt }];
+  }).slice(0, 1);
+}
+const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
+function localEntry(path, origin) {
+  if (typeof path !== "string" || !/^\/(?!\/)/.test(path) || /[\\\u0000-\u0020\u007f]/.test(path) || path.length > 1e3) return null;
+  try {
+    const url = new URL(path, origin);
+    return url.origin === origin && !url.username && !url.password && !url.search && (!url.hash || url.hash.startsWith("#/") && !url.hash.includes("?")) ? url : null;
+  } catch {
+    return null;
+  }
+}
+class GuidanceError extends Error {
+  constructor(code, status) {
+    super(code);
+    this.code = code;
+    this.status = status;
+  }
+}
+class GeoGuidance {
+  constructor(apiBase, siteId, runtime) {
+    this.apiBase = apiBase;
+    this.siteId = siteId;
+    this.runtime = runtime;
+    this.current = null;
+    this.snapshot = { state: "idle" };
+    this.mounting = null;
+    this.pending = false;
+    this.sequenceQueue = Promise.resolve();
+    this.restoreFingerprint = "";
+    this.owner = "";
+    this.replacePending = false;
+    this.acceptedAction = null;
+    this.owner = runtime.owner();
+  }
+  storageKey() {
+    return `movcues:geo-guidance:${this.owner}`;
+  }
+  store() {
+    try {
+      if (this.current) sessionStorage.setItem(this.storageKey(), JSON.stringify(this.current));
+      else sessionStorage.removeItem(this.storageKey());
+    } catch {
+    }
+  }
+  status() {
+    return this.snapshot;
+  }
+  hasSession() {
+    return !!this.current;
+  }
+  visitor(widgetId) {
+    const session = this.current;
+    return (session == null ? void 0 : session.widgetId) === widgetId && session.expiresAt > Date.now() ? { token: session.token, verified: session.verified } : void 0;
+  }
+  setStatus(snapshot) {
+    this.snapshot = snapshot;
+    this.runtime.notify(snapshot);
+  }
+  retain(value, persist) {
+    this.current = value;
+    if (persist) this.store();
+    clearTimeout(this.expiry);
+    this.expiry = setTimeout(() => {
+      if (this.current === value) this.end("expired");
+    }, Math.max(0, value.expiresAt - Date.now()));
+  }
+  async request(widget, path, token, body, keepalive = false) {
+    const base = `${this.apiBase.replace(/\/$/, "")}/public/sites/${encodeURIComponent(this.siteId)}/geo-agent/${encodeURIComponent(widget)}`;
+    const response = await fetch(`${base}${path}?${new URLSearchParams({ url: location.href })}`, {
+      method: "POST",
+      credentials: "omit",
+      keepalive,
+      signal: AbortSignal.timeout(8e3),
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify(body)
+    });
+    if (response.status === 204) return {};
+    const content = await response.json();
+    if (!response.ok) throw new GuidanceError(typeof content.error === "string" ? content.error : "request_failed", response.status);
+    return content;
+  }
+  path(session, suffix) {
+    return `/conversations/${encodeURIComponent(session.conversationId)}/guidance/${encodeURIComponent(session.id)}/${suffix}`;
+  }
+  async start(delivery, input) {
+    var _a, _b, _c, _d;
+    if (!((_a = delivery.configuration.guidance) == null ? void 0 : _a.enabled) || !uuid.test(input.actionId)) return "unavailable";
+    if (this.pending || this.current) return "busy";
+    const blocker = this.runtime.blocker();
+    if (blocker === "experience") return "busy";
+    if (blocker === "guide" && !input.replace) return "conflict";
+    const owner = this.runtime.owner();
+    if (((_b = this.acceptedAction) == null ? void 0 : _b.actionId) !== input.actionId) this.acceptedAction = { actionId: input.actionId, instanceId: crypto.randomUUID() };
+    const { instanceId } = this.acceptedAction;
+    this.pending = true;
+    try {
+      const identityToken = input.verified ? await ((_d = (_c = this.runtime).identity) == null ? void 0 : _d.call(_c)) : void 0;
+      if (input.verified && !identityToken) return "unavailable";
+      const data = await this.request(delivery.id, `/conversations/${encodeURIComponent(input.conversationId)}/guidance`, input.token, {
+        actionId: input.actionId,
+        instanceId,
+        ...identityToken ? { identityToken } : {}
+      });
+      if (owner !== this.runtime.owner()) return "unavailable";
+      const entry = data.entry;
+      if (typeof data.guidanceId !== "string" || !uuid.test(data.guidanceId) || typeof data.expiresAt !== "number" || !Number.isFinite(data.expiresAt) || data.expiresAt <= Date.now() || data.expiresAt > Date.now() + 31 * 6e4) return "unavailable";
+      const session = {
+        widgetId: delivery.id,
+        conversationId: input.conversationId,
+        id: data.guidanceId,
+        instanceId,
+        token: input.token,
+        verified: input.verified,
+        expiresAt: data.expiresAt,
+        sequence: 0
+      };
+      if ((entry == null ? void 0 : entry.mode) === "navigate") {
+        const destination = localEntry(entry.path, location.origin);
+        if (!destination) return "no_entry";
+        this.replacePending = input.replace;
+        this.retain({ ...session, entry: destination.pathname + destination.hash }, false);
+        this.setStatus({ state: "navigate", path: destination.pathname + destination.hash });
+        return "navigate";
+      }
+      if ((entry == null ? void 0 : entry.mode) !== "here") return "no_entry";
+      this.retain(session, true);
+      return await this.mountSession(session, false, input.replace) ? "starting" : "retry";
+    } catch (error) {
+      if (owner !== this.runtime.owner()) return "unavailable";
+      if (error instanceof GuidanceError) {
+        if (error.status === 410) return "expired";
+        if (error.code === "guidance_already_active") return "busy";
+        if (error.code === "guidance_entry_unavailable") return "no_entry";
+        if (error.status < 500 && error.status !== 429) return "unavailable";
+      }
+      return "retry";
+    } finally {
+      this.pending = false;
+    }
+  }
+  async navigate() {
+    const value = this.current;
+    const destination = localEntry(value == null ? void 0 : value.entry, location.origin);
+    const blocker = this.runtime.blocker();
+    if (!value || !destination || blocker === "experience" || blocker === "guide" && !this.replacePending) return;
+    value.navigationApproved = true;
+    this.store();
+    if (this.runtime.navigate) {
+      const navigated = await Promise.resolve().then(() => this.runtime.navigate(destination.href)).catch(() => false);
+      if (!navigated && this.current === value && value.entry) {
+        value.navigationApproved = false;
+        this.store();
+        this.setStatus({ state: "navigate", path: value.entry });
+      }
+      return;
+    }
+    location.assign(destination.href);
+  }
+  async acquire(id) {
+    if (!navigator.locks) return true;
+    return new Promise((resolve) => {
+      void navigator.locks.request(`movcues:guide:${this.siteId}:${id}`, { ifAvailable: true }, (lock) => {
+        if (!lock) {
+          resolve(false);
+          return;
+        }
+        return new Promise((release) => {
+          this.releaseLock = release;
+          resolve(true);
+        });
+      }).catch(() => resolve(false));
+    });
+  }
+  async mountSession(value, restore, replace = false) {
+    var _a, _b, _c;
+    if (this.current !== value) return false;
+    if (!await this.acquire(value.id)) {
+      this.end("failed", "unavailable");
+      return false;
+    }
+    if (this.current !== value) {
+      (_a = this.releaseLock) == null ? void 0 : _a.call(this);
+      return false;
+    }
+    this.setStatus({ state: "starting" });
+    try {
+      const identityToken = restore && value.verified ? await ((_c = (_b = this.runtime).identity) == null ? void 0 : _c.call(_b)) : void 0;
+      if (restore && value.verified && !identityToken) {
+        this.end("failed", "unavailable");
+        return false;
+      }
+      const data = await this.request(value.widgetId, this.path(value, "claim"), value.token, {
+        instanceId: value.instanceId,
+        operation: restore ? "restore" : "launch",
+        ...identityToken ? { identityToken } : {}
+      });
+      if (this.current !== value) return false;
+      if (data.state === "unavailable" || !data.experience || !isGuideDefinition(data.experience.definition)) {
+        this.end("failed", "unavailable");
+        return false;
+      }
+      delete value.entry;
+      delete value.navigationApproved;
+      if (typeof data.sequence === "number") value.sequence = Math.max(value.sequence, data.sequence);
+      this.store();
+      if (!await this.runtime.mount(data.experience, value.id, data.stepId, replace)) {
+        if (this.current === value) {
+          this.report("failed", data.stepId, void 0, void 0, "runtime");
+          this.end("failed", "runtime");
+        }
+        return false;
+      }
+      return true;
+    } catch (error) {
+      if (this.current === value) {
+        if (error instanceof GuidanceError && error.status === 410) this.end("expired");
+        else this.end("failed", error instanceof GuidanceError && error.status < 500 ? "unavailable" : "runtime");
+      }
+      return false;
+    }
+  }
+  restore() {
+    if (this.mounting) return this.mounting;
+    const fingerprint = location.href;
+    if (this.restoreFingerprint === fingerprint) return Promise.resolve();
+    this.restoreFingerprint = fingerprint;
+    let value = this.current;
+    if (!value) {
+      try {
+        value = JSON.parse(sessionStorage.getItem(this.storageKey()) ?? "null");
+      } catch {
+        return Promise.resolve();
+      }
+      if (!value) return Promise.resolve();
+      if (!uuid.test(value.id) || !uuid.test(value.instanceId) || !uuid.test(value.conversationId) || typeof value.widgetId !== "string" || typeof value.token !== "string" || value.token.length > 5e3 || !Number.isFinite(value.sequence) || !Number.isFinite(value.expiresAt) || value.expiresAt <= Date.now()) {
+        this.store();
+        return Promise.resolve();
+      }
+    } else if (!value.entry) return Promise.resolve();
+    if (value.entry) {
+      if (!value.navigationApproved) return Promise.resolve();
+      const destination = localEntry(value.entry, location.origin);
+      if (!destination || destination.pathname + destination.hash !== location.pathname + location.hash.split("?")[0]) return Promise.resolve();
+    }
+    this.retain(value, true);
+    this.mounting = this.mountSession(value, true, this.replacePending).then(() => {
+    }).finally(() => {
+      this.mounting = null;
+    });
+    return this.mounting;
+  }
+  async check() {
+    if (!this.current || this.current.entry || this.pending || this.mounting) return;
+    const value = this.current;
+    try {
+      const data = await this.request(value.widgetId, this.path(value, "claim"), value.token, { instanceId: value.instanceId, operation: "check" });
+      if (value === this.current && data.state === "unavailable") this.end("failed", "unavailable");
+    } catch (error) {
+      if (value !== this.current) return;
+      if (error instanceof GuidanceError && error.status === 410) this.end("expired");
+      else this.end("failed", error instanceof GuidanceError && error.status < 500 ? "unavailable" : "runtime");
+    }
+  }
+  report(type, stepId, step, total, failure) {
+    const value = this.current;
+    if (!value) return;
+    const state = type === "visible" ? "started" : type === "advanced" ? "waiting" : type;
+    if ((type === "visible" || type === "waiting") && state === this.snapshot.state && step === this.snapshot.step) return;
+    const body = { instanceId: value.instanceId, sequence: ++value.sequence, type, stepId, failure };
+    if (!value.entry) this.store();
+    if (type !== "completed") this.setStatus({ state, step, total, failure });
+    this.sequenceQueue = this.sequenceQueue.then(async () => {
+      const send = () => this.request(value.widgetId, this.path(value, "events"), value.token, body, true);
+      const result = await send().catch((error) => {
+        if (error instanceof GuidanceError && error.status < 500) throw error;
+        return send();
+      });
+      if (this.current !== value) return;
+      if (result.state === "failed" || result.state === "expired") this.end(result.state, "unavailable");
+      else if (type === "completed") this.end(result.state === "completed" ? "completed" : "failed");
+    }).catch((error) => {
+      if (this.current !== value) return;
+      if (error instanceof GuidanceError && [401, 403, 404, 410].includes(error.status)) {
+        this.end(error.status === 410 ? "expired" : "failed", "unavailable");
+      } else if (type === "completed") this.end("failed", "runtime");
+    });
+    if (type === "cancelled" || type === "failed") this.end(state, failure);
+  }
+  cancel() {
+    this.report("cancelled");
+  }
+  end(state, failure) {
+    var _a;
+    const value = this.current;
+    this.current = null;
+    this.replacePending = false;
+    this.store();
+    clearTimeout(this.expiry);
+    (_a = this.releaseLock) == null ? void 0 : _a.call(this);
+    this.releaseLock = void 0;
+    if (value) this.runtime.stop(value.id);
+    if (this.snapshot.state !== state || this.snapshot.failure !== failure) this.setStatus({ state, failure });
+  }
+  reset() {
+    const value = this.current;
+    if (value) void this.request(
+      value.widgetId,
+      `/conversations/${encodeURIComponent(value.conversationId)}/guidance/revoke`,
+      value.token,
+      {},
+      true
+    ).catch(() => {
+    });
+    this.cancel();
+    this.store();
+    this.owner = this.runtime.owner();
+    this.restoreFingerprint = "";
+    this.acceptedAction = null;
+    this.setStatus({ state: "idle" });
+  }
+  destroy() {
+    var _a;
+    clearTimeout(this.expiry);
+    this.current = null;
+    (_a = this.releaseLock) == null ? void 0 : _a.call(this);
+    this.releaseLock = void 0;
+  }
+}
+function createGeoGuidance(apiBase, siteId, runtime) {
+  return new GeoGuidance(apiBase, siteId, runtime);
+}
+const styles = `
+:host{all:initial;position:fixed;bottom:max(16px,env(safe-area-inset-bottom));right:16px;z-index:2147481000;color-scheme:light;font:14px/1.45 system-ui,sans-serif;--bg:#fff;--ink:#182238;--muted:#556275;--border:#dce2eb;--surface:#eff3f8;color:var(--ink)}
+:host([data-movcues-themed]){--bg:var(--movcues-bg);--ink:var(--movcues-fg);--muted:var(--movcues-muted);--border:var(--movcues-border);--surface:var(--movcues-surface);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body)}
+:host([data-side="bottom-left"]){right:auto;left:16px}
+:host([data-theme="dark"]){color-scheme:dark;--bg:#171c28;--ink:#f2f5ff;--muted:#b2bdd1;--border:#404a5b;--surface:#272f40}
+@media(prefers-color-scheme:dark){:host([data-theme="system"]){color-scheme:dark;--bg:#171c28;--ink:#f2f5ff;--muted:#b2bdd1;--border:#404a5b;--surface:#272f40}}
+:host([data-movcues-themed]) :where(section){width:min(var(--movcues-theme-width,368px),calc(100vw - 32px))}
+:host([data-movcues-themed]) h2{font-family:var(--movcues-font-heading);font-size:var(--movcues-font-heading-size);font-weight:var(--movcues-font-heading-weight);line-height:var(--movcues-font-heading-line-height)}
+*{box-sizing:border-box} [hidden]{display:none!important}
+button,input{font:inherit} button{cursor:pointer;border:1px solid var(--border);border-radius:var(--movcues-secondary-radius,var(--movcues-button-radius,7px));background:var(--movcues-secondary-bg,var(--bg));color:var(--movcues-secondary-fg,var(--ink));min-height:var(--movcues-secondary-height,auto);padding:5px 9px}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--movcues-focus,var(--brand));outline-offset:3px}
+button:disabled{cursor:default;opacity:.58} a{color:inherit} img{object-fit:cover;border-radius:50%}
+.launcher{margin-left:auto;display:grid;place-items:center;min-width:52px;min-height:52px;padding:10px 15px;border-radius:999px;background:var(--brand);color:var(--on-brand);border:none;box-shadow:0 4px 18px #1422374d}
+:host([data-side="bottom-left"]) .launcher{margin-left:0}
+section{width:min(368px,calc(100vw - 32px));height:min(540px,calc(100vh - 94px));height:min(540px,calc(100dvh - 94px));display:grid;grid-template-rows:auto 1fr auto auto;overflow:hidden;margin-bottom:10px;background:var(--bg);border:1px solid var(--border);border-radius:var(--movcues-theme-radius,14px);box-shadow:var(--movcues-theme-shadow,0 12px 36px #111c303b)}
+header{display:flex;align-items:center;gap:8px;padding:11px 12px;border-bottom:2px solid var(--brand)} h2{margin:0;min-width:0;flex:1;font-size:15px;overflow-wrap:anywhere}
+.messages{overflow:auto;padding:var(--movcues-theme-spacing,12px);display:flex;flex-direction:column;gap:9px}
+.messages p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.question,.response{border-radius:10px;padding:8px 10px}
+.question{align-self:flex-end;max-width:88%;background:var(--surface)}
+.response{align-self:flex-start;max-width:100%;border:1px solid var(--border)}
+.sources{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;font-size:12px;color:var(--muted)}
+.sources a,.sources span{border-radius:4px;border:1px solid var(--border);padding:2px 5px;max-width:100%;overflow-wrap:anywhere}
+.actions{margin-top:7px;display:flex;flex-wrap:wrap;gap:5px}.actions button{font-size:12px}
+[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--brand)}
+footer{border-top:1px solid var(--border);padding:9px 10px}
+form{display:flex;gap:5px} input{width:100%;min-width:0;border:1px solid var(--border);background:var(--movcues-input-bg,var(--bg));color:var(--movcues-input-fg,var(--ink));border-radius:var(--movcues-input-radius,8px);min-height:var(--movcues-input-height,auto);padding:7px}
+.status{margin:4px 0 0;font-size:12px;color:var(--muted);min-height:1em}.warning{color:var(--ink)}
+.guidance{padding:8px 12px;border-top:1px solid var(--border);font-size:.82em}
+.guidance p{margin:0 0 5px}.guidance button{margin:2px 4px 2px 0}
+.guide-action,button[type="submit"]{background:var(--movcues-primary-bg,var(--brand));color:var(--movcues-primary-fg,var(--on-brand));border-radius:var(--movcues-primary-radius,var(--movcues-button-radius,7px));min-height:var(--movcues-primary-height,auto)}
+
+`;
+function create(tag, text, className) {
+  const element = document.createElement(tag);
+  if (text) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+function button(text, className) {
+  const element = create("button", text, className);
+  element.type = "button";
+  return element;
+}
+function safeUrl(value, protocols) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return protocols.includes(url.protocol) && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+function tokenPayload(token) {
+  try {
+    return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+  } catch {
+    return {};
+  }
+}
+function usable(session) {
+  return Number(tokenPayload(session.token).exp) * 1e3 > Date.now() + 2e4;
+}
+class GeoRequestError extends Error {
+  constructor(code, status) {
+    super(code);
+    this.code = code;
+    this.status = status;
+  }
+}
+const guidanceLive = (state) => ["starting", "navigate", "started", "waiting"].includes(state);
+const guidanceMessage = {
+  starting: "Preparing walkthrough…",
+  waiting: "The walkthrough is waiting for the next step.",
+  completed: "Your walkthrough is complete.",
+  cancelled: "The walkthrough was cancelled.",
+  expired: "This walkthrough expired. Ask for fresh guidance."
+};
+async function readFrames(response, onDelta) {
+  if (!response.body) throw new Error("empty_response");
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "";
+  let answer;
+  const consume = (line) => {
+    var _a;
+    if (!line.trim()) return;
+    const frame = JSON.parse(line);
+    if (frame.type === "delta" && typeof frame.text === "string") onDelta(frame.text);
+    if (frame.type === "complete" && ((_a = frame.result) == null ? void 0 : _a.schemaVersion) === 1) answer = frame.result;
+    if (frame.type === "error") throw new GeoRequestError(frame.code, 502);
+  };
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      pending += value;
+      if (pending.length > 1e5) throw new Error("response_limit");
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      lines.forEach(consume);
+    }
+    if (pending) consume(pending);
+    if (!answer) throw new Error("incomplete_response");
+    return answer;
+  } finally {
+    await reader.cancel().catch(() => {
+    });
+    reader.releaseLock();
+  }
+}
+function onBrand(color) {
+  const channel = (offset) => {
+    const value = parseInt(color.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return channel(1) * 0.2126 + channel(3) * 0.7152 + channel(5) * 0.0722 > 0.179 ? "#000" : "#fff";
+}
+class GeoAgentWidget {
+  constructor(delivery, options) {
+    this.delivery = delivery;
+    this.options = options;
+    this.host = create("div");
+    this.launcher = button("", "launcher");
+    this.panel = create("section");
+    this.messages = create("div", void 0, "messages");
+    this.status = create("p", "", "status");
+    this.guidancePanel = create("div", void 0, "guidance");
+    this.guidance = { state: "idle" };
+    this.acceptedActions = /* @__PURE__ */ new Set();
+    this.actionPending = false;
+    this.hasStartedGuidance = false;
+    this.announcement = create("span");
+    this.input = create("input");
+    this.submitButton = create("button", "Send");
+    this.cancelButton = button("Stop");
+    this.newButton = button("New chat");
+    this.lifecycle = new AbortController();
+    this.pending = null;
+    this.session = null;
+    this.authentication = null;
+    this.turns = [];
+    this.restored = false;
+    this.checkedIdentity = false;
+    this.opening = false;
+    this.destroyed = false;
+    const { appearance, persistence } = delivery.configuration;
+    this.storageKey = !options.preview && persistence === "tab" ? `movcues:geo-agent:${JSON.stringify([options.siteId, delivery.id, delivery.versionId, options.ownerKey])}` : null;
+    this.base = `${options.apiBase.replace(/\/$/, "")}/public/sites/${encodeURIComponent(options.siteId)}/geo-agent/${encodeURIComponent(delivery.id)}`;
+    try {
+      if (this.storageKey) {
+        const data = JSON.parse(sessionStorage.getItem(this.storageKey) ?? "null");
+        if (data && typeof data.token === "string") this.session = data;
+      }
+    } catch {
+    }
+    this.session ?? (this.session = options.guidanceVisitor ?? null);
+    const root = this.host.attachShadow({ mode: "open" });
+    this.host.dataset.movcuesGeoAgent = delivery.id;
+    this.host.dataset.private = "";
+    this.host.dataset.theme = appearance.theme;
+    this.host.dataset.side = appearance.position;
+    const color = /^#[0-9a-f]{6}$/i.test(appearance.brandColor) ? appearance.brandColor : "#2563eb";
+    this.host.style.setProperty("--brand", color);
+    this.host.style.setProperty("--on-brand", onBrand(color));
+    const theme = delivery.configuration.theme;
+    if (theme) {
+      this.host.dataset.movcuesThemed = "";
+      applyThemeStyles(this.host, { theme: {
+        siteTheme: theme,
+        spacing: theme.spacing,
+        primary: color,
+        background: theme.colors.background,
+        foreground: theme.colors.text,
+        borderRadius: "md"
+      } });
+    }
+    const style = create("style", styles);
+    this.launcher.textContent = appearance.launcher === "label" ? appearance.launcherLabel : "💬";
+    this.launcher.setAttribute("aria-label", `Chat with ${appearance.name}`);
+    this.launcher.setAttribute("aria-expanded", "false");
+    this.launcher.setAttribute("aria-controls", "geo-agent-panel");
+    this.launcher.addEventListener("click", () => this.toggle(this.panel.hidden));
+    this.panel.id = "geo-agent-panel";
+    this.panel.hidden = !options.preview;
+    this.panel.setAttribute("role", "dialog");
+    this.panel.setAttribute("aria-labelledby", "geo-agent-title");
+    const header = create("header");
+    const avatarUrl = safeUrl(appearance.avatarUrl, ["https:"]);
+    if (avatarUrl) {
+      const avatar = create("img");
+      avatar.src = avatarUrl;
+      avatar.referrerPolicy = "no-referrer";
+      avatar.alt = "";
+      avatar.width = avatar.height = 26;
+      header.append(avatar);
+    }
+    const title = create("h2", appearance.name);
+    title.id = "geo-agent-title";
+    this.newButton.addEventListener("click", () => void this.newConversation());
+    const close = button("Close");
+    close.addEventListener("click", () => this.toggle(false));
+    header.append(title, this.newButton, close);
+    this.messages.setAttribute("role", "log");
+    this.messages.setAttribute("aria-label", "Chat messages");
+    this.messages.setAttribute("aria-live", "off");
+    this.status.setAttribute("role", "status");
+    this.input.placeholder = appearance.placeholder;
+    this.input.maxLength = 1e3;
+    this.input.required = true;
+    this.input.setAttribute("aria-label", "Your message");
+    this.input.autocomplete = "off";
+    this.submitButton.type = "submit";
+    this.cancelButton.hidden = true;
+    this.cancelButton.addEventListener("click", () => this.cancel());
+    const form = create("form");
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const value = this.input.value.trim();
+      if (value && !this.pending && !this.opening) {
+        this.input.value = "";
+        void this.send(value);
+      }
+    });
+    form.append(this.input, this.submitButton, this.cancelButton);
+    const footer = create("footer");
+    this.announcement.setAttribute("role", "status");
+    this.announcement.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
+    footer.append(form, this.status, this.announcement);
+    this.panel.append(header, this.messages, this.guidancePanel, footer);
+    this.panel.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.toggle(false);
+      }
+    });
+    if (options.preview) {
+      this.input.disabled = true;
+      this.submitButton.disabled = true;
+      this.launcher.disabled = true;
+      this.newButton.disabled = true;
+      close.disabled = true;
+      this.turns = [{
+        requestId: "preview",
+        question: "How do I create an invoice?",
+        answer: { schemaVersion: 1, messageId: "preview", message: "Open Billing and create a new invoice.", citations: [] }
+      }];
+    }
+    this.render();
+    if (options.guidance) this.guidanceChanged(options.guidance.status(), false);
+    root.append(style, this.panel, this.launcher);
+    (document.body ?? document.documentElement).append(this.host);
+  }
+  revokeGuidance() {
+    const session = this.session;
+    if (!this.options.guidance || !(session == null ? void 0 : session.conversationId) || !session.token) return;
+    void fetch(`${this.base}/conversations/${encodeURIComponent(session.conversationId)}/guidance/revoke?${new URLSearchParams({ url: location.href })}`, {
+      method: "POST",
+      credentials: "omit",
+      keepalive: true,
+      headers: { authorization: `Bearer ${session.token}` }
+    }).catch(() => {
+    });
+  }
+  destroy(clearPersistence = false) {
+    var _a;
+    this.destroyed = true;
+    this.lifecycle.abort();
+    (_a = this.pending) == null ? void 0 : _a.controller.abort();
+    this.pending = null;
+    this.host.remove();
+    if (clearPersistence && this.storageKey) {
+      try {
+        sessionStorage.removeItem(this.storageKey);
+      } catch {
+      }
+    }
+  }
+  toggle(open) {
+    this.panel.hidden = !open;
+    this.launcher.setAttribute("aria-expanded", String(open));
+    if (open) {
+      this.input.focus();
+      if (!this.restored) void this.restore();
+      else void this.event("opened");
+    } else {
+      this.launcher.focus();
+      void this.event("closed");
+    }
+  }
+  async restore() {
+    if (this.opening) return;
+    this.opening = true;
+    this.setStatus("Connecting…");
+    this.updateControls();
+    try {
+      const session = await this.authenticate();
+      if (session.conversationId) {
+        try {
+          const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId)}`);
+          const history = await response.json();
+          this.turns = (history.messages ?? []).map((item) => ({ requestId: item.messageId, question: item.question, answer: item.answer, feedback: item.feedback }));
+          const last = history.guidance;
+          if (last && ["completed", "cancelled", "failed", "expired"].includes(last.state) && !guidanceLive(this.guidance.state)) {
+            this.guidanceChanged(last, false);
+          }
+        } catch (error) {
+          if (!(error instanceof GeoRequestError) || error.code !== "conversation_not_found") throw error;
+          delete session.conversationId;
+          this.persist();
+        }
+      }
+      this.restored = true;
+      this.setStatus("");
+      this.render();
+      if (!this.destroyed && !this.panel.hidden) {
+        void this.event("launcher_impression");
+        void this.event("opened");
+      }
+    } catch {
+      this.setStatus("Couldn’t connect. Close and reopen to retry.");
+    } finally {
+      this.opening = false;
+      this.updateControls();
+    }
+  }
+  authenticate() {
+    if (this.session && usable(this.session) && (!this.session.verified || this.checkedIdentity)) return Promise.resolve(this.session);
+    if (!this.authentication) {
+      const prior = this.session;
+      this.authentication = (async () => {
+        var _a, _b;
+        const identityToken = await ((_b = (_a = this.options).identityToken) == null ? void 0 : _b.call(_a));
+        const response = await this.request("/session", "POST", { url: location.href, ...identityToken ? { identityToken } : {} }, void 0, true);
+        const result = await response.json();
+        this.lifecycle.signal.throwIfAborted();
+        if (result.verified && (prior == null ? void 0 : prior.verified) && prior.conversationId && tokenPayload(prior.token).sub === tokenPayload(result.token).sub) result.conversationId = prior.conversationId;
+        this.checkedIdentity = result.verified;
+        this.session = result;
+        this.persist();
+        return result;
+      })().finally(() => {
+        this.authentication = null;
+      });
+    }
+    return this.authentication;
+  }
+  persist() {
+    if (this.destroyed || !this.storageKey || !this.session) return;
+    try {
+      sessionStorage.setItem(this.storageKey, JSON.stringify(this.session));
+    } catch {
+    }
+  }
+  async request(path, method = "GET", body, signal, isSession = false, keepalive = false) {
+    const token = isSession ? void 0 : (await this.authenticate()).token;
+    const response = await fetch(`${this.base}${path}?${new URLSearchParams({ url: location.href })}`, {
+      method,
+      credentials: "omit",
+      keepalive,
+      headers: { ...body && { "Content-Type": "application/json" }, ...token && { Authorization: `Bearer ${token}` } },
+      body: body && JSON.stringify(body),
+      signal: signal ? AbortSignal.any([signal, this.lifecycle.signal]) : this.lifecycle.signal
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      if (data.error === "geo_agent_unavailable" || data.error === "geo_agent_ineligible") this.options.onUnavailable();
+      if (response.status === 401 && !isSession && this.session) this.session.token = "";
+      throw new GeoRequestError(data.error ?? "request_failed", response.status);
+    }
+    return response;
+  }
+  async conversation() {
+    const session = await this.authenticate();
+    if (session.conversationId) return session.conversationId;
+    const response = await this.request("/conversations", "POST");
+    const data = await response.json();
+    session.conversationId = data.conversationId;
+    this.persist();
+    return data.conversationId;
+  }
+  async send(question, existing) {
+    if (this.pending || this.opening || this.destroyed) return;
+    const turn = existing ?? { question, requestId: crypto.randomUUID() };
+    if (!existing) this.turns.push(turn);
+    turn.error = void 0;
+    turn.partial = "";
+    const pending = { requestId: turn.requestId, controller: new AbortController() };
+    this.pending = pending;
+    this.announcement.textContent = "";
+    this.setStatus("Preparing a response…");
+    this.updateControls();
+    this.render();
+    try {
+      const id = await this.conversation();
+      const response = await this.request(
+        `/conversations/${encodeURIComponent(id)}/messages`,
+        "POST",
+        { question, requestId: turn.requestId },
+        pending.controller.signal
+      );
+      const answer = await readFrames(response, (text) => {
+        pending.controller.signal.throwIfAborted();
+        turn.partial = (turn.partial ?? "") + text;
+        const element = this.messages.querySelector("[data-current-response]");
+        if (element) element.textContent = turn.partial ?? "";
+        this.messages.scrollTop = this.messages.scrollHeight;
+      });
+      pending.controller.signal.throwIfAborted();
+      turn.answer = answer;
+      this.setStatus("");
+      this.announcement.textContent = answer.message;
+    } catch (error) {
+      turn.error = pending.controller.signal.aborted ? "Response stopped." : error instanceof GeoRequestError && error.status === 429 ? "Message limit reached. Try again later." : "Couldn’t answer. Try again.";
+      if (error instanceof GeoRequestError && error.code === "conversation_not_found" && this.session) {
+        delete this.session.conversationId;
+        this.persist();
+      }
+      this.setStatus(turn.error);
+    } finally {
+      if (this.pending === pending) this.pending = null;
+      turn.partial = void 0;
+      if (!this.destroyed) {
+        this.updateControls();
+        this.render();
+      }
+    }
+  }
+  cancel() {
+    var _a;
+    const pending = this.pending;
+    if (!pending) return;
+    const id = (_a = this.session) == null ? void 0 : _a.conversationId;
+    pending.controller.abort();
+    if (id) void this.request(`/conversations/${encodeURIComponent(id)}/messages/${pending.requestId}/cancel`, "POST", void 0, void 0, false, true).catch(() => {
+    });
+  }
+  newConversation() {
+    if (this.pending || this.opening || guidanceLive(this.guidance.state)) return;
+    if (this.session) delete this.session.conversationId;
+    this.persist();
+    this.turns = [];
+    this.render();
+    this.setStatus("New conversation.");
+    this.input.focus();
+    void this.event("conversation_reset");
+  }
+  async event(type) {
+    if (!this.session || this.destroyed) return;
+    await this.request("/events", "POST", { type, eventId: crypto.randomUUID() }, void 0, false, true).catch(() => {
+    });
+  }
+  async feedback(turn, value) {
+    var _a;
+    const id = (_a = this.session) == null ? void 0 : _a.conversationId;
+    if (!id || !turn.answer) return;
+    try {
+      await this.request(`/conversations/${encodeURIComponent(id)}/messages/${encodeURIComponent(turn.answer.messageId)}/feedback`, "PUT", { value });
+      turn.feedback = value;
+      this.render();
+      this.setStatus("Feedback saved.");
+    } catch {
+      this.setStatus("Couldn’t save feedback. Try again.");
+    }
+  }
+  guidanceChanged(status, managePanel = true) {
+    var _a, _b;
+    if (this.destroyed) return;
+    const wasLive = guidanceLive(this.guidance.state);
+    this.guidance = status;
+    this.renderGuidance();
+    this.render();
+    this.updateControls();
+    if (!managePanel) return;
+    if (status.state === "started" && !this.hasStartedGuidance) {
+      this.hasStartedGuidance = true;
+      if (((_a = this.delivery.configuration.guidance) == null ? void 0 : _a.collapseOnStart) && !this.panel.hidden) this.toggle(false);
+    }
+    if (wasLive && !guidanceLive(status.state)) {
+      this.hasStartedGuidance = false;
+      if (((_b = this.delivery.configuration.guidance) == null ? void 0 : _b.reopenOnEnd) && this.panel.hidden) this.toggle(true);
+    }
+  }
+  renderGuidance() {
+    this.guidancePanel.replaceChildren();
+    const status = this.guidance;
+    let message = guidanceMessage[status.state];
+    if (status.state === "navigate") message = `This walkthrough starts at ${status.path ?? "another page"}.`;
+    if (status.state === "started") message = status.step && status.total ? `Walkthrough in progress · Step ${status.step} of ${status.total}` : "Walkthrough in progress";
+    if (status.state === "failed") message = status.failure === "missing_target" ? "I couldn’t find the next element." : status.failure === "unavailable" ? "The guide is no longer available." : "The walkthrough couldn’t continue. Ask for fresh guidance.";
+    if (this.conflict) {
+      const action = this.conflict;
+      const keep = button("Continue current guide");
+      const change = button("Switch guide");
+      const notice = create("p", "A different guide is already active.");
+      keep.addEventListener("click", () => {
+        this.conflict = void 0;
+        this.renderGuidance();
+        this.input.focus();
+      });
+      change.addEventListener("click", () => {
+        this.conflict = void 0;
+        void this.startGuidance(action, true);
+      });
+      this.guidancePanel.append(notice, keep, change);
+    } else if (message) {
+      const notice = create("p", message);
+      notice.setAttribute("role", "status");
+      this.guidancePanel.append(notice);
+    }
+    if (status.state === "navigate") {
+      const navigate = button("Go to start page", "guide-action");
+      navigate.addEventListener("click", () => {
+        var _a;
+        return (_a = this.options.guidance) == null ? void 0 : _a.navigate();
+      });
+      this.guidancePanel.append(navigate);
+    }
+    if (guidanceLive(status.state)) {
+      const cancel = button("Cancel walkthrough");
+      cancel.addEventListener("click", () => {
+        var _a;
+        return (_a = this.options.guidance) == null ? void 0 : _a.cancel();
+      });
+      this.guidancePanel.append(cancel);
+    }
+    this.guidancePanel.hidden = !this.guidancePanel.childElementCount;
+  }
+  async startGuidance(action, replace = false) {
+    if (this.actionPending || guidanceLive(this.guidance.state) || !this.options.guidance) return;
+    if (action.expiresAt <= Date.now()) {
+      this.setStatus("This recommendation expired. Ask for fresh guidance.");
+      return;
+    }
+    this.actionPending = true;
+    this.render();
+    this.setStatus("Checking guide availability…");
+    try {
+      const session = await this.authenticate();
+      if (!session.conversationId || this.destroyed) return;
+      const result = await this.options.guidance.start({
+        actionId: action.actionId,
+        conversationId: session.conversationId,
+        token: session.token,
+        verified: session.verified,
+        replace
+      });
+      if (this.destroyed) return;
+      if (result === "starting" || result === "navigate") this.acceptedActions.add(action.actionId);
+      this.setStatus(result === "expired" ? "This recommendation expired. Ask for fresh guidance." : result === "no_entry" ? "The guide has no available start page." : result === "busy" ? "Close the current experience or finish the active walkthrough, then try again." : result === "unavailable" ? "The guide is no longer available." : result === "retry" ? "Couldn’t start the walkthrough. Try again or ask for fresh guidance." : "");
+      if (result === "conflict") {
+        this.conflict = action;
+        this.renderGuidance();
+      }
+    } catch {
+      this.setStatus("Couldn’t check this walkthrough. Try again.");
+    } finally {
+      this.actionPending = false;
+      if (!this.destroyed) this.render();
+    }
+  }
+  render() {
+    var _a, _b;
+    const appearance = this.delivery.configuration.appearance;
+    this.messages.replaceChildren();
+    if (!this.turns.length) {
+      this.messages.append(create("p", appearance.welcome, "response"));
+      for (const question of appearance.suggestions) {
+        const suggested = button(question);
+        suggested.addEventListener("click", () => void this.send(question));
+        this.messages.append(suggested);
+      }
+    }
+    for (const turn of this.turns) {
+      const question = create("p", turn.question, "question");
+      const response = create("article", void 0, "response");
+      const body = create("p", ((_a = turn.answer) == null ? void 0 : _a.message) ?? turn.error ?? turn.partial);
+      if (turn.partial !== void 0 && !turn.answer && !turn.error) body.dataset.currentResponse = "";
+      response.append(body);
+      if ((_b = turn.answer) == null ? void 0 : _b.citations.length) {
+        const links = create("div", void 0, "sources");
+        for (const citation of turn.answer.citations) {
+          const url = safeUrl(citation.url, ["https:", "http:"]);
+          if (url) {
+            const link = create("a", citation.title);
+            link.href = url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.addEventListener("click", () => void this.event("citation_clicked"));
+            links.append(link);
+          } else links.append(create("span", citation.title));
+        }
+        response.append(links);
+      }
+      if (!this.options.preview && (turn.answer || turn.error)) {
+        const actions = create("div", void 0, "actions");
+        if (turn.answer) {
+          if (this.options.guidance) for (const action of completedActions(turn.answer.actions)) {
+            if (this.acceptedActions.has(action.actionId) || this.guidance.messageId === turn.answer.messageId) continue;
+            const expired = action.expiresAt <= Date.now();
+            const guide = button(expired ? "Guide recommendation expired" : action.label, "guide-action");
+            guide.disabled = expired || this.actionPending || guidanceLive(this.guidance.state);
+            guide.addEventListener("click", () => void this.startGuidance(action));
+            actions.append(guide);
+          }
+          for (const [value, label] of [["helpful", "Helpful"], ["unhelpful", "Unhelpful"]]) {
+            const rating = button(label);
+            rating.setAttribute("aria-pressed", String(turn.feedback === value));
+            rating.addEventListener("click", () => void this.feedback(turn, value));
+            actions.append(rating);
+          }
+        } else if (this.turns[this.turns.length - 1] === turn) {
+          const retry = button("Retry");
+          retry.addEventListener("click", () => void this.send(turn.question, turn));
+          actions.append(retry);
+        }
+        response.append(actions);
+      }
+      this.messages.append(question, response);
+    }
+    this.messages.scrollTop = this.messages.scrollHeight;
+  }
+  setStatus(text) {
+    if (!this.destroyed) this.status.textContent = text;
+  }
+  updateControls() {
+    this.submitButton.disabled = Boolean(this.pending) || this.opening;
+    this.newButton.disabled = this.submitButton.disabled || guidanceLive(this.guidance.state);
+    this.cancelButton.hidden = !this.pending;
+  }
+}
+function mountGeoAgent(delivery, options) {
+  return new GeoAgentWidget(delivery, options);
+}
+export {
+  createGeoGuidance,
+  mountGeoAgent
+};
+//# sourceMappingURL=widget-DMqnQwyO.js.map
