@@ -2518,6 +2518,7 @@ ${ISOLATION_CSS}`;
       var _a;
       this.geoGeneration++;
       clearTimeout(this.geoRefreshTimer);
+      this.geoRefreshTimer = void 0;
       (_a = this.geoAgent) == null ? void 0 : _a.destroy(clearPersistence);
       this.geoAgent = null;
       this.geoAgentDelivery = void 0;
@@ -2535,7 +2536,8 @@ ${ISOLATION_CSS}`;
       (_b = (_a = this.geoAgent) == null ? void 0 : _a.guidanceChanged) == null ? void 0 : _b.call(_a, status);
       (_c = this.guidanceControl) == null ? void 0 : _c.remove();
       this.guidanceControl = void 0;
-      if (this.geoAgent || !["starting", "started", "waiting"].includes(status.state)) return;
+      if (this.destroyed || this.geoAgent || !["starting", "started", "waiting"].includes(status.state)) return;
+      this.scheduleGeoAgentCheck(this.geoGeneration);
       const control = document.createElement("button");
       control.type = "button";
       control.textContent = "Cancel walkthrough";
@@ -2629,8 +2631,10 @@ ${ISOLATION_CSS}`;
       });
     }
     scheduleGeoAgentCheck(generation) {
+      if (this.geoRefreshTimer !== void 0 || this.destroyed) return;
       this.geoRefreshTimer = setTimeout(async () => {
-        var _a;
+        var _a, _b;
+        this.geoRefreshTimer = void 0;
         if (generation !== this.geoGeneration || this.destroyed) return;
         if (document.visibilityState !== "hidden") {
           const context = this.contextKey();
@@ -2644,18 +2648,16 @@ ${ISOLATION_CSS}`;
           } catch {
           }
         }
-        if (generation === this.geoGeneration && !this.destroyed) this.scheduleGeoAgentCheck(generation);
+        if (generation === this.geoGeneration && (this.geoAgentDelivery || ((_b = this.guidance) == null ? void 0 : _b.hasSession()))) this.scheduleGeoAgentCheck(generation);
       }, 6e4);
     }
     destroy() {
-      var _a, _b, _c, _d;
-      (_a = this.guidance) == null ? void 0 : _a.destroy();
-      (_b = this.guidanceControl) == null ? void 0 : _b.remove();
-      this.clearGeoAgent();
-      (_c = this.guidanceControl) == null ? void 0 : _c.remove();
-      (_d = this.manifestAbort) == null ? void 0 : _d.abort();
-      this.requestGeneration++;
+      var _a, _b;
       this.destroyed = true;
+      (_a = this.guidance) == null ? void 0 : _a.destroy();
+      this.clearGeoAgent();
+      (_b = this.manifestAbort) == null ? void 0 : _b.abort();
+      this.requestGeneration++;
       this.renderer.destroy();
       this.checklist.destroy();
       this.active = null;

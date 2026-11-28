@@ -214,6 +214,7 @@ export class ExperienceLoader {
   private clearGeoAgent(clearPersistence = false) {
     this.geoGeneration++;
     clearTimeout(this.geoRefreshTimer);
+    this.geoRefreshTimer = undefined;
     this.geoAgent?.destroy(clearPersistence);
     this.geoAgent = null;
     this.geoAgentDelivery = undefined;
@@ -228,7 +229,8 @@ export class ExperienceLoader {
     this.geoAgent?.guidanceChanged?.(status);
     this.guidanceControl?.remove();
     this.guidanceControl = undefined;
-    if (this.geoAgent || !["starting", "started", "waiting"].includes(status.state)) return;
+    if (this.destroyed || this.geoAgent || !["starting", "started", "waiting"].includes(status.state)) return;
+    this.scheduleGeoAgentCheck(this.geoGeneration);
     const control = document.createElement("button");
     control.type = "button";
     control.textContent = "Cancel walkthrough";
@@ -306,7 +308,9 @@ export class ExperienceLoader {
   }
 
   private scheduleGeoAgentCheck(generation: number): void {
+    if (this.geoRefreshTimer !== undefined || this.destroyed) return;
     this.geoRefreshTimer = setTimeout(async () => {
+      this.geoRefreshTimer = undefined;
       if (generation !== this.geoGeneration || this.destroyed) return;
       if (document.visibilityState !== "hidden") {
         const context = this.contextKey();
@@ -319,11 +323,11 @@ export class ExperienceLoader {
           }
         } catch { /* A temporary delivery failure is retried while the launcher is active. */ }
       }
-      if (generation === this.geoGeneration && !this.destroyed) this.scheduleGeoAgentCheck(generation);
+      if (generation === this.geoGeneration && (this.geoAgentDelivery || this.guidance?.hasSession())) this.scheduleGeoAgentCheck(generation);
     }, 60_000);
   }
 
-  destroy(): void { this.guidance?.destroy(); this.guidanceControl?.remove(); this.clearGeoAgent(); this.guidanceControl?.remove(); this.manifestAbort?.abort(); this.requestGeneration++; this.destroyed = true; this.renderer.destroy(); this.checklist.destroy(); this.active = null; this.pausedGuide = null; this.queued = null; }
+  destroy(): void { this.destroyed = true; this.guidance?.destroy(); this.clearGeoAgent(); this.manifestAbort?.abort(); this.requestGeneration++; this.renderer.destroy(); this.checklist.destroy(); this.active = null; this.pausedGuide = null; this.queued = null; }
 
   private async fetchExperiences(trigger?: string, signal?: AbortSignal): Promise<{ experiences: DeliveredExperience[]; checklists: DeliveredChecklist[]; hasChecklists: boolean; geoAgent?: DeliveredGeoAgent }> {
     const query = new URLSearchParams({ url: location.href, anonymousId: this.session.getAnonymousId(), sessionId: this.session.getSessionId() });

@@ -10,4 +10,3 @@ export function completedActions(value: unknown): GuideRecommendationAction[] {
     return [{ type: "start_guide", actionId: action.actionId, label: "Guide me", expiresAt: action.expiresAt }];
   }).slice(0, 1);
 }
-

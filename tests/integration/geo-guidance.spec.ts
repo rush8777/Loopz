@@ -7,7 +7,7 @@ const metadata = { name: "Create an invoice", description: "Create and save a cu
 
 test.skip(process.env.GEO_AGENT_INTEGRATION !== "true", "Requires the isolated Geo Agent worker");
 
-async function fixture(request: APIRequestContext, missingTarget = false) {
+async function fixture(request: APIRequestContext, missingTarget = false, homeOnly = false) {
   const account = await (await request.post(api + "/auth/signup", { data: {
     email: `guidance-${Date.now()}@example.test`, password: "correct-horse-battery-staple",
   } })).json();
@@ -59,6 +59,7 @@ async function fixture(request: APIRequestContext, missingTarget = false) {
   } })).json();
   const config = widget.draftVersion.definition;
   config.geoAgent.skillIds = [skillId];
+  if (homeOnly) config.targeting.pageRules = [{ id: "home", kind: "include", operator: "starts_with", value: "/guidance/home" }];
   config.geoAgent.guidance = { enabled: true, collapseOnStart: true, reopenOnEnd: true };
   const saved = await request.patch(`${root}/experiences/${widget.id}`, { headers, data: { definition: config, revision: widget.draftVersion.revision } });
   expect(saved.status(), await saved.text()).toBe(200);
@@ -135,4 +136,27 @@ test("reports a missing target and lets visitors cancel accepted navigation", as
   await expect(chat.getByText("I couldn’t find the next element.")).toBeVisible();
   await expect.poll(async () => (await (await request.get(`${data.root}/experiences/${data.widget.id}/geo-agent/metrics`,
     { headers: data.headers })).json()).guidance).toMatchObject({ accepted: 2, cancelled: 1, failed: 1, missingTargets: 1 });
+});
+
+test("revalidates a guide when the chat launcher is absent on the entry page", async ({ page, request }) => {
+  const data = await fixture(request, false, true);
+  await page.clock.install();
+  await page.goto(data.url);
+  await page.getByRole("button", { name: "Chat with Geo Agent" }).click();
+  const chat = page.getByRole("dialog", { name: "Geo Agent" });
+  const composer = chat.getByRole("textbox", { name: "Your message" });
+  await composer.fill("I need to bill a customer");
+  await composer.press("Enter");
+  await chat.getByRole("button", { name: "Guide me", exact: true }).click();
+  await chat.getByRole("button", { name: "Go to start page" }).click();
+  await expect(page).toHaveURL(/\/guidance\/invoices$/);
+  const guide = page.locator(`[data-movcues-experience="${data.guideId}"]`);
+  await expect(guide.getByText("Open a new invoice", { exact: true }).first()).toBeVisible();
+  await expect(page.locator("[data-movcues-geo-agent]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Cancel walkthrough" })).toBeVisible();
+  const paused = await request.post(`${data.root}/experiences/${data.widget.id}/pause`, { headers: data.headers });
+  expect(paused.status()).toBe(200);
+  await page.clock.fastForward(61_000);
+  await expect(guide).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Cancel walkthrough" })).toHaveCount(0);
 });
