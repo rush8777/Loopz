@@ -1,4 +1,4 @@
-import { J, K } from "./module-BqY4MZHi.js";
+import { J, K } from "./module-CKLTnc1a.js";
 export {
   J as Analytics,
   K as createAnalytics

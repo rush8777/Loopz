@@ -1,4 +1,4 @@
-import { c as computeElementRole, S as SensitiveElementDetector } from "./module-BqY4MZHi.js";
+import { c as computeElementRole, S as SensitiveElementDetector } from "./module-CKLTnc1a.js";
 const sensitive = new SensitiveElementDetector();
 const excluded = [
   "[data-movcues-private]",
@@ -216,4 +216,4 @@ export {
   readStrictSemantics as r,
   walkInterface as w
 };
-//# sourceMappingURL=reader-CHRewOzc.js.map
+//# sourceMappingURL=reader-BhObnvwR.js.map

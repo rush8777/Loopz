@@ -1,9 +1,18 @@
 import { expect, test } from "@playwright/test";
 
 const api = "http://127.0.0.1:4310";
-const siteOrigin = "http://127.0.0.1:4179";
+const siteOrigin = "https://interface-fixture.example";
+const fixtureOrigin = "http://127.0.0.1:4179";
+const publicApiOrigin = "https://interface-api.example";
 
 test("curates a page on site and answers a permitted live state with a bounded private snapshot", async ({ page, context, request }) => {
+  // The browser uses secure non-loopback origins. The fixture servers stay local.
+  for (const [origin, target] of [[siteOrigin, fixtureOrigin], [publicApiOrigin, api]]) {
+    await context.route(`${origin}/**`, async route => {
+      const url = route.request().url().replace(origin, target);
+      await route.fulfill({ response: await route.fetch({ url }) });
+    });
+  }
   const email = `interface-${Date.now()}@example.test`;
   const password = "correct-horse-battery-staple";
   const account = await (await request.post(api + "/auth/signup", { data: { email, password } })).json();
@@ -45,8 +54,29 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await scan.goto((await launch.json()).launchUrl);
   const dock = scan.getByRole("region", { name: "Movcues Live Editor" });
   await expect(dock.getByText("Interface Scan")).toBeVisible();
+  const review = dock.getByRole("button", { name: "Review", exact: true });
+  const results = scan.getByRole("region", { name: "Review interface elements" });
   await dock.getByRole("button", { name: "Scan", exact: true }).click();
-  await expect(scan.getByText("Review interface elements")).toBeVisible();
+  await expect(results.getByRole("list", { name: "Scanned interface elements" })).toBeVisible();
+  await expect(review).toHaveAttribute("aria-expanded", "true");
+  await results.getByRole("button", { name: "Close Review interface elements" }).press("Escape");
+  await expect(dock.getByRole("button", { name: "Scan", exact: true })).toBeFocused();
+  await expect(review).toHaveAttribute("aria-expanded", "false");
+  const interact = dock.getByRole("button", { name: "Interact" });
+  await interact.click();
+  await expect(interact).toHaveAttribute("aria-pressed", "true");
+  const viewport = scan.viewportSize()!;
+  await scan.setViewportSize({ width: 320, height: 640 });
+  await review.click();
+  await expect(results).toBeVisible();
+  await expect.poll(async () => (await results.boundingBox())?.x ?? -1).toBeGreaterThanOrEqual(0);
+  await expect.poll(async () => {
+    const bounds = await results.boundingBox();
+    return bounds ? bounds.x + bounds.width : Infinity;
+  }).toBeLessThanOrEqual(320);
+  await expect(dock.getByRole("button", { name: "Finish" })).toBeVisible();
+  await scan.setViewportSize(viewport);
+
   await dock.getByRole("button", { name: "Select element" }).click();
   const filter = scan.locator("#filter");
   await filter.click();
@@ -55,11 +85,12 @@ test("curates a page on site and answers a permitted live state with a bounded p
   const selected = scan.locator("input:focus");
   await selected.fill("Project filter");
   const scanSaved = scan.waitForRequest(item => item.url().endsWith("/public/interface-editor/draft"));
-  await scan.getByRole("button", { name: "Save draft" }).click();
+  await dock.getByRole("button", { name: "Finish" }).click();
   const savedBody = (await scanSaved).postDataJSON();
   expect(savedBody.elements).toMatchObject([{ label: "Project filter", role: "combobox", selectors: [] }]);
   expect(JSON.stringify(savedBody)).not.toContain("fixture-");
-  await expect(dock.getByText("Draft saved. Approve it in Knowledge.")).toBeVisible();
+  await expect(dock.getByText("Draft saved", { exact: true })).toBeVisible();
+  await expect(scan.getByRole("region", { name: "Scan status" }).getByText("Draft saved. Approve it in Knowledge.")).toBeVisible();
   await scan.close();
 
   await page.getByRole("button", { name: "Reload page" }).click();

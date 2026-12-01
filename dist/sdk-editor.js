@@ -8702,7 +8702,7 @@ ${ISOLATION_CSS}`;
     const root2 = element.getRootNode();
     return root2 instanceof ShadowRoot && isMovcuesSurface(root2.host);
   }
-  const captureStyles = `
+  const dockPanelStyles = `
   :host{all:initial;font:14px/1.45 system-ui,sans-serif;color:#17233b}
   *{box-sizing:border-box}
   [data-dock-popup] .dock-pop-body{display:grid;gap:10px}
@@ -9253,7 +9253,7 @@ ${ISOLATION_CSS}`;
     mount() {
       var _a;
       this.dock.host.dataset.movcuesGuideCapture = "";
-      this.dock.mount(captureStyles, captureControls, capturePopups);
+      this.dock.mount(dockPanelStyles, captureControls, capturePopups);
       const signal = this.listeners.signal;
       this.root.addEventListener("click", this.handleClick, { signal });
       this.root.addEventListener("input", this.handleInput, { signal });

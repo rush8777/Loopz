@@ -18,7 +18,7 @@
   if (site) {
     sessionStorage.setItem("interface-site", site);
     window.analytics = createAnalytics({
-      siteId: site, endpoint: "http://127.0.0.1:4310", queue: { maxWaitMs: 100 },
+      siteId: site, endpoint: "https://interface-api.example", queue: { maxWaitMs: 100 },
       autocapture: { click: false, scroll: false, rageClick: false },
     });
   }

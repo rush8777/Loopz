@@ -171,6 +171,18 @@
   function dockIcon(name) {
     return `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${glyphs[name]}</svg>`;
   }
+  const geoDockMark = `<span class="dock-brand-mark" aria-hidden="true">
+  <svg class="dock-geo-cube" viewBox="0 0 64 64" focusable="false">
+    <path fill="#add8f5" d="M4.5 21c0-4 2-7 5.5-9l16.5-9.3a11 11 0 0 1 10.7 0L54 12c3.5 2 5.5 5 5.5 9v21.5c0 3.7-1.9 7-5.2 9l-16.9 9.7a11 11 0 0 1-10.8 0l-17-9.8a10.3 10.3 0 0 1-5.1-8.9Z"/>
+    <path fill="#f8fbff" d="M7 16.2c.8-1.6 2-2.9 3.7-3.8l15.8-9.7a11 11 0 0 1 10.7 0L54 12c1.8 1 3.2 2.3 4.1 4L33.6 30.2a3.2 3.2 0 0 1-3.2 0Z"/>
+    <path fill="#fff" d="M34.8 29.5 58 16.2c1 1.5 1.5 3 1.5 4.8v21.5c0 3.7-1.9 7-5.2 9l-16.9 9.7c-2.4 1.4-5.4-.3-5.4-3.1V34.4c0-2 1.1-3.9 2.8-4.9Z"/>
+    <path fill="none" stroke="#0b365f" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" d="M4.5 21c0-4 2-7 5.5-9l16.5-9.3a11 11 0 0 1 10.7 0L54 12c3.5 2 5.5 5 5.5 9v21.5c0 3.7-1.9 7-5.2 9l-16.9 9.7a11 11 0 0 1-10.8 0l-17-9.8a10.3 10.3 0 0 1-5.1-8.9ZM6.1 16l23.4 13.7c1.5.9 3.4.9 5 0L57.9 16M32 31v26.1c0 2.6 1.2 4.4 3.1 4.7"/>
+    <g class="dock-geo-gaze" fill="#0b365f">
+      <ellipse cx="40" cy="39.4" rx="2.1" ry="2.8" transform="rotate(23 40 39.4)"/>
+      <ellipse cx="50.8" cy="34.1" rx="2.1" ry="2.8" transform="rotate(23 50.8 34.1)"/>
+    </g>
+  </svg>
+</span>`;
   const DOCK_CSS = `
 .dock-frame{--dock-ink:#172640;--dock-muted:#526480;--dock-accent:#275cdd;--dock-line:#e3eaf5;--dock-ease:cubic-bezier(.22,.75,.24,1);--dock-gap:10px;position:fixed;left:var(--dock-center,50%);bottom:calc(var(--dock-offset,0px) + max(16px,env(safe-area-inset-bottom)));transform:translateX(-50%);max-width:var(--dock-width,calc(100vw - 16px));border:1px solid #dce5f1;border-radius:15px;background:#fff;color:var(--dock-ink);box-shadow:0 12px 38px #13295120,0 2px 6px #13295114;box-sizing:content-box;pointer-events:none;font:500 12px/1.35 ui-sans-serif,system-ui,-apple-system,sans-serif;transition:width 230ms var(--dock-ease),height 230ms var(--dock-ease);animation:dock-enter 230ms var(--dock-ease)}
 .dock-frame *{box-sizing:border-box}
@@ -216,6 +228,34 @@
 @keyframes dock-geo-scan{0%,100%{transform:none}24%,34%{transform:translate(-2px,0)}65%,76%{transform:translate(1.5px,-1px)}}
 @media(max-width:550px){.dock-frame{bottom:calc(var(--dock-offset,0px) + max(8px,env(safe-area-inset-bottom)));--dock-gap:7px}.dock-bar{gap:3px;padding:5px}.dock-bar button{min-width:29px;padding-inline:5px}.dock-wide-label{display:none}.dock-status-text{max-width:80px;overflow:hidden;text-overflow:ellipsis}.dock-bar .dock-brand{gap:3px}}
 @media(prefers-reduced-motion:reduce){.dock-frame,.dock-frame *{animation:none!important;transition:none!important}}
+`;
+  const dockPanelStyles = `
+  :host{all:initial;font:14px/1.45 system-ui,sans-serif;color:#17233b}
+  *{box-sizing:border-box}
+  [data-dock-popup] .dock-pop-body{display:grid;gap:10px}
+  [data-dock-popup] .row:last-child:empty{display:none}
+  h2,p,ol{margin:0} h2{font-size:15px}
+  label{display:grid;gap:5px;font-size:12px;font-weight:600}
+  button,input,select,textarea{font:inherit}
+  button{padding:6px 9px;border:1px solid #ccd6e4;background:white;color:#21314d;border-radius:6px;cursor:pointer;font-size:12px}
+  button:hover{background:#f3f6fc}
+  button[aria-pressed=true],button[data-primary]{background:#1d4ed8;color:white;border-color:#1d4ed8}
+  button:disabled{opacity:.55;cursor:default}
+  button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+  ol{list-style:none;padding:0;display:grid;gap:6px}
+  li,fieldset{background:#f7f9fc;border:1px solid #e1e8f3;border-radius:7px;padding:8px}
+  fieldset{display:grid;gap:7px;min-width:0;margin:0}
+  legend{font-weight:650;font-size:12px}
+  form,section{display:grid;gap:8px}
+  small{display:block;font-size:11px;color:#43546d;overflow-wrap:anywhere}
+  .row{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+  .list-head{display:flex;align-items:baseline;gap:7px;overflow-wrap:anywhere}
+  .number{font-weight:700;color:#1d4ed8}
+  .warning{color:#8d430c}
+  .muted{color:#475b75;font-size:12px}
+  input,select,textarea{width:100%;min-width:0;padding:6px 7px;border-radius:6px;border:1px solid #ccd6e4;color:#17233b;background:white}
+  textarea{resize:vertical}
+  [hidden]{display:none!important}
 `;
   const SENSITIVE_INPUT_TYPES = /* @__PURE__ */ new Set(["password", "email", "tel", "credit-card", "cc-number"]);
   const SENSITIVE_TAGS = /* @__PURE__ */ new Set(["INPUT", "TEXTAREA", "SELECT"]);
@@ -416,6 +456,31 @@
     }
     return queue.length === 0 && !signal.aborted;
   }
+  const scanControls = `
+  <div class="dock-group">
+    <span class="dock-indicator dock-brand">${geoDockMark}<span class="dock-wide-label">Interface Scan</span></span>
+  </div>
+  <div class="dock-group dock-modes" role="group" aria-label="Interface scan controls">
+    <button type="button" data-scan aria-label="Scan" title="Scan this page">${dockIcon("layers")} Scan</button>
+    <button type="button" data-interact aria-pressed="false" aria-label="Interact" title="Interact with the page">${dockIcon("navigate")}<span class="dock-wide-label">Interact</span></button>
+    <button type="button" data-pick aria-pressed="false" aria-label="Select element" title="Select an element">${dockIcon("select")}</button>
+  </div>
+  <div class="dock-group">
+    ${dockTrigger("review", "Review", dockIcon("target") + '<span class="dock-wide-label">Review</span><span class="dock-chip" data-count>0</span>')}
+    <button type="button" data-finish data-primary title="Finish and save draft">${dockIcon("check")} Finish</button>
+  </div>
+  <div class="dock-group">
+    ${dockTrigger("status", "Scan status", '<span class="dock-status-text" data-status role="status" aria-live="polite">Ready</span>')}
+    <button type="button" data-cancel aria-label="Close Interface Scan" title="Close Interface Scan">${dockIcon("close")}</button>
+  </div>`;
+  const scanPopups = dockPopup("review", "Review interface elements", `<div class="dock-pop-body">
+    <p class="muted">Enter static labels for the elements you want to save.</p>
+    <ol data-list aria-label="Scanned interface elements"></ol>
+    <p class="muted" data-scan-message hidden></p>
+    <div class="row"><button type="button" data-save data-primary>Save draft</button></div>
+  </div>`, geoDockMark) + dockPopup("status", "Scan status", `<div class="dock-pop-body">
+    <p class="muted" data-scan-message>Scan the page or select an element to get started.</p>
+  </div>`);
   const noLabels = /* @__PURE__ */ new Set();
   const category = (role) => ["navigation", "link", "tab", "menu", "menuitem"].includes(role) ? "Navigation" : ["form", "textbox", "combobox", "radio", "checkbox"].includes(role) ? "Forms" : role === "table" ? "Data displays" : ["heading", "note"].includes(role) ? "Content" : "Controls";
   const scanner = {
@@ -437,99 +502,125 @@
       const dock = new EditorDock();
       const candidates = /* @__PURE__ */ new Map();
       const valid = () => !controller.signal.aborted && path === location.pathname && Date.parse(access.expiresAt) > Date.now();
-      function destroy() {
+      function destroy(animate = false) {
         controller.abort();
         candidates.clear();
-        dock.destroy();
+        dock.destroy(animate);
       }
-      dock.mount(
-        `.scan-list{max-height:min(40vh,280px);overflow:auto}.scan-list label{display:grid;gap:4px;margin:8px 0}.scan-list input{padding:6px;border:1px solid #a1a1aa;border-radius:4px;width:95%}.scan-save{padding:7px 12px;border:1px solid #b9c5db;border-radius:7px;background:#f1f5fb;color:#172640;font:inherit;cursor:pointer}`,
-        '<span>Interface Scan</span><button type="button" data-scan>Scan</button><button type="button" data-pick>Select element</button><button type="button" data-interact>Interact</button>' + dockTrigger("review", "Review", "Review") + '<button type="button" data-cancel>Cancel</button><span role="status" data-status></span>',
-        dockPopup(
-          "review",
-          "Review interface elements",
-          '<div class="dock-pop-body"><p>Enter static labels and select the elements to save.</p><div class="scan-list" data-list></div><button class="scan-save" type="button" data-save>Save draft</button></div>'
-        )
-      );
-      dock.setMode("interface-scan");
+      dock.mount(dockPanelStyles, scanControls, scanPopups);
+      dock.setMode("scan");
       const root = dock.root;
       const find = (selector) => root.querySelector(selector);
-      const status = (value) => {
-        find("[data-status]").textContent = value;
-      };
       const list = find("[data-list]");
       const inputRows = /* @__PURE__ */ new Map();
+      const pickButton = find("[data-pick]");
+      const interactButton = find("[data-interact]");
+      const saveButton = find("[data-save]");
+      const finishButton = find("[data-finish]");
       let picking = false;
       let saving = false;
+      function setMode(mode) {
+        picking = mode === "select";
+        pickButton.setAttribute("aria-pressed", String(picking));
+        interactButton.setAttribute("aria-pressed", String(mode === "interact"));
+        dock.setMode(mode);
+      }
+      function status(label, message) {
+        find("[data-status]").textContent = label;
+        for (const detail of root.querySelectorAll("[data-scan-message]")) {
+          detail.textContent = message;
+          detail.hidden = !message;
+        }
+      }
       function add(element) {
         if (candidates.has(element) || candidates.size >= 60) return;
         const facts = readStrictSemantics(element, noLabels, true);
         if (!facts) return;
         candidates.set(element, facts);
+        const item = document.createElement("li");
         const label = document.createElement("label");
         label.textContent = `${facts.role} ${candidates.size}${facts.container ? " · " + facts.container : ""}`;
         const input = document.createElement("input");
         input.maxLength = 100;
         input.placeholder = "Reviewed static label";
         label.append(input);
-        list.append(label);
+        item.append(label);
+        list.append(item);
         inputRows.set(element, input);
+        find("[data-count]").textContent = String(candidates.size);
+      }
+      async function saveDraft() {
+        if (saving) return;
+        const reviewed = [...inputRows].filter(([, input]) => input.value.trim());
+        const elements = reviewed.map(([element, input]) => {
+          const label = normalizeStaticSemanticLabel(input.value);
+          const facts = label ? readStrictSemantics(element, /* @__PURE__ */ new Set([label]), true) : null;
+          return label && (facts == null ? void 0 : facts.label) === label ? {
+            label,
+            role: facts.role,
+            category: category(facts.role),
+            container: facts.container,
+            description: "",
+            selectors: []
+          } : null;
+        });
+        if (!elements.length || elements.some((element) => !element)) {
+          setMode("review");
+          dock.show("review");
+          status("Review labels", "Review labels against visible static controls before saving.");
+          return;
+        }
+        saving = saveButton.disabled = finishButton.disabled = true;
+        setMode("finish");
+        status("Saving…", "Saving the reviewed elements to the draft.");
+        try {
+          const result = await fetch(endpoint + "/draft", { method: "POST", credentials: "omit", headers: {
+            Authorization: `Bearer ${access.token}`,
+            "Content-Type": "application/json"
+          }, body: JSON.stringify({ version: access.version, elements }), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8e3)]) });
+          if (!result.ok) throw new Error("save");
+          const { version } = await result.json();
+          access.version = version;
+          status("Draft saved", "Draft saved. Approve it in Knowledge.");
+          dock.show("status");
+        } catch {
+          status("Save failed", "Couldn’t save. Prepare a new scan if the draft changed.");
+          dock.show("status");
+        } finally {
+          saving = saveButton.disabled = finishButton.disabled = false;
+        }
       }
       root.addEventListener("click", (event) => {
         if (!(event.target instanceof Element)) return;
         const action = event.target.closest("button");
         if (!action) return;
         if (action.matches("[data-cancel]")) {
-          destroy();
+          destroy(true);
           return;
         }
         if (!valid()) {
-          status("This scan expired or the route changed.");
+          status("Scan expired", "This scan expired or the route changed.");
+          dock.show("status");
           return;
         }
         if (action.matches("[data-scan]")) {
-          picking = false;
+          setMode("scan");
           walkInterface(add, controller.signal);
-          dock.show("review");
-          status(`${candidates.size} candidates`);
+          setMode("review");
+          dock.show("review", action);
+          status(`${candidates.size} found`, `${candidates.size} elements found.`);
         } else if (action.matches("[data-pick]")) {
-          picking = true;
+          setMode("select");
           dock.show(null);
-          status("Select a control on this page.");
+          status("Selecting", "Select a control on this page.");
         } else if (action.matches("[data-interact]")) {
-          picking = false;
+          setMode("interact");
           dock.show(null);
-          status("Open a menu or dialog, then scan again.");
-        } else if (action.matches("[data-save]") && !saving) {
-          const reviewed = [...inputRows].filter(([, input]) => input.value.trim());
-          const elements = reviewed.map(([element, input]) => {
-            const label = normalizeStaticSemanticLabel(input.value);
-            const facts = label ? readStrictSemantics(element, /* @__PURE__ */ new Set([label]), true) : null;
-            return label && (facts == null ? void 0 : facts.label) === label ? {
-              label,
-              role: facts.role,
-              category: category(facts.role),
-              container: facts.container,
-              description: "",
-              selectors: []
-            } : null;
-          });
-          if (!elements.length || elements.some((element) => !element)) {
-            status("Review labels against visible static controls before saving.");
-            return;
-          }
-          saving = true;
-          void fetch(endpoint + "/draft", { method: "POST", credentials: "omit", headers: {
-            Authorization: `Bearer ${access.token}`,
-            "Content-Type": "application/json"
-          }, body: JSON.stringify({ version: access.version, elements }), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8e3)]) }).then(async (result) => {
-            if (!result.ok) throw new Error("save");
-            const { version } = await result.json();
-            access.version = version;
-            status("Draft saved. Approve it in Knowledge.");
-          }).catch(() => status("Couldn’t save. Prepare a new scan if the draft changed.")).finally(() => {
-            saving = false;
-          });
+          status("Interacting", "Open a menu or dialog, then scan again.");
+        } else if (action.matches('[data-open-popup="review"]') && dock.activePopup === "review") {
+          setMode("review");
+        } else if (action.matches("[data-save],[data-finish]")) {
+          void saveDraft();
         }
       }, { signal: controller.signal });
       const select = (event) => {
@@ -541,7 +632,7 @@
         if (event.type !== "click" && event.type !== "keydown") return;
         const target = event.composedPath().find((node) => node instanceof Element && !!readStrictSemantics(node, noLabels, true));
         if (!(target instanceof Element)) return;
-        picking = false;
+        setMode("review");
         add(target);
         dock.show("review");
         (_a = inputRows.get(target)) == null ? void 0 : _a.focus();

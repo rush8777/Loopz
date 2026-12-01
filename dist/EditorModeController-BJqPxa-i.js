@@ -1,8 +1,8 @@
-import { d as dockTrigger, g as geoDockMark, b as dockIcon, a as dockPopup, E as EditorDock } from "./EditorDock-SAgznrZK.js";
-import { i as isSourceAuthored, p as postcss, v as validateSourceMarkup, a as applySourceMarkup, c as cloneOnsite, b as checklistCopy, d as parentCell, s as sourceComponentKind, e as sourceElement, f as sourceContext, g as findCell, S as SourceStyles, o as onsiteId, h as compileOnsiteDocument, j as emptyCell, k as createBlock, r as remapSourceSelector, O as ONSITE_LIMITS, l as onsiteImageSourceIsSafe, m as findBlock, n as resizeSiblings, q as onsiteDocumentFromBuilder, t as migrateV1Builder, Q as QUESTION_TYPES, u as validateOnsiteDocument, w as validateOnsiteSurveyDocument, x as validateOnsiteChecklistDocument, y as cellForBlock, z as insertAdjacentCell, A as duplicateCell, B as splitCell, C as insertEdgeCell, D as duplicateChecklistCell, E as duplicateSurveyCell, F as listBlocks, G as removeCell, H as moveCell, I as newSurveyQuestion, J as surveyQuestionErrors, K as sanitizeRichText, L as applyOnsiteDocument, M as aiDocumentContext, N as duplicateDocument, P as createOnsiteDocument } from "./SurveyEditing-47y8VlYH.js";
-import { C as ChecklistRenderer, b as setChecklistProgress, l as loadSdkBundle, d as surveyBundleUrl, c as computeElementRole, e as computeElementLabel, S as SensitiveElementDetector, f as findTarget, R as RouteObserver, E as ExperienceRenderer, g as builderLinkUrlIsSafe, h as builderImageUrlIsSafe, j as sanitizeBuilderHtml, k as exchangeEditorSession, m as clearEditorContinuation, n as isChecklistDefinition, i as isGuideDefinition, o as ordinaryButtonActionsFor, p as EXPERIENCE_PRESETS, r as resolvedTheme, q as authoringThemeSnapshot, t as guideStepRequiresTarget, u as guideInteractionTarget, v as matchesGuideTargetPage, w as readEditorContinuation, x as getGuideStepPattern, y as guideStepConfigurationErrors, z as matchesGuideRoute, A as storeEditorContinuation } from "./module-BqY4MZHi.js";
+import { a as dockTrigger, g as geoDockMark, d as dockIcon, b as dockPopup, E as EditorDock, c as dockPanelStyles } from "./EditorDockPanelStyles-CWIGVhON.js";
+import { i as isSourceAuthored, p as postcss, v as validateSourceMarkup, a as applySourceMarkup, c as cloneOnsite, b as checklistCopy, d as parentCell, s as sourceComponentKind, e as sourceElement, f as sourceContext, g as findCell, S as SourceStyles, o as onsiteId, h as compileOnsiteDocument, j as emptyCell, k as createBlock, r as remapSourceSelector, O as ONSITE_LIMITS, l as onsiteImageSourceIsSafe, m as findBlock, n as resizeSiblings, q as onsiteDocumentFromBuilder, t as migrateV1Builder, Q as QUESTION_TYPES, u as validateOnsiteDocument, w as validateOnsiteSurveyDocument, x as validateOnsiteChecklistDocument, y as cellForBlock, z as insertAdjacentCell, A as duplicateCell, B as splitCell, C as insertEdgeCell, D as duplicateChecklistCell, E as duplicateSurveyCell, F as listBlocks, G as removeCell, H as moveCell, I as newSurveyQuestion, J as surveyQuestionErrors, K as sanitizeRichText, L as applyOnsiteDocument, M as aiDocumentContext, N as duplicateDocument, P as createOnsiteDocument } from "./SurveyEditing-C29oIikG.js";
+import { C as ChecklistRenderer, b as setChecklistProgress, l as loadSdkBundle, d as surveyBundleUrl, c as computeElementRole, e as computeElementLabel, S as SensitiveElementDetector, f as findTarget, R as RouteObserver, E as ExperienceRenderer, g as builderLinkUrlIsSafe, h as builderImageUrlIsSafe, j as sanitizeBuilderHtml, k as exchangeEditorSession, m as clearEditorContinuation, n as isChecklistDefinition, i as isGuideDefinition, o as ordinaryButtonActionsFor, p as EXPERIENCE_PRESETS, r as resolvedTheme, q as authoringThemeSnapshot, t as guideStepRequiresTarget, u as guideInteractionTarget, v as matchesGuideTargetPage, w as readEditorContinuation, x as getGuideStepPattern, y as guideStepConfigurationErrors, z as matchesGuideRoute, A as storeEditorContinuation } from "./module-CKLTnc1a.js";
 import { b as surveyBranchErrors } from "./SurveyLogic-tBHPXudV.js";
-import { a as applyEditorAiProposal, g as guideAiContext, e as editorAiContext, b as applyGuideAiProposal } from "./AiEditing-D4pI7Qmv.js";
+import { a as applyEditorAiProposal, g as guideAiContext, e as editorAiContext, b as applyGuideAiProposal } from "./AiEditing-jwwvLIfe.js";
 function panelIcon(name) {
   const paths = {
     properties: '<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
@@ -818,34 +818,6 @@ function isMovcuesSurface(element) {
   const root = element.getRootNode();
   return root instanceof ShadowRoot && isMovcuesSurface(root.host);
 }
-const captureStyles = `
-  :host{all:initial;font:14px/1.45 system-ui,sans-serif;color:#17233b}
-  *{box-sizing:border-box}
-  [data-dock-popup] .dock-pop-body{display:grid;gap:10px}
-  [data-dock-popup] .row:last-child:empty{display:none}
-  h2,p,ol{margin:0} h2{font-size:15px}
-  label{display:grid;gap:5px;font-size:12px;font-weight:600}
-  button,input,select,textarea{font:inherit}
-  button{padding:6px 9px;border:1px solid #ccd6e4;background:white;color:#21314d;border-radius:6px;cursor:pointer;font-size:12px}
-  button:hover{background:#f3f6fc}
-  button[aria-pressed=true],button[data-primary]{background:#1d4ed8;color:white;border-color:#1d4ed8}
-  button:disabled{opacity:.55;cursor:default}
-  button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
-  ol{list-style:none;padding:0;display:grid;gap:6px}
-  li,fieldset{background:#f7f9fc;border:1px solid #e1e8f3;border-radius:7px;padding:8px}
-  fieldset{display:grid;gap:7px;min-width:0;margin:0}
-  legend{font-weight:650;font-size:12px}
-  form,section{display:grid;gap:8px}
-  small{display:block;font-size:11px;color:#43546d;overflow-wrap:anywhere}
-  .row{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
-  .list-head{display:flex;align-items:baseline;gap:7px;overflow-wrap:anywhere}
-  .number{font-weight:700;color:#1d4ed8}
-  .warning{color:#8d430c}
-  .muted{color:#475b75;font-size:12px}
-  input,select,textarea{width:100%;min-width:0;padding:6px 7px;border-radius:6px;border:1px solid #ccd6e4;color:#17233b;background:white}
-  textarea{resize:vertical}
-  [hidden]{display:none!important}
-`;
 const captureControls = `
   <div class="dock-group">${dockTrigger("generate", "Plan a guide with Geo", geoDockMark + "<span>Geo</span>", "data-capture-geo")}</div>
   <div class="dock-group dock-modes" data-capture-modes role="group" aria-label="Capture mode">
@@ -1369,7 +1341,7 @@ class GuidedCaptureController {
   mount() {
     var _a;
     this.dock.host.dataset.movcuesGuideCapture = "";
-    this.dock.mount(captureStyles, captureControls, capturePopups);
+    this.dock.mount(dockPanelStyles, captureControls, capturePopups);
     const signal = this.listeners.signal;
     this.root.addEventListener("click", this.handleClick, { signal });
     this.root.addEventListener("input", this.handleInput, { signal });
@@ -8111,4 +8083,4 @@ function checklistEditorAdapter(value) {
 export {
   EditorModeController
 };
-//# sourceMappingURL=EditorModeController-BAOjadkL.js.map
+//# sourceMappingURL=EditorModeController-BJqPxa-i.js.map
