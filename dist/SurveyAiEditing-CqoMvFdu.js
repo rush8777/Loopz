@@ -1,5 +1,5 @@
-import { a as applyEditorAiProposal } from "./AiEditing-DTjKcABD.js";
-import { c as cloneOnsite, a as applySourceMarkup, o as onsiteId, L as applyOnsiteDocument, U as createOnsiteSurveyDocument, T as duplicateSurveyStep, f as sourceContext, M as aiDocumentContext, F as listBlocks, q as onsiteDocumentFromBuilder, u as validateOnsiteDocument, w as validateOnsiteSurveyDocument, J as surveyQuestionErrors, K as sanitizeRichText, d as parentCell, j as emptyCell, G as removeCell } from "./SurveyEditing-DA_d5JET.js";
+import { a as applyEditorAiProposal } from "./AiEditing-D4pI7Qmv.js";
+import { c as cloneOnsite, a as applySourceMarkup, o as onsiteId, L as applyOnsiteDocument, U as createOnsiteSurveyDocument, T as duplicateSurveyStep, f as sourceContext, M as aiDocumentContext, F as listBlocks, q as onsiteDocumentFromBuilder, u as validateOnsiteDocument, w as validateOnsiteSurveyDocument, J as surveyQuestionErrors, K as sanitizeRichText, d as parentCell, j as emptyCell, G as removeCell } from "./SurveyEditing-47y8VlYH.js";
 import { b as surveyBranchErrors } from "./SurveyLogic-tBHPXudV.js";
 const text = (value, max) => sanitizeRichText(value.trim().slice(0, max).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]));
 const isDocumentOperation = (operation) => ["update_text", "update_block", "update_cell", "update_button_action", "insert_block", "remove_cell", "duplicate_cell", "move_cell"].includes(operation.type);
@@ -316,4 +316,4 @@ export {
   applySurveyAiProposal,
   surveyAiContext
 };
-//# sourceMappingURL=SurveyAiEditing-DvV24ozr.js.map
+//# sourceMappingURL=SurveyAiEditing-CqoMvFdu.js.map

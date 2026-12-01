@@ -532,18 +532,23 @@
           });
         }
       }, { signal: controller.signal });
-      document.addEventListener("click", (event) => {
+      const select = (event) => {
         var _a;
         if (!picking || !valid() || event.composedPath().includes(dock.host)) return;
-        const target = event.composedPath().find((node) => node instanceof Element && !!readStrictSemantics(node, noLabels, true));
-        if (!(target instanceof Element)) return;
+        if (event instanceof KeyboardEvent && !["Enter", " "].includes(event.key)) return;
         event.preventDefault();
         event.stopImmediatePropagation();
+        if (event.type !== "click" && event.type !== "keydown") return;
+        const target = event.composedPath().find((node) => node instanceof Element && !!readStrictSemantics(node, noLabels, true));
+        if (!(target instanceof Element)) return;
         picking = false;
         add(target);
         dock.show("review");
         (_a = inputRows.get(target)) == null ? void 0 : _a.focus();
-      }, { capture: true, signal: controller.signal });
+      };
+      for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "keydown"]) {
+        window.addEventListener(type, select, { capture: true, signal: controller.signal });
+      }
       return { destroy };
     }
   };
