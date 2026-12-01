@@ -10,8 +10,9 @@
       const parts = url.pathname.split("/");
       const file = parts[parts.length - 1] ?? "";
       const experienceSibling = bundle === "geo-agent" && /^sdk-experiences(?:\.min)?\.js$/.test(file);
-      const readable = file === "sdk.js" || file === "sdk-experiences.js";
-      if (!experienceSibling && file !== "sdk.js" && file !== "sdk.min.js" && file !== "v1.js" && file !== "v1.min.js") {
+      const geoSibling = bundle === "interface" && /^sdk-geo-agent(?:\.min)?\.js$/.test(file);
+      const readable = file === "sdk.js" || file === "sdk-experiences.js" || file === "sdk-geo-agent.js";
+      if (!experienceSibling && !geoSibling && file !== "sdk.js" && file !== "sdk.min.js" && file !== "v1.js" && file !== "v1.min.js") {
         return null;
       }
       parts[parts.length - 1] = `sdk-${bundle}${readable ? "" : ".min"}.js`;
@@ -2278,12 +2279,13 @@ ${ISOLATION_CSS}`;
       }
     }
     onRouteChange() {
-      var _a;
+      var _a, _b, _c;
       if (this.destroyed) return;
       if (this.lastRoute === location.href) return;
       this.lastRoute = location.href;
+      (_b = (_a = this.geoAgent) == null ? void 0 : _a.screenRouteChanged) == null ? void 0 : _b.call(_a);
       const route = this.lastRoute;
-      if ((_a = this.guidance) == null ? void 0 : _a.hasSession()) {
+      if ((_c = this.guidance) == null ? void 0 : _c.hasSession()) {
         void this.guidance.check().then(() => {
           if (!this.destroyed && location.href === route) this.applyRouteChange();
         });

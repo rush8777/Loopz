@@ -1,0 +1,33 @@
+export type ScreenPolicy = {
+    revision: string;
+    page: string;
+    mode: "live" | "curated";
+    elements: {
+        id: string;
+        label: string;
+        role: string;
+        selectors: string[];
+        container?: string;
+    }[];
+};
+export type ScreenObservation = {
+    schemaVersion: 1;
+    page: string;
+    revision: string;
+    capturedAt: number;
+    structure?: ("navigation" | "dialog" | "menu" | "form" | "table")[];
+    elements: {
+        id: string;
+        enabled?: boolean;
+        expanded?: boolean;
+        required?: boolean;
+    }[];
+};
+export type InterfaceReader = {
+    capture(policy: ScreenPolicy, signal: AbortSignal): ScreenObservation | null;
+};
+export type ScanRuntime = {
+    start(apiBase: string, token: string): Promise<{
+        destroy(): void;
+    } | null>;
+};

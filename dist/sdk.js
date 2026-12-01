@@ -1,5 +1,75 @@
 (function() {
   "use strict";
+  const currentScriptElement = typeof document !== "undefined" && document.currentScript instanceof HTMLScriptElement ? document.currentScript : null;
+  const currentScriptUrl = (currentScriptElement == null ? void 0 : currentScriptElement.src) ?? null;
+  const pendingLoads = /* @__PURE__ */ new Map();
+  function deriveSiblingBundleUrl(scriptUrl, bundle) {
+    if (!scriptUrl) return null;
+    try {
+      const url = new URL(scriptUrl, typeof location === "undefined" ? void 0 : location.href);
+      const parts = url.pathname.split("/");
+      const file = parts[parts.length - 1] ?? "";
+      const experienceSibling = bundle === "geo-agent" && /^sdk-experiences(?:\.min)?\.js$/.test(file);
+      const geoSibling = bundle === "interface" && /^sdk-geo-agent(?:\.min)?\.js$/.test(file);
+      const readable = file === "sdk.js" || file === "sdk-experiences.js" || file === "sdk-geo-agent.js";
+      if (!experienceSibling && !geoSibling && file !== "sdk.js" && file !== "sdk.min.js" && file !== "v1.js" && file !== "v1.min.js") {
+        return null;
+      }
+      parts[parts.length - 1] = `sdk-${bundle}${readable ? "" : ".min"}.js`;
+      url.pathname = parts.join("/");
+      return url.href;
+    } catch {
+      return null;
+    }
+  }
+  function sdkBundleUrl(bundle, overrideUrl) {
+    return overrideUrl || deriveSiblingBundleUrl(currentScriptUrl, bundle);
+  }
+  function loadSdkBundle(url, globalCheck, label, options) {
+    const available = globalCheck();
+    if (available) return Promise.resolve(available);
+    if (!url || typeof document === "undefined") return Promise.resolve(null);
+    const existingPromise = pendingLoads.get(url);
+    if (existingPromise) return existingPromise;
+    const promise = new Promise((resolve) => {
+      const selector = `script[data-movcues-bundle-url="${escapeAttribute(url)}"]`;
+      const existing = document.querySelector(selector);
+      const script = existing ?? document.createElement("script");
+      let settled = false;
+      const timer = options ? setTimeout(() => finish(null), options.timeoutMs) : void 0;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        script.removeEventListener("load", onLoad);
+        script.removeEventListener("error", onError);
+        if (!value && options) {
+          script.remove();
+          pendingLoads.delete(url);
+        }
+        resolve(value);
+      };
+      const onLoad = () => finish(globalCheck() ?? null);
+      const onError = () => {
+        console.warn(`[Analytics] failed to load ${label} bundle from ${url}`);
+        finish(null);
+      };
+      script.addEventListener("load", onLoad, { once: true });
+      script.addEventListener("error", onError, { once: true });
+      if (!existing) {
+        script.src = url;
+        script.async = true;
+        script.dataset.movcuesBundleUrl = url;
+        (document.head ?? document.documentElement).appendChild(script);
+      }
+    });
+    pendingLoads.set(url, promise);
+    return promise;
+  }
+  function escapeAttribute(value) {
+    if (typeof CSS !== "undefined" && typeof CSS.escape === "function") return CSS.escape(value);
+    return value.replace(/["\\]/g, "\\$&");
+  }
   class EventBus {
     constructor() {
       this.listeners = /* @__PURE__ */ new Map();
@@ -1289,71 +1359,6 @@
       window.removeEventListener("keydown", this.onActivity);
     }
   }
-  const currentScriptElement = typeof document !== "undefined" && document.currentScript instanceof HTMLScriptElement ? document.currentScript : null;
-  const currentScriptUrl = (currentScriptElement == null ? void 0 : currentScriptElement.src) ?? null;
-  const pendingLoads = /* @__PURE__ */ new Map();
-  function deriveSiblingBundleUrl(scriptUrl, bundle) {
-    if (!scriptUrl) return null;
-    try {
-      const url = new URL(scriptUrl, typeof location === "undefined" ? void 0 : location.href);
-      const parts = url.pathname.split("/");
-      const file = parts[parts.length - 1] ?? "";
-      const experienceSibling = bundle === "geo-agent" && /^sdk-experiences(?:\.min)?\.js$/.test(file);
-      const readable = file === "sdk.js" || file === "sdk-experiences.js";
-      if (!experienceSibling && file !== "sdk.js" && file !== "sdk.min.js" && file !== "v1.js" && file !== "v1.min.js") {
-        return null;
-      }
-      parts[parts.length - 1] = `sdk-${bundle}${readable ? "" : ".min"}.js`;
-      url.pathname = parts.join("/");
-      return url.href;
-    } catch {
-      return null;
-    }
-  }
-  function sdkBundleUrl(bundle, overrideUrl) {
-    return overrideUrl || deriveSiblingBundleUrl(currentScriptUrl, bundle);
-  }
-  function loadSdkBundle(url, globalCheck, label, options) {
-    const available = globalCheck();
-    if (available) return Promise.resolve(available);
-    if (!url || typeof document === "undefined") return Promise.resolve(null);
-    const existingPromise = pendingLoads.get(url);
-    if (existingPromise) return existingPromise;
-    const promise = new Promise((resolve) => {
-      const selector = `script[data-movcues-bundle-url="${escapeAttribute(url)}"]`;
-      const existing = document.querySelector(selector);
-      const script = existing ?? document.createElement("script");
-      let settled = false;
-      const timer = void 0;
-      const finish = (value) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        script.removeEventListener("load", onLoad);
-        script.removeEventListener("error", onError);
-        resolve(value);
-      };
-      const onLoad = () => finish(globalCheck() ?? null);
-      const onError = () => {
-        console.warn(`[Analytics] failed to load ${label} bundle from ${url}`);
-        finish(null);
-      };
-      script.addEventListener("load", onLoad, { once: true });
-      script.addEventListener("error", onError, { once: true });
-      if (!existing) {
-        script.src = url;
-        script.async = true;
-        script.dataset.movcuesBundleUrl = url;
-        (document.head ?? document.documentElement).appendChild(script);
-      }
-    });
-    pendingLoads.set(url, promise);
-    return promise;
-  }
-  function escapeAttribute(value) {
-    if (typeof CSS !== "undefined" && typeof CSS.escape === "function") return CSS.escape(value);
-    return value.replace(/["\\]/g, "\\$&");
-  }
   function loadExperienceRuntime(overrideUrl) {
     return loadSdkBundle(
       sdkBundleUrl("experiences", overrideUrl),
@@ -1726,7 +1731,7 @@
       this.log("autocapture stopped");
     }
     destroy() {
-      var _a, _b, _c;
+      var _a, _b, _c, _d;
       this.generation++;
       this.stop();
       this.routeObserver.stop();
@@ -1740,6 +1745,8 @@
       this.deliveredTriggers.clear();
       this.activityMonitor = null;
       (_c = this.editor) == null ? void 0 : _c.destroy();
+      (_d = this.interfaceScanner) == null ? void 0 : _d.destroy();
+      this.interfaceScanner = void 0;
       this.editor = null;
       this.editorMode = false;
       this.editorAttempted = false;
@@ -1820,6 +1827,28 @@
     }
     async initializeEditor(editorToken, continuation, userConfig, generation) {
       var _a, _b, _c;
+      if (editorToken == null ? void 0 : editorToken.startsWith("isc_")) {
+        try {
+          const url = new URL(location.href);
+          url.searchParams.delete("movcues_editor_token");
+          history.replaceState(history.state, "", url.href);
+          const runtime = this.runtimeProviders.loadInterfaceScan ? await this.runtimeProviders.loadInterfaceScan() : await loadSdkBundle(sdkBundleUrl("interface-scan"), () => window.__movcuesInterfaceScanner__, "interface scanner", { timeoutMs: 8e3 });
+          if (!this.initialized || this.generation !== generation) return;
+          const scanner = await (runtime == null ? void 0 : runtime.start(this.config.endpoint, editorToken));
+          if (!this.initialized || this.generation !== generation) {
+            scanner == null ? void 0 : scanner.destroy();
+            return;
+          }
+          if (scanner) {
+            this.interfaceScanner = scanner;
+            this.editorMode = true;
+            return;
+          }
+        } catch {
+        }
+        this.fallbackFromEditor(userConfig, generation);
+        return;
+      }
       try {
         (_a = performance.mark) == null ? void 0 : _a.call(performance, "movcues:editor:start");
       } catch {

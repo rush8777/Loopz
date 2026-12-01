@@ -29,6 +29,7 @@ export declare class Analytics {
     private debugEnabled;
     private initialized;
     private running;
+    private interfaceScanner?;
     private generation;
     private unsubscribers;
     constructor(runtimeProviders?: AnalyticsRuntimeProviders);

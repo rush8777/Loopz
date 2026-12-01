@@ -1,4 +1,4 @@
-export type SdkBundle = "experiences" | "editor" | "geo-agent";
+export type SdkBundle = "experiences" | "editor" | "geo-agent" | "interface" | "interface-scan";
 /**
  * Derives a stable sibling artifact from the core script URL. Readable
  * sdk.js loads readable siblings; sdk.min.js and the public v1.js alias

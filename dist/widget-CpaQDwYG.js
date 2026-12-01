@@ -1,4 +1,94 @@
-import { i as isGuideDefinition, a as applyThemeStyles } from "./module-BTejPK_P.js";
+import { l as loadSdkBundle, s as sdkBundleUrl, i as isGuideDefinition, a as applyThemeStyles } from "./module-GmB1jQud.js";
+const revoked = () => new DOMException("Screen access ended", "AbortError");
+class ScreenAccess {
+  constructor(base, onChange, loadReader) {
+    this.base = base;
+    this.onChange = onChange;
+    this.loadReader = loadReader;
+    this.pending = new AbortController();
+  }
+  get state() {
+    var _a;
+    if (((_a = this.grant) == null ? void 0 : _a.url) === location.href && this.grant.expiresAt > Date.now()) return "enabled";
+    return this.available ? "off" : "unavailable";
+  }
+  update(availability, url) {
+    var _a;
+    if (url !== location.href) return;
+    if (((_a = this.available) == null ? void 0 : _a.revision) !== (availability == null ? void 0 : availability.revision)) this.clear();
+    this.available = availability;
+    this.onChange();
+  }
+  async request(credential, anchor, method, body, ticket = false, signal) {
+    const suffix = ticket ? "/ticket" : "";
+    return fetch(`${this.base}/conversations/${encodeURIComponent(credential.conversationId)}/screen-access${suffix}?${new URLSearchParams({ url: anchor })}`, {
+      method,
+      credentials: "omit",
+      headers: { Authorization: `Bearer ${credential.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+      keepalive: method === "DELETE",
+      referrerPolicy: "no-referrer"
+    });
+  }
+  async enable(credential, url) {
+    var _a;
+    if (!this.available || url !== location.href || this.state === "enabled") return;
+    const { page, revision } = this.available;
+    const anchor = location.origin + page.replace(/:[a-zA-Z]+/g, "item");
+    const pending = this.pending;
+    const response = await this.request(credential, anchor, "POST", { revision }, false, AbortSignal.any([pending.signal, AbortSignal.timeout(5e3)]));
+    if (!response.ok) throw new Error("Screen access is unavailable");
+    const grant = await response.json();
+    if (pending.signal.aborted || url !== location.href || revision !== ((_a = this.available) == null ? void 0 : _a.revision)) {
+      void this.request(credential, anchor, "DELETE", { consent: grant.consent }).catch(() => {
+      });
+      return;
+    }
+    this.grant = { ...credential, ...grant, url, anchor };
+    clearTimeout(this.expiration);
+    this.expiration = setTimeout(() => this.clear(), Math.max(0, grant.expiresAt - Date.now()));
+    this.onChange();
+  }
+  clear(forget = false) {
+    const grant = this.grant;
+    this.grant = void 0;
+    clearTimeout(this.expiration);
+    if (forget) this.available = void 0;
+    this.pending.abort(revoked());
+    this.pending = new AbortController();
+    if (grant) void this.request(grant, grant.anchor, "DELETE", { consent: grant.consent }).catch(() => {
+    });
+    this.onChange();
+  }
+  async capture(requestId, credential, sendSignal) {
+    const grant = this.grant;
+    if (!grant) return;
+    if (this.state !== "enabled" || grant.token !== credential.token || grant.conversationId !== credential.conversationId) {
+      this.clear();
+      return;
+    }
+    const signal = AbortSignal.any([this.pending.signal, sendSignal, AbortSignal.timeout(6e3)]);
+    try {
+      const response = await this.request(grant, grant.anchor, "POST", { consent: grant.consent, requestId }, true, signal);
+      if (!response.ok) {
+        if (this.grant === grant) this.clear(response.status !== 429);
+        return;
+      }
+      const data = await response.json();
+      const reader = this.loadReader ? await this.loadReader() : await loadSdkBundle(sdkBundleUrl("interface"), () => window.__movcuesInterfaceReader__, "interface reader", { timeoutMs: 4e3 });
+      if (signal.aborted || this.grant !== grant || grant.url !== location.href || !reader) return;
+      const start = performance.now();
+      const snapshot = reader.capture(data.policy, signal);
+      try {
+        performance.measure("movcues:interface:capture", { start, end: performance.now() });
+      } catch {
+      }
+      return snapshot ? { snapshot: { ...snapshot, ticket: data.ticket }, anchor: grant.anchor } : void 0;
+    } catch {
+    }
+  }
+}
 function completedActions(value) {
   if (!Array.isArray(value)) return [];
   return value.slice(0, 4).flatMap((action) => {
@@ -417,6 +507,7 @@ function button(text, className) {
 const iconPaths = {
   chat: "M20 13a2 2 0 0 1-2 2h-7l-5 4v-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2zM8 10h.01M12 10h.01M16 10h.01",
   newChat: "M12 7v10m-5-5h10",
+  eye: "M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
   collapse: "m6 9 6 6 6-6",
   send: "m21 3-7 18-4-7-7-4 18-7ZM10 14l5-5"
 };
@@ -529,6 +620,9 @@ class GeoAgentWidget {
     this.input = create("input");
     this.submitButton = button("", "icon-button");
     this.cancelButton = button("Stop");
+    this.screenButton = button("", "icon-button");
+    this.screenNotice = create("div", void 0, "guidance");
+    this.screenBusy = false;
     this.newButton = button("", "icon-button");
     this.lifecycle = new AbortController();
     this.pending = null;
@@ -542,6 +636,7 @@ class GeoAgentWidget {
     const { appearance, persistence } = delivery.configuration;
     this.storageKey = !options.preview && persistence === "tab" ? `movcues:geo-agent:${JSON.stringify([options.siteId, delivery.id, delivery.versionId, options.ownerKey])}` : null;
     this.base = `${options.apiBase.replace(/\/$/, "")}/public/sites/${encodeURIComponent(options.siteId)}/geo-agent/${encodeURIComponent(delivery.id)}`;
+    this.screen = new ScreenAccess(this.base, () => this.renderScreen(), options.loadInterfaceReader);
     try {
       if (this.storageKey) {
         const data = JSON.parse(sessionStorage.getItem(this.storageKey) ?? "null");
@@ -601,7 +696,31 @@ class GeoAgentWidget {
     const close = button("", "icon-button");
     setButtonIcon(close, "Close", "collapse");
     close.addEventListener("click", () => this.toggle(false));
-    header.append(title, this.newButton, close);
+    setButtonIcon(this.screenButton, "Screen access", "eye");
+    this.screenButton.hidden = Boolean(options.preview);
+    this.screenNotice.id = "geo-screen-consent";
+    this.screenNotice.hidden = true;
+    this.screenButton.setAttribute("aria-controls", this.screenNotice.id);
+    this.screenNotice.append(
+      create("p", "Allow Geo to read approved controls and their permitted state when you ask a question? Geo reads neither screenshots nor form contents."),
+      button("Allow for this page"),
+      button("Keep off")
+    );
+    const [allow, deny] = this.screenNotice.querySelectorAll("button");
+    allow.addEventListener("click", () => void this.enableScreen());
+    deny.addEventListener("click", () => {
+      this.screenNotice.hidden = true;
+      this.screenButton.focus();
+    });
+    this.screenButton.addEventListener("click", () => {
+      if (this.screen.state === "enabled") this.screen.clear();
+      else {
+        this.screenNotice.hidden = !this.screenNotice.hidden;
+        if (!this.screenNotice.hidden) allow.focus();
+      }
+    });
+    this.renderScreen();
+    header.append(title, this.screenButton, this.newButton, close);
     this.messages.setAttribute("role", "log");
     this.messages.setAttribute("aria-label", "Chat messages");
     this.messages.setAttribute("aria-live", "off");
@@ -636,7 +755,9 @@ class GeoAgentWidget {
     this.announcement.setAttribute("role", "status");
     this.announcement.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
     footer.append(form, this.status, attribution, this.announcement);
-    this.panel.append(header, this.messages, this.guidancePanel, footer);
+    const heading = create("div");
+    heading.append(header, this.screenNotice);
+    this.panel.append(heading, this.messages, this.guidancePanel, footer);
     this.panel.addEventListener("keydown", (event) => {
       if (!options.preview && event.key === "Escape" && !event.defaultPrevented) {
         event.preventDefault();
@@ -661,7 +782,42 @@ class GeoAgentWidget {
     root.append(style, this.panel, this.launcher);
     (document.body ?? document.documentElement).append(this.host);
   }
+  renderScreen() {
+    if (this.destroyed) return;
+    const state = this.screen.state;
+    const label = state === "unavailable" ? "Screen access unavailable" : state === "enabled" ? "Turn off screen access" : "Turn on screen access";
+    this.screenButton.disabled = this.screenBusy || state === "unavailable";
+    this.screenButton.setAttribute("aria-label", label);
+    this.screenButton.setAttribute("aria-pressed", String(state === "enabled"));
+    this.screenButton.title = label;
+    if (state === "enabled" || state === "unavailable") this.screenNotice.hidden = true;
+  }
+  async enableScreen() {
+    if (this.screenBusy || this.screenNotice.hidden) return;
+    const url = location.href;
+    this.screenBusy = true;
+    this.renderScreen();
+    try {
+      const conversationId = await this.conversation();
+      await this.screen.enable({ conversationId, token: this.session.token }, url);
+      if (this.screen.state === "enabled") this.setStatus("Screen access enabled for this page.");
+    } catch {
+      this.setStatus("Screen access is unavailable. You can still ask a question.");
+    } finally {
+      this.screenBusy = false;
+      this.screenNotice.hidden = true;
+      this.renderScreen();
+      this.screenButton.focus();
+    }
+  }
+  screenRouteChanged() {
+    this.screen.clear(true);
+    this.screenNotice.hidden = true;
+    this.restored = false;
+    if (!this.panel.hidden && !this.pending) void this.restore();
+  }
   revokeGuidance() {
+    this.screen.clear(true);
     const session = this.session;
     if (!(session == null ? void 0 : session.conversationId) || !session.token) return;
     void fetch(`${this.base}/conversations/${encodeURIComponent(session.conversationId)}/guidance/revoke?${new URLSearchParams({ url: location.href })}`, {
@@ -675,6 +831,7 @@ class GeoAgentWidget {
   destroy(clearPersistence = false) {
     var _a;
     this.destroyed = true;
+    this.screen.clear(true);
     this.lifecycle.abort();
     (_a = this.pending) == null ? void 0 : _a.controller.abort();
     this.pending = null;
@@ -709,6 +866,7 @@ class GeoAgentWidget {
   async restore() {
     if (this.opening) return;
     this.opening = true;
+    const url = location.href;
     this.setStatus("Connecting…");
     this.updateControls();
     try {
@@ -717,6 +875,7 @@ class GeoAgentWidget {
         try {
           const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId)}`);
           const history = await response.json();
+          this.screen.update(history.screen, url);
           this.turns = (history.messages ?? []).map((item) => ({ requestId: item.messageId, question: item.question, answer: item.answer, feedback: item.feedback }));
           const last = history.guidance;
           if (last && ["completed", "cancelled", "failed", "expired"].includes(last.state) && !guidanceLive(this.guidance.state)) {
@@ -748,13 +907,15 @@ class GeoAgentWidget {
       const prior = this.session;
       this.authentication = (async () => {
         var _a, _b;
+        const url = location.href;
         const identityToken = await ((_b = (_a = this.options).identityToken) == null ? void 0 : _b.call(_a));
         const response = await this.request("/session", "POST", { url: location.href, ...identityToken ? { identityToken } : {} }, void 0, true);
-        const result = await response.json();
+        const { screen, ...result } = await response.json();
         this.lifecycle.signal.throwIfAborted();
         if (result.verified && (prior == null ? void 0 : prior.verified) && prior.conversationId && tokenPayload(prior.token).sub === tokenPayload(result.token).sub) result.conversationId = prior.conversationId;
         this.checkedIdentity = result.verified;
         this.session = result;
+        this.screen.update(screen, url);
         this.persist();
         return result;
       })().finally(() => {
@@ -770,12 +931,13 @@ class GeoAgentWidget {
     } catch {
     }
   }
-  async request(path, method = "GET", body, signal, isSession = false, keepalive = false) {
+  async request(path, method = "GET", body, signal, isSession = false, keepalive = false, screenRoute) {
     const token = isSession ? void 0 : (await this.authenticate()).token;
-    const response = await fetch(`${this.base}${path}?${new URLSearchParams({ url: location.href })}`, {
+    const response = await fetch(`${this.base}${path}?${new URLSearchParams({ url: screenRoute ?? location.href })}`, {
       method,
       credentials: "omit",
       keepalive,
+      ...screenRoute && { referrerPolicy: "no-referrer" },
       headers: { ...body && { "Content-Type": "application/json" }, ...token && { Authorization: `Bearer ${token}` } },
       body: body && JSON.stringify(body),
       signal: signal ? AbortSignal.any([signal, this.lifecycle.signal]) : this.lifecycle.signal
@@ -791,8 +953,10 @@ class GeoAgentWidget {
   async conversation() {
     const session = await this.authenticate();
     if (session.conversationId) return session.conversationId;
+    const url = location.href;
     const response = await this.request("/conversations", "POST");
     const data = await response.json();
+    this.screen.update(data.screen, url);
     session.conversationId = data.conversationId;
     this.persist();
     return data.conversationId;
@@ -811,11 +975,17 @@ class GeoAgentWidget {
     this.render();
     try {
       const id = await this.conversation();
+      const captured = await this.screen.capture(turn.requestId, { conversationId: id, token: this.session.token }, pending.controller.signal);
+      const screen = this.screen.state === "enabled" ? captured : void 0;
+      pending.controller.signal.throwIfAborted();
       const response = await this.request(
         `/conversations/${encodeURIComponent(id)}/messages`,
         "POST",
-        { question, requestId: turn.requestId },
-        pending.controller.signal
+        { question, requestId: turn.requestId, ...screen && { screen: screen.snapshot } },
+        pending.controller.signal,
+        false,
+        false,
+        screen == null ? void 0 : screen.anchor
       );
       const answer = await readFrames(response, (text) => {
         pending.controller.signal.throwIfAborted();
@@ -855,6 +1025,7 @@ class GeoAgentWidget {
   }
   newConversation() {
     if (this.pending || this.opening || guidanceLive(this.guidance.state)) return;
+    this.screen.clear();
     if (this.session) delete this.session.conversationId;
     this.persist();
     this.turns = [];
@@ -1058,4 +1229,4 @@ export {
   createGeoGuidance,
   mountGeoAgent
 };
-//# sourceMappingURL=widget-BdRRdH5p.js.map
+//# sourceMappingURL=widget-CpaQDwYG.js.map
