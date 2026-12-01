@@ -3,9 +3,12 @@
 <title>Interface fixture</title>
 <main>
   <h1>Project workspace</h1>
-  <button id="filter" role="combobox" aria-label="Project filter" aria-expanded="false" aria-controls="project-options">Project filter</button>
+  <button data-testid="project-filter" id="filter" role="combobox" aria-label="Project filter" aria-expanded="false" aria-controls="project-options">Project filter</button>
   <div id="project-options" role="listbox" hidden><div role="option">Archived</div></div>
-  <button>Create project</button>
+  <button><svg aria-hidden="true"></svg><span>Create project</span></button>
+  <button aria-label="Open settings"><svg aria-hidden="true"></svg></button>
+  <label for="search">Search projects</label><input id="search" value="fixture-private-query">
+  <div id="large-fixture"></div>
   <input type="password" value="fixture-secret-value" aria-label="Project filter">
   <div data-private><span id="private-name">fixture-customer-name</span></div>
   <button aria-labelledby="private-name">Open</button>
@@ -21,6 +24,10 @@
       siteId: site, endpoint: "https://interface-api.example", queue: { maxWaitMs: 100 },
       autocapture: { click: false, scroll: false, rageClick: false },
     });
+  }
+  const large = document.querySelector("#large-fixture");
+  for (let index = 0; index < Number(new URL(location.href).searchParams.get("nodes") ?? 0); index++) {
+    large.append(document.createElement("span"));
   }
   const button = document.querySelector("#filter");
   button.addEventListener("pointerdown", () => { button.dataset.pressed = "true"; });

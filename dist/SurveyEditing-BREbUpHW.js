@@ -1,4 +1,4 @@
-import { o as ordinaryButtonActionsFor, B as safeScopedBuilderCss, D as BUILDER_ALLOWED_TAGS, F as BUILDER_SURVEY_INPUT_TAGS, G as BUILDER_ALLOWED_ATTRIBUTES, h as builderImageUrlIsSafe, g as builderLinkUrlIsSafe, H as builderInputTypeIsSafe, O as ORDINARY_ACTION_ID_PATTERN, I as ordinaryButtonActionErrors } from "./module-CKLTnc1a.js";
+import { o as ordinaryButtonActionsFor, B as safeScopedBuilderCss, D as BUILDER_ALLOWED_TAGS, F as BUILDER_SURVEY_INPUT_TAGS, G as BUILDER_ALLOWED_ATTRIBUTES, h as builderImageUrlIsSafe, g as builderLinkUrlIsSafe, H as builderInputTypeIsSafe, O as ORDINARY_ACTION_ID_PATTERN, I as ordinaryButtonActionErrors } from "./module-KX49lAQ1.js";
 const SOURCE_EDITABILITY = {
   version: 1,
   maxDepth: 8,
@@ -5228,4 +5228,4 @@ export {
   cellForBlock as y,
   insertAdjacentCell as z
 };
-//# sourceMappingURL=SurveyEditing-C29oIikG.js.map
+//# sourceMappingURL=SurveyEditing-BREbUpHW.js.map

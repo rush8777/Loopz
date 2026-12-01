@@ -1,8 +1,10 @@
-import { readStrictSemantics } from "../../dom/StrictSemantics";
+import { composedParent, readStrictSemantics } from "../../dom/StrictSemantics";
+import { coarsePosition } from "./geometry";
 import type { InterfaceReader, ScreenPolicy, ScreenObservation } from "./types";
 
 const candidate = 'a[href],nav,button,input,textarea,select,form,dialog,table,h1,h2,h3,h4,h5,h6,[role]';
 const boundary = 'iframe,script,style,template,table,[role="table"],[role="grid"],[role="treegrid"],[data-private],[data-ignore],[data-analytics-ignore],[data-movcues-private],[data-movcues-no-capture],[data-movcues-editor],[data-movcues-geo-agent],[data-movcues-experience],[data-movcues-checklist],[hidden],[inert],[aria-hidden="true"]';
+const locator = /^\[data-(?:qa|testid|movcues-target)="[a-z][a-z-]{0,29}"\]$/i;
 const MAX_NODES = 1400;
 const MAX_TIME_MS = 70;
 
@@ -15,21 +17,29 @@ export function matchesScreenPage(pattern: string, pathname: string) {
     : segment === current[i]);
 }
 
-export function walkInterface(visit: (node: Element) => void, signal: AbortSignal, root: ParentNode = document) {
-  const start = performance.now();
-  const queue: (Element | null)[] = [root.firstElementChild];
-  let count = 0;
-  while (queue.length && count < MAX_NODES && performance.now() - start < MAX_TIME_MS && !signal.aborted) {
-    const element = queue.pop();
-    if (!element) continue;
-    count++;
+export function* interfaceNodes(root: ParentNode = document): Generator<Element> {
+  const queue: Element[] = root.firstElementChild ? [root.firstElementChild] : [];
+  while (queue.length) {
+    const element = queue.pop()!;
     if (element.nextElementSibling) queue.push(element.nextElementSibling);
-    if (element.matches(candidate)) visit(element);
+    yield element;
     if (element.matches(boundary) || element.localName === "slot" && (element as HTMLSlotElement).assignedNodes().length) continue;
     if (element.firstElementChild) queue.push(element.firstElementChild);
     if (element.shadowRoot?.firstElementChild) queue.push(element.shadowRoot.firstElementChild);
   }
-  return queue.length === 0 && !signal.aborted;
+}
+
+export function isInterfaceCandidate(element: Element) {
+  return element.matches(candidate);
+}
+
+export function walkInterface(visit: (node: Element) => void, signal: AbortSignal, root: ParentNode = document, start = performance.now()) {
+  let count = 0;
+  for (const element of interfaceNodes(root)) {
+    if (++count > MAX_NODES || performance.now() - start >= MAX_TIME_MS || signal.aborted) return false;
+    if (isInterfaceCandidate(element)) visit(element);
+  }
+  return !signal.aborted;
 }
 
 export const reader: InterfaceReader = {
@@ -44,30 +54,60 @@ export const reader: InterfaceReader = {
     }
     const structure = new Set<NonNullable<ScreenObservation["structure"]>[number]>();
     const observations = new Map<string, ScreenObservation["elements"][number] | null>();
-    const complete = walkInterface(element => {
+    const resolved = new Map<string, Element>();
+    const directlyFound = new Set<Element>();
+    const ambiguous = new Set<string>();
+    const start = performance.now();
+    for (const known of policy.elements) {
+      if (signal.aborted || performance.now() - start >= 20) break;
+      for (const selector of known.selectors) {
+        if (!locator.test(selector)) continue;
+        const matches = document.querySelectorAll(selector);
+        if (matches.length > 1 || matches.length && resolved.has(known.id) && resolved.get(known.id) !== matches[0]) {
+          ambiguous.add(known.id);
+        } else if (matches.length === 1) {
+          resolved.set(known.id, matches[0]);
+          directlyFound.add(matches[0]);
+        }
+      }
+    }
+    function visit(element: Element) {
       const facts = readStrictSemantics(element, approved, true);
       if (!facts) return;
-      if (policy.mode === "live" && element.getAttribute("data-movcues-readable") === "true"
-        && ["navigation", "dialog", "menu", "form", "table"].includes(facts.role)) {
-        structure.add(facts.role as NonNullable<ScreenObservation["structure"]>[number]);
+      if (policy.mode === "live" && ["navigation", "dialog", "menu", "form", "table"].includes(facts.role)) {
+        for (let scope: Element | null = element; scope; scope = composedParent(scope)) {
+          if (scope.getAttribute("data-movcues-readable") !== "true") continue;
+          structure.add(facts.role as NonNullable<ScreenObservation["structure"]>[number]);
+          break;
+        }
       }
       if (!facts.label) return;
+      const position = coarsePosition(element);
+      if (!position) return;
       const matches = allowed.get(`${facts.role}\n${facts.label}`) ?? [];
       for (const known of matches) {
+        if (ambiguous.has(known.id)) continue;
         if (known.container && known.container !== facts.container) continue;
-        if (known.selectors.length && !known.selectors.some(selector =>
-          /^\[data-(?:qa|testid|movcues-target)="[a-z][a-z-]{0,29}"\]$/i.test(selector) && element.matches(selector))) continue;
+        if (known.selectors.length && resolved.get(known.id) !== element) continue;
         // Ambiguous instances do not provide state evidence.
         if (observations.has(known.id)) { observations.set(known.id, null); continue; }
         const genericState = ["navigation", "heading", "table", "form", "note", "option", "menu", "dialog"].includes(facts.role);
-        observations.set(known.id, { id: known.id, ...(genericState ? {} : { enabled: !facts.disabled }),
+        observations.set(known.id, { id: known.id, position, ...(genericState ? {} : { enabled: !facts.disabled }),
           ...(facts.expanded !== undefined && ["menu", "menuitem", "button", "combobox", "textbox", "tab", "link"].includes(facts.role) && { expanded: facts.expanded }),
           ...(["textbox", "combobox", "checkbox", "radio"].includes(facts.role) && { required: facts.required }),
         });
       }
-    }, signal);
-    if (!complete || signal.aborted || startPath !== location.pathname) return null;
-    const elements = [...observations.values()].filter((value): value is NonNullable<typeof value> => !!value).slice(0, 32);
-    return { schemaVersion: 1, page: policy.page, revision: policy.revision, capturedAt: Date.now(), elements, ...(structure.size && { structure: [...structure] }) };
+    }
+    for (const element of directlyFound) {
+      if (signal.aborted || performance.now() - start >= 40) break;
+      visit(element);
+    }
+    const complete = walkInterface(element => { if (!directlyFound.has(element)) visit(element); }, signal, document, start);
+    if (signal.aborted || startPath !== location.pathname) return null;
+    const elements = [...observations.values()].filter((value): value is NonNullable<typeof value> =>
+      !!value && (complete || resolved.has(value.id))).slice(0, 32);
+    if (!complete && !elements.length && !structure.size) return null;
+    return { schemaVersion: 1, page: policy.page, revision: policy.revision, capturedAt: Date.now(), elements,
+      ...(!complete && { complete: false as const }), ...(structure.size && { structure: [...structure] }) };
   },
 };

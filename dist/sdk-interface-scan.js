@@ -325,28 +325,31 @@
     const root = element.getRootNode();
     return "host" in root ? root.host : null;
   }
+  const visibilityRules = 'dialog:not([open]),[hidden],[inert],[aria-hidden="true"],';
   const dataTable = 'table,[role="table"],[role="grid"],[role="treegrid"]';
   const structuralInputTypes = /* @__PURE__ */ new Set([...permittedInputs, "text", "search", "date", "time", "number", "url"]);
-  function excludedHere(element, structure, own) {
+  function excludedHere(element, structure, own, includeHidden) {
     var _a;
-    if (sensitive.hasPrivacyMarker(element) || element.matches(excluded)) return true;
+    const rules = includeHidden ? excluded : excluded.replace(visibilityRules, "");
+    if (sensitive.hasPrivacyMarker(element) || element.matches(rules)) return true;
     if (element.matches(dataTable) && (!structure || !own)) return true;
-    if (element.matches("option") || !structure && element.matches("textarea,select")) return true;
+    if (!structure && element.matches("option,textarea,select")) return true;
     if (element.matches("input") && !(structure ? structuralInputTypes : permittedInputs).has(element.type)) return true;
     if (/\b(?:one-time-code|current-password|new-password|cc-[\w-]+|transaction-amount|email|tel[\w-]*)\b/i.test(element.getAttribute("autocomplete") ?? "")) return true;
+    if (!includeHidden) return false;
     const style = (_a = element.ownerDocument.defaultView) == null ? void 0 : _a.getComputedStyle(element);
     return (style == null ? void 0 : style.display) === "none" || (style == null ? void 0 : style.visibility) === "hidden" || (style == null ? void 0 : style.visibility) === "collapse" || (style == null ? void 0 : style.contentVisibility) === "hidden" || (style == null ? void 0 : style.opacity) === "0";
   }
-  function isStrictlyExcluded(element, structure = false) {
+  function isStrictlyExcluded(element, structure = false, includeHidden = true) {
     const view = element.ownerDocument.defaultView;
-    if (!element.isConnected || !view || view !== view.top) return true;
+    if (includeHidden && !element.isConnected || !view || view !== view.top) return true;
     const ancestors = [element];
     const visited = /* @__PURE__ */ new Set();
     while (ancestors.length) {
       const node = ancestors.pop();
       if (visited.has(node)) continue;
       visited.add(node);
-      if (excludedHere(node, structure, node === element)) return true;
+      if (excludedHere(node, structure, node === element, includeHidden)) return true;
       const composed = composedParent(node);
       if (composed) ancestors.push(composed);
       if (node.parentElement && node.parentElement !== composed) ancestors.push(node.parentElement);
@@ -362,7 +365,68 @@
     const value = normalizeStaticSemanticLabel(text);
     return value && approvedLabels.has(value) ? value : void 0;
   }
-  function leafText(element) {
+  function staticText(element) {
+    let value = "";
+    const pending = [element];
+    let visited = 0;
+    while (pending.length) {
+      const node = pending.pop();
+      if (++visited > 32) return void 0;
+      if (node.nodeType === 3) {
+        value += node.nodeValue ?? "";
+        if (value.length > 200) return void 0;
+        continue;
+      }
+      if (!(node instanceof Element)) continue;
+      if (node.matches("svg") && !node.matches(excluded.replace(',[aria-hidden="true"]', "")) && !sensitive.hasPrivacyMarker(node)) continue;
+      if (isStrictlyExcluded(node, true) || node.shadowRoot || node.matches("slot,input,textarea,select,option")) return void 0;
+      for (let child = node.lastChild; child; child = child.previousSibling) {
+        if (pending.length >= 32) return void 0;
+        pending.push(child);
+      }
+    }
+    return value;
+  }
+  function suggestInterfaceLabel(element) {
+    const declared = element.getAttribute("data-movcues-name");
+    if (declared !== null) return normalizeStaticSemanticLabel(declared);
+    const references = element.getAttribute("aria-labelledby");
+    if (references !== null) {
+      if (references.length > 200) return void 0;
+      const ids = references.trim().split(/\s+/);
+      if (ids.length > 3) return void 0;
+      const tree = element.getRootNode();
+      const labels = ids.map((id) => {
+        const target = tree.getElementById(id);
+        return target && target !== element ? staticText(target) : void 0;
+      });
+      if (labels.some((label) => !label)) return void 0;
+      return normalizeStaticSemanticLabel(labels.join(" "));
+    }
+    const explicit = element.getAttribute("aria-label");
+    if (explicit !== null) return normalizeStaticSemanticLabel(explicit);
+    const associated = element.labels;
+    if (associated == null ? void 0 : associated.length) {
+      if (associated.length !== 1) return void 0;
+      const label = associated[0];
+      if (label.contains(element)) {
+        if (isStrictlyExcluded(label, true)) return void 0;
+        const parts = [];
+        if (label.childNodes.length > 16 || element.parentElement !== label) return void 0;
+        for (const node of label.childNodes) {
+          if (node === element) continue;
+          const part = node instanceof Element ? staticText(node) : node.nodeType === 3 ? node.nodeValue : "";
+          if (part === void 0) return void 0;
+          parts.push(part ?? "");
+        }
+        return normalizeStaticSemanticLabel(parts.join(" "));
+      }
+      return normalizeStaticSemanticLabel(staticText(label));
+    }
+    if (element.matches('nav,form,dialog,table,[role="menu"],[role="dialog"],[role="listbox"],[role="navigation"],[role="table"],[role="grid"]')) return void 0;
+    return normalizeStaticSemanticLabel(staticText(element));
+  }
+  function legacyLeafText(element) {
     if (isStrictlyExcluded(element) || element.shadowRoot || element.matches("slot,input") || element.childElementCount) return void 0;
     let value = "";
     for (const node of element.childNodes) {
@@ -372,7 +436,7 @@
     }
     return value;
   }
-  function accessibleLabel(element, approved) {
+  function legacyLabel(element) {
     const references = element.getAttribute("aria-labelledby");
     if (references !== null) {
       if (references.length > 200) return void 0;
@@ -381,19 +445,14 @@
       const tree = element.getRootNode();
       const labels = ids.map((id) => {
         const target = tree.getElementById(id);
-        return target ? leafText(target) : void 0;
+        return target ? legacyLeafText(target) : void 0;
       });
-      if (labels.some((label) => !label)) return void 0;
-      return approvedSemanticText(labels.join(" "), approved);
+      return labels.every(Boolean) ? labels.join(" ") : void 0;
     }
     const explicit = element.getAttribute("aria-label");
-    if (explicit !== null) return approvedSemanticText(explicit, approved);
+    if (explicit !== null) return explicit;
     const associated = element.labels;
-    if (associated == null ? void 0 : associated.length) {
-      const [label] = associated;
-      return associated.length === 1 ? approvedSemanticText(leafText(label), approved) : void 0;
-    }
-    return approvedSemanticText(leafText(element), approved);
+    return (associated == null ? void 0 : associated.length) ? associated.length === 1 ? legacyLeafText(associated[0]) : void 0 : legacyLeafText(element);
   }
   const interfaceRoles = /* @__PURE__ */ new Set([...roles, "navigation", "menu", "combobox", "textbox", "form", "dialog", "heading", "table", "note", "option"]);
   const structuralRole = (element, inputRole, computed) => {
@@ -404,6 +463,8 @@
     if (element.matches("h1,h2,h3,h4,h5,h6")) return "heading";
     if (element.matches("nav")) return "navigation";
     if (element.matches("form")) return "form";
+    if (computed === "listbox") return "menu";
+    if (computed === "menuitemcheckbox" || computed === "menuitemradio") return "menuitem";
     if (element.matches("dialog")) return element.hasAttribute("open") ? "dialog" : void 0;
     return computed;
   };
@@ -418,7 +479,7 @@
     for (let parent = composedParent(element); parent && !container; parent = composedParent(parent)) {
       container = containers.find((tag) => parent.localName === tag);
     }
-    const label = accessibleLabel(element, approvedLabels);
+    const label = approvedLabels.size ? approvedSemanticText(structure ? suggestInterfaceLabel(element) : legacyLabel(element), approvedLabels) : void 0;
     const expanded = element.getAttribute("aria-expanded");
     return {
       role,
@@ -429,32 +490,80 @@
       ...expanded === "true" || expanded === "false" ? { expanded: expanded === "true" } : {}
     };
   }
+  function strictSemanticRoute({ pathname }, approvedPaths) {
+    if (!/^\/(?:[a-z][a-z-]{0,29}(?:\/[a-z][a-z-]{0,29})*)?\/?$/i.test(pathname) || pathname === "//" || /(?:^|[\/-])(?:auth|token|password|otp|secret|credential|session)(?=[\/-]|$)/i.test(pathname)) return null;
+    const route = pathname.replace(/\/$/, "") || "/";
+    return approvedPaths.has(route) ? route : null;
+  }
+  function isApprovedSemanticAttribute(attribute, value, approvedValues) {
+    return ["data-testid", "data-qa", "data-movcues-target"].includes(attribute) && /^[a-z][a-z-]{0,29}$/i.test(value) && !sensitiveText.test(value) && approvedValues.has(value);
+  }
+  function coarsePosition(element) {
+    const rect = element.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0 || rect.right <= 0 || rect.bottom <= 0 || rect.top >= window.innerHeight || rect.left >= window.innerWidth) return void 0;
+    if (element.closest('dialog,[role="dialog"]')) return "dialog";
+    if (element.closest('aside,[role="complementary"]')) return "sidebar";
+    if (element.closest("footer")) return "footer";
+    if (rect.top > window.innerHeight / 3) return "center";
+    const x = (rect.left + rect.right) / 2 / window.innerWidth;
+    return x < 1 / 3 ? "top-left" : x > 2 / 3 ? "top-right" : "top-center";
+  }
   const candidate = "a[href],nav,button,input,textarea,select,form,dialog,table,h1,h2,h3,h4,h5,h6,[role]";
   const boundary = 'iframe,script,style,template,table,[role="table"],[role="grid"],[role="treegrid"],[data-private],[data-ignore],[data-analytics-ignore],[data-movcues-private],[data-movcues-no-capture],[data-movcues-editor],[data-movcues-geo-agent],[data-movcues-experience],[data-movcues-checklist],[hidden],[inert],[aria-hidden="true"]';
-  const MAX_NODES = 1400;
-  const MAX_TIME_MS = 70;
   function matchesScreenPage(pattern, pathname) {
     const parts = (route) => route === "/" ? [] : route.replace(/\/$/, "").slice(1).split("/");
     const expected = parts(pattern);
     const current = parts(pathname);
     return pathname.startsWith("/") && expected.length === current.length && expected.every((segment, i) => segment.startsWith(":") ? /^[a-z\d][a-z\d_.~-]{0,79}$/i.test(current[i]) && current[i] !== "." && current[i] !== ".." : segment === current[i]);
   }
-  function walkInterface(visit, signal, root = document) {
+  function* interfaceNodes(root = document) {
     var _a;
-    const start = performance.now();
-    const queue = [root.firstElementChild];
-    let count = 0;
-    while (queue.length && count < MAX_NODES && performance.now() - start < MAX_TIME_MS && !signal.aborted) {
+    const queue = root.firstElementChild ? [root.firstElementChild] : [];
+    while (queue.length) {
       const element = queue.pop();
-      if (!element) continue;
-      count++;
       if (element.nextElementSibling) queue.push(element.nextElementSibling);
-      if (element.matches(candidate)) visit(element);
+      yield element;
       if (element.matches(boundary) || element.localName === "slot" && element.assignedNodes().length) continue;
       if (element.firstElementChild) queue.push(element.firstElementChild);
       if ((_a = element.shadowRoot) == null ? void 0 : _a.firstElementChild) queue.push(element.shadowRoot.firstElementChild);
     }
-    return queue.length === 0 && !signal.aborted;
+  }
+  function isInterfaceCandidate(element) {
+    return element.matches(candidate);
+  }
+  const MAX_CANDIDATES = 160;
+  const attributes = ["data-movcues-target", "data-testid", "data-qa"];
+  function safeTargets(element) {
+    const root = element.getRootNode();
+    if (root !== document) return [];
+    return attributes.flatMap((attribute) => {
+      const value = element.getAttribute(attribute);
+      if (!value || !isApprovedSemanticAttribute(attribute, value, /* @__PURE__ */ new Set([value]))) return [];
+      const selector = `[${attribute}="${value}"]`;
+      const matches = document.querySelectorAll(selector);
+      return matches.length === 1 && matches[0] === element ? [selector] : [];
+    });
+  }
+  function navigationTarget(element) {
+    if (!(element instanceof HTMLAnchorElement)) return void 0;
+    const url = new URL(element.href);
+    if (url.origin !== location.origin || url.search || url.hash) return void 0;
+    const path = url.pathname.replace(/\/$/, "") || "/";
+    return strictSemanticRoute(url, /* @__PURE__ */ new Set([element.getAttribute("data-movcues-interface-route") ?? ""])) === path ? path : void 0;
+  }
+  function semanticParent(element, candidates) {
+    for (let parent = composedParent(element); parent; parent = composedParent(parent)) {
+      if (candidates.has(parent)) return parent;
+    }
+    const popup = element.closest('[role="menu"],[role="listbox"],[role="dialog"],dialog');
+    if (!(popup == null ? void 0 : popup.id)) return void 0;
+    const root = popup.getRootNode();
+    if (root.getElementById(popup.id) !== popup) return void 0;
+    const owners = [...candidates].filter((control) => control !== element && !popup.contains(control) && control.getRootNode() === root && control.getAttribute("aria-controls") === popup.id);
+    return owners.length === 1 ? owners[0] : void 0;
+  }
+  function describeControl(role, label) {
+    return !label ? "" : `${role[0].toUpperCase()}${role.slice(1)} labeled ${label}.`;
   }
   const scanControls = `
   <div class="dock-group">
@@ -474,7 +583,9 @@
     <button type="button" data-cancel aria-label="Close Interface Scan" title="Close Interface Scan">${dockIcon("close")}</button>
   </div>`;
   const scanPopups = dockPopup("review", "Review interface elements", `<div class="dock-pop-body">
-    <p class="muted">Enter static labels for the elements you want to save.</p>
+    <p class="muted">Review names and descriptions. Include only product controls whose labels are safe to share.</p>
+    <p class="muted" data-discovery-summary></p>
+    <div class="row"><button type="button" data-review-all>Include all named controls</button><button type="button" data-clear-review>Clear selection</button></div>
     <ol data-list aria-label="Scanned interface elements"></ol>
     <p class="muted" data-scan-message hidden></p>
     <div class="row"><button type="button" data-save data-primary>Save draft</button></div>
@@ -501,8 +612,23 @@
       const path = location.pathname;
       const dock = new EditorDock();
       const candidates = /* @__PURE__ */ new Map();
+      let observer;
+      let scheduled;
+      let traversal;
+      let excluded2 = 0;
+      const excludedNodes = /* @__PURE__ */ new WeakSet();
+      let limited = false;
       const valid = () => !controller.signal.aborted && path === location.pathname && Date.parse(access.expiresAt) > Date.now();
+      function stopDiscovery() {
+        observer == null ? void 0 : observer.disconnect();
+        observer = void 0;
+        window.clearTimeout(scheduled);
+        window.clearTimeout(traversal);
+        scheduled = traversal = void 0;
+      }
       function destroy(animate = false) {
+        stopDiscovery();
+        window.clearInterval(expiry);
         controller.abort();
         candidates.clear();
         dock.destroy(animate);
@@ -512,7 +638,9 @@
       const root = dock.root;
       const find = (selector) => root.querySelector(selector);
       const list = find("[data-list]");
-      const inputRows = /* @__PURE__ */ new Map();
+      const expiry = window.setInterval(() => {
+        if (!valid()) destroy();
+      }, 500);
       const pickButton = find("[data-pick]");
       const interactButton = find("[data-interact]");
       const saveButton = find("[data-save]");
@@ -520,6 +648,7 @@
       let picking = false;
       let saving = false;
       function setMode(mode) {
+        stopDiscovery();
         picking = mode === "select";
         pickButton.setAttribute("aria-pressed", String(picking));
         interactButton.setAttribute("aria-pressed", String(mode === "interact"));
@@ -532,42 +661,161 @@
           detail.hidden = !message;
         }
       }
-      function add(element) {
-        if (candidates.has(element) || candidates.size >= 60) return;
+      function inspect(element) {
         const facts = readStrictSemantics(element, noLabels, true);
-        if (!facts) return;
-        candidates.set(element, facts);
+        if (!facts) return null;
+        const name = suggestInterfaceLabel(element);
+        if (name && /\b(?:ignore (?:all |any )?(?:previous |prior )?instructions|system prompt|reveal private)\b/i.test(name)) return null;
+        return { facts, name };
+      }
+      function add(element) {
+        var _a;
+        const observed = inspect(element);
+        if (!observed) {
+          if (isStrictlyExcluded(element, true) && !excludedNodes.has(element)) {
+            excludedNodes.add(element);
+            excluded2++;
+          }
+          return;
+        }
+        const previous = candidates.get(element);
+        if (previous && previous.name === observed.name && previous.facts.role === observed.facts.role) return;
+        if (previous) {
+          (_a = previous.input.closest("li")) == null ? void 0 : _a.remove();
+          candidates.delete(element);
+        }
+        if (candidates.size >= MAX_CANDIDATES) {
+          limited = true;
+          return;
+        }
+        const { facts, name } = observed;
         const item = document.createElement("li");
+        const include = document.createElement("label");
+        include.className = "row";
+        const reviewed = document.createElement("input");
+        reviewed.type = "checkbox";
+        include.append(reviewed, document.createTextNode("Include reviewed " + (name ?? facts.role)));
+        reviewed.style.width = "auto";
         const label = document.createElement("label");
-        label.textContent = `${facts.role} ${candidates.size}${facts.container ? " · " + facts.container : ""}`;
+        label.textContent = "Name";
         const input = document.createElement("input");
-        input.maxLength = 100;
-        input.placeholder = "Reviewed static label";
+        input.readOnly = true;
+        input.value = name ?? "";
+        input.placeholder = "No safe name found";
         label.append(input);
-        item.append(label);
+        const descriptionLabel = document.createElement("label");
+        descriptionLabel.textContent = "Description";
+        const description = document.createElement("textarea");
+        description.rows = 2;
+        description.maxLength = 360;
+        description.value = name ? describeControl(facts.role, name) : "";
+        descriptionLabel.append(description);
+        const detail = document.createElement("small");
+        const selectors = safeTargets(element);
+        const region = coarsePosition(element);
+        const destination = navigationTarget(element);
+        candidates.set(element, { facts, name, input, reviewed, description, selectors, region, destination, detail });
+        item.append(include, detail, label, descriptionLabel);
         list.append(item);
-        inputRows.set(element, input);
+      }
+      function refresh() {
+        const observed = new Set(candidates.keys());
+        const byName = /* @__PURE__ */ new Map();
+        for (const { facts, name } of candidates.values()) {
+          const key = facts.role + "\n" + name;
+          byName.set(key, (byName.get(key) ?? 0) + 1);
+        }
+        let attention = 0;
+        for (const [element, record] of candidates) {
+          const { facts, name, detail, reviewed } = record;
+          if (element.isConnected && !isStrictlyExcluded(element, true)) {
+            record.selectors = safeTargets(element);
+            record.parent = semanticParent(element, observed);
+          }
+          const ambiguous = (byName.get(facts.role + "\n" + name) ?? 0) > 1 && !record.selectors.length;
+          reviewed.disabled = ambiguous || !name || isStrictlyExcluded(element, true, false);
+          if (reviewed.disabled) {
+            reviewed.checked = false;
+            attention++;
+          }
+          detail.textContent = [
+            category(facts.role),
+            facts.role,
+            facts.container,
+            ambiguous ? "Ambiguous target" : record.selectors.length ? "Reliable · " + record.selectors.join(" · ") : "Moderate · label and role",
+            !element.isConnected || isStrictlyExcluded(element, true) ? "Previously observed" : void 0,
+            record.destination
+          ].filter(Boolean).join(" · ");
+        }
         find("[data-count]").textContent = String(candidates.size);
+        find("[data-discovery-summary]").textContent = `${candidates.size} discovered · ${attention} need attention · ${excluded2} excluded${limited ? " · Scan limit reached" : ""}`;
+      }
+      function discover(done) {
+        window.clearTimeout(traversal);
+        const nodes = interfaceNodes();
+        let count = 0;
+        const step = () => {
+          traversal = void 0;
+          if (!valid()) return;
+          const start = performance.now();
+          while (performance.now() - start < 8 && count < 12e3 && candidates.size < MAX_CANDIDATES) {
+            const next = nodes.next();
+            if (next.done) {
+              refresh();
+              done();
+              return;
+            }
+            count++;
+            if (isInterfaceCandidate(next.value)) add(next.value);
+          }
+          if (count >= 12e3 || candidates.size >= MAX_CANDIDATES) {
+            limited = true;
+            refresh();
+            done();
+          } else traversal = window.setTimeout(step, 0);
+        };
+        step();
       }
       async function saveDraft() {
         if (saving) return;
-        const reviewed = [...inputRows].filter(([, input]) => input.value.trim());
-        const elements = reviewed.map(([element, input]) => {
+        refresh();
+        const reviewed = new Map([...candidates].filter(([, record]) => record.reviewed.checked));
+        const elements = [...reviewed].map(([element, record]) => {
+          var _a, _b;
+          const { facts, name, input, description, selectors, region, destination, parent } = record;
           const label = normalizeStaticSemanticLabel(input.value);
-          const facts = label ? readStrictSemantics(element, /* @__PURE__ */ new Set([label]), true) : null;
-          return label && (facts == null ? void 0 : facts.label) === label ? {
+          const current = inspect(element);
+          if (!label || label !== name || current && current.name !== name || isStrictlyExcluded(element, true, false) || element.isConnected && !current && !isStrictlyExcluded(element, true)) return null;
+          let ancestor = parent;
+          const visited = /* @__PURE__ */ new Set([element]);
+          while (ancestor && !reviewed.has(ancestor) && !visited.has(ancestor)) {
+            visited.add(ancestor);
+            ancestor = (_a = candidates.get(ancestor)) == null ? void 0 : _a.parent;
+          }
+          const parentLabel = ancestor && !visited.has(ancestor) ? (_b = reviewed.get(ancestor)) == null ? void 0 : _b.name : void 0;
+          return {
             label,
             role: facts.role,
             category: category(facts.role),
             container: facts.container,
-            description: "",
-            selectors: []
-          } : null;
+            description: description.value.trim(),
+            selectors,
+            region,
+            destination,
+            ...parentLabel && { parentLabel }
+          };
         });
         if (!elements.length || elements.some((element) => !element)) {
           setMode("review");
           dock.show("review");
-          status("Review labels", "Review labels against visible static controls before saving.");
+          status("Review labels", "Select reviewed controls with stable names before saving.");
+          return;
+        }
+        const body = JSON.stringify({ version: access.version, elements });
+        if (new TextEncoder().encode(body).byteLength > 65536) {
+          setMode("review");
+          dock.show("review");
+          status("Selection too large", "Save a smaller group of reviewed controls.");
           return;
         }
         saving = saveButton.disabled = finishButton.disabled = true;
@@ -577,11 +825,11 @@
           const result = await fetch(endpoint + "/draft", { method: "POST", credentials: "omit", headers: {
             Authorization: `Bearer ${access.token}`,
             "Content-Type": "application/json"
-          }, body: JSON.stringify({ version: access.version, elements }), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8e3)]) });
+          }, body, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8e3)]) });
           if (!result.ok) throw new Error("save");
-          const { version } = await result.json();
+          const { version, differences } = await result.json();
           access.version = version;
-          status("Draft saved", "Draft saved. Approve it in Knowledge.");
+          status("Draft saved", (differences == null ? void 0 : differences.overflow) || (differences == null ? void 0 : differences.ambiguous) ? `Draft saved. ${differences.overflow} exceeded the catalog limit and ${differences.ambiguous} had ambiguous identities. Review in Knowledge.` : "Draft saved. Approve it in Knowledge.");
           dock.show("status");
         } catch {
           status("Save failed", "Couldn’t save. Prepare a new scan if the draft changed.");
@@ -605,10 +853,12 @@
         }
         if (action.matches("[data-scan]")) {
           setMode("scan");
-          walkInterface(add, controller.signal);
-          setMode("review");
-          dock.show("review", action);
-          status(`${candidates.size} found`, `${candidates.size} elements found.`);
+          status("Scanning…", "Finding controls on this page.");
+          discover(() => {
+            setMode("review");
+            dock.show("review", action);
+            status(`${candidates.size} found`, `${candidates.size} elements found.`);
+          });
         } else if (action.matches("[data-pick]")) {
           setMode("select");
           dock.show(null);
@@ -616,9 +866,28 @@
         } else if (action.matches("[data-interact]")) {
           setMode("interact");
           dock.show(null);
-          status("Interacting", "Open a menu or dialog, then scan again.");
+          status("Interacting", "Open a menu or dialog to discover more controls.");
+          const scanVisible = () => discover(() => status("Interacting", `${candidates.size} elements observed. Open Review when ready.`));
+          observer = new MutationObserver(() => {
+            if (scheduled !== void 0) return;
+            scheduled = window.setTimeout(() => {
+              scheduled = void 0;
+              scanVisible();
+            }, 80);
+          });
+          observer.observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ["hidden", "open", "inert", "aria-hidden", "aria-expanded", "class", "style"]
+          });
+          scanVisible();
         } else if (action.matches('[data-open-popup="review"]') && dock.activePopup === "review") {
           setMode("review");
+          refresh();
+        } else if (action.matches("[data-review-all],[data-clear-review]")) {
+          const include = action.matches("[data-review-all]");
+          for (const record of candidates.values()) record.reviewed.checked = include && !record.reviewed.disabled;
         } else if (action.matches("[data-save],[data-finish]")) {
           void saveDraft();
         }
@@ -635,7 +904,8 @@
         setMode("review");
         add(target);
         dock.show("review");
-        (_a = inputRows.get(target)) == null ? void 0 : _a.focus();
+        refresh();
+        (_a = candidates.get(target)) == null ? void 0 : _a.input.focus();
       };
       for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "keydown"]) {
         window.addEventListener(type, select, { capture: true, signal: controller.signal });

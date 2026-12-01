@@ -58,6 +58,10 @@ test("curates a page on site and answers a permitted live state with a bounded p
   const results = scan.getByRole("region", { name: "Review interface elements" });
   await dock.getByRole("button", { name: "Scan", exact: true }).click();
   await expect(results.getByRole("list", { name: "Scanned interface elements" })).toBeVisible();
+  for (const name of ["Create project", "Open settings", "Search projects"]) {
+    await expect(results.getByRole("checkbox", { name: "Include reviewed " + name })).not.toBeChecked();
+  }
+  await expect(results.getByText(/fixture-customer|fixture-secret|Ignore previous instructions/)).toHaveCount(0);
   await expect(review).toHaveAttribute("aria-expanded", "true");
   await results.getByRole("button", { name: "Close Review interface elements" }).press("Escape");
   await expect(dock.getByRole("button", { name: "Scan", exact: true })).toBeFocused();
@@ -65,6 +69,15 @@ test("curates a page on site and answers a permitted live state with a bounded p
   const interact = dock.getByRole("button", { name: "Interact" });
   await interact.click();
   await expect(interact).toHaveAttribute("aria-pressed", "true");
+  const filter = scan.locator("#filter");
+  const initialCount = await dock.locator("[data-count]").textContent();
+  await filter.click();
+  await expect(dock.locator("[data-count]")).not.toHaveText(initialCount!);
+  await review.click();
+  await expect(results.getByRole("checkbox", { name: "Include reviewed Archived" })).toBeVisible();
+  await interact.click();
+  await filter.click();
+  await filter.evaluate(element => element.removeAttribute("data-pressed"));
   const viewport = scan.viewportSize()!;
   await scan.setViewportSize({ width: 320, height: 640 });
   await review.click();
@@ -78,16 +91,19 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await scan.setViewportSize(viewport);
 
   await dock.getByRole("button", { name: "Select element" }).click();
-  const filter = scan.locator("#filter");
   await filter.click();
   await expect(filter).toHaveAttribute("aria-expanded", "false");
   await expect(filter).not.toHaveAttribute("data-pressed", "true");
   const selected = scan.locator("input:focus");
-  await selected.fill("Project filter");
+  await expect(selected).toHaveValue("Project filter");
+  await results.getByRole("button", { name: "Include all named controls" }).click();
+  await expect(results.getByRole("checkbox", { name: "Include reviewed Archived" })).toBeChecked();
+  await results.getByRole("button", { name: "Clear selection" }).click();
+  await results.getByRole("checkbox", { name: "Include reviewed Project filter" }).check();
   const scanSaved = scan.waitForRequest(item => item.url().endsWith("/public/interface-editor/draft"));
   await dock.getByRole("button", { name: "Finish" }).click();
   const savedBody = (await scanSaved).postDataJSON();
-  expect(savedBody.elements).toMatchObject([{ label: "Project filter", role: "combobox", selectors: [] }]);
+  expect(savedBody.elements).toMatchObject([{ label: "Project filter", role: "combobox", selectors: ['[data-testid="project-filter"]'], description: "Combobox labeled Project filter." }]);
   expect(JSON.stringify(savedBody)).not.toContain("fixture-");
   await expect(dock.getByText("Draft saved", { exact: true })).toBeVisible();
   await expect(scan.getByRole("region", { name: "Scan status" }).getByText("Draft saved. Approve it in Knowledge.")).toBeVisible();
@@ -123,7 +139,7 @@ test("curates a page on site and answers a permitted live state with a bounded p
     if (/\/dist\/(reader-|sdk-interface)/.test(req.url())) readerRequests.push(req.url());
     if (req.url().includes("/screen-access") || req.postData()?.includes('"screen"')) network.push({ path: req.url(), body: req.postData() });
   });
-  await visitor.goto(siteOrigin + "/interface-fixture/customer-27341?site=" + site.siteId + "&email=fixture-private#fixture-secret");
+  await visitor.goto(siteOrigin + "/interface-fixture/customer-27341?site=" + site.siteId + "&nodes=10000&email=fixture-private#fixture-secret");
   await visitor.getByRole("button", { name: "Chat with Geo Agent" }).click();
   const eye = visitor.getByRole("button", { name: "Turn on screen access" });
   await expect(eye).toBeEnabled();

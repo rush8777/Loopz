@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { matchesScreenPage, reader } from "../src/experiences/interfaceKnowledge/reader";
 import type { ScreenPolicy } from "../src/experiences/interfaceKnowledge/types";
 
@@ -8,7 +8,11 @@ const policy = (...elements: ScreenPolicy["elements"]): ScreenPolicy => ({
   revision: crypto.randomUUID(), page: "/projects/:projectId", mode: "live", elements,
 });
 
-afterEach(() => { document.body.replaceChildren(); history.replaceState(null, "", "/"); });
+beforeEach(() => {
+  vi.spyOn(performance, "now").mockReturnValue(0);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 10, 80, 30));
+});
+afterEach(() => { vi.restoreAllMocks(); document.body.replaceChildren(); history.replaceState(null, "", "/"); });
 describe("bounded interface observations", () => {
   it("serializes approved states without dynamic URLs, labels, selectors or values", () => {
     history.replaceState(null, "", "/projects/client-80417?email=jane@example.test#secret");
@@ -66,4 +70,14 @@ it("reads only explicitly registered generic structures in live mode", () => {
   const input = policy();
   expect(reader.capture(input, new AbortController().signal)).toMatchObject({ elements: [], structure: ["dialog"] });
   expect(reader.capture({ ...input, mode: "curated" }, new AbortController().signal)?.structure).toBeUndefined();
+});
+
+it("sends only independently resolved controls when traversal is incomplete", () => {
+  history.replaceState(null, "", "/projects/example");
+  const found = options({ selectors: ['[data-testid="create-project"]'] });
+  const unverified = options({ label: "Edit project" });
+  document.body.innerHTML = '<button>Edit project</button>' + '<span></span>'.repeat(1800)
+    + '<button data-testid="create-project">Create project</button>';
+  const outcome = reader.capture(policy(found, unverified), new AbortController().signal);
+  expect(outcome).toMatchObject({ complete: false, elements: [{ id: found.id, position: "top-left" }] });
 });

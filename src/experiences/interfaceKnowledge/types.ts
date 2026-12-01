@@ -3,9 +3,11 @@ export type ScreenPolicy = {
     id: string; label: string; role: string; selectors: string[]; container?: string;
   }[];
 };
+import type { coarsePosition } from "./geometry";
+
 export type ScreenObservation = {
-  schemaVersion: 1; page: string; revision: string; capturedAt: number; structure?: ("navigation" | "dialog" | "menu" | "form" | "table")[]; elements: {
-    id: string; enabled?: boolean; expanded?: boolean; required?: boolean;
+  schemaVersion: 1; page: string; revision: string; capturedAt: number; complete?: false; structure?: ("navigation" | "dialog" | "menu" | "form" | "table")[]; elements: {
+    id: string; position?: ReturnType<typeof coarsePosition>; enabled?: boolean; expanded?: boolean; required?: boolean;
   }[];
 };
 export type InterfaceReader = { capture(policy: ScreenPolicy, signal: AbortSignal): ScreenObservation | null };

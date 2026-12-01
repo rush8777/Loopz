@@ -20,7 +20,9 @@ export const scanControls = `
 
 export const scanPopups =
   dockPopup("review", "Review interface elements", `<div class="dock-pop-body">
-    <p class="muted">Enter static labels for the elements you want to save.</p>
+    <p class="muted">Review names and descriptions. Include only product controls whose labels are safe to share.</p>
+    <p class="muted" data-discovery-summary></p>
+    <div class="row"><button type="button" data-review-all>Include all named controls</button><button type="button" data-clear-review>Clear selection</button></div>
     <ol data-list aria-label="Scanned interface elements"></ol>
     <p class="muted" data-scan-message hidden></p>
     <div class="row"><button type="button" data-save data-primary>Save draft</button></div>
