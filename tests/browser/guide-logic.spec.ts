@@ -36,6 +36,17 @@ async function editor(page: Page, definition = guide()) {
 }
 const widgetHeading = (page: Page) => page.locator('[data-movcues-experience] h2');
 
+async function resumeEditorOnNavigation(page: Page) {
+  await page.addInitScript(() => {
+    addEventListener('DOMContentLoaded', async () => {
+      const stored = sessionStorage.getItem('__movcues_experience_editor_session__');
+      const fixture = (window as any).journey;
+      if (stored && fixture) await new fixture.Controller(location.origin).resume(JSON.parse(stored));
+    });
+  });
+}
+
+
 test('published three-step journey survives React SPA navigation, back/forward and full-page reload without duplicate events', async ({ page }) => {
   const events = await production(page); await page.locator('[data-movcues-experience]').getByRole('button', { name: 'Get Started', exact: true }).click();
   await expect(widgetHeading(page)).toHaveText('Feature'); await page.locator('#use-feature').click(); await expect(widgetHeading(page)).toHaveText('Completion'); await expect(page.locator('#site-clicks')).toHaveText('1'); await expect(page).toHaveURL(/\/journey\/done$/);
@@ -57,7 +68,17 @@ test('full Guide preview tests website clicks and custom events without producti
   await expect(page.locator('[data-trigger-status]')).toContainText('project_created'); await page.locator('[data-preview-test]').click(); await expect(page.locator('[data-preview-step]')).toContainText('Complete');
   await expect(page.locator('[data-movcues-experience]')).toHaveCount(0); expect(productionRequests).toEqual([]);
   expect(await page.evaluate(() => ({ local: JSON.stringify(localStorage), session: sessionStorage.getItem('__movcues_active_guide__') }))).toEqual(before);
-  await page.locator('[data-preview-reset]').click(); await expect(widgetHeading(page)).toHaveText('Welcome'); await expect(page.locator('[data-preview-step]')).toHaveText('1/3');
+  await resumeEditorOnNavigation(page);
+  await page.locator('[data-preview-reset]').click();
+  const consent = page.getByRole('dialog', { name: 'Start Guide preview' });
+  await expect(consent).toBeVisible();
+  await expect(page).toHaveURL(/\/journey\/done$/);
+  await consent.getByRole('button', { name: 'Go to start & preview' }).click();
+  await expect(page).toHaveURL(/\/journey\/start$/);
+  await expect(widgetHeading(page)).toHaveText('Welcome');
+  await expect(page.locator('[data-preview-step]')).toHaveText('1/3');
+  expect(productionRequests).toEqual([]);
+  expect(await page.evaluate(() => ({ local: JSON.stringify(localStorage), session: sessionStorage.getItem('__movcues_active_guide__') }))).toEqual(before);
 });
 
 test('Step Behavior config saves and restores independent trigger settings without replacing the anchor target', async ({ page }) => {
@@ -82,13 +103,7 @@ test('interaction picker changes only the advance target', async ({ page }) => {
 test('route trigger advances once after real React navigation, while simulation never redirects', async ({ page }) => {
   const definition = guide(); definition.steps[0].advance = { type: 'route', pageRules: [{ id: 'route', kind: 'include', operator: 'equals', value: '/journey/feature' }] };
   await editor(page, definition); await page.locator('[data-mode=preview]').click(); await page.evaluate(() => (window as any).guideReactApp.go('/journey/feature')); await expect(widgetHeading(page)).toHaveText('Feature'); await expect(page.locator('[data-preview-step]')).toHaveText('2/3');
-  await page.addInitScript(() => {
-    addEventListener('DOMContentLoaded', async () => {
-      const stored = sessionStorage.getItem('__movcues_experience_editor_session__');
-      const fixture = (window as any).journey;
-      if (stored && fixture) await new fixture.Controller(location.origin).resume(JSON.parse(stored));
-    });
-  });
+  await resumeEditorOnNavigation(page);
   await page.locator('[data-preview-reset]').click();
   const consent = page.getByRole('dialog', { name: 'Start Guide preview' });
   await expect(consent).toBeVisible();
