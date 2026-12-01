@@ -23,6 +23,8 @@
     "./cdn/sdk-surveys.min.js": "./dist/sdk-surveys.min.js",
     "./cdn/sdk-survey-editor.js": "./dist/sdk-survey-editor.js",
     "./cdn/sdk-survey-editor.min.js": "./dist/sdk-survey-editor.min.js",
+    "./cdn/sdk-interface.js": "./dist/sdk-interface.js",
+    "./cdn/sdk-interface-scan.js": "./dist/sdk-interface-scan.js",
     "./cdn/sdk-interface.min.js": "./dist/sdk-interface.min.js",
     "./cdn/sdk-interface-scan.min.js": "./dist/sdk-interface-scan.min.js",
     "./package.json": "./package.json"

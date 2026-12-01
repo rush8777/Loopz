@@ -25,7 +25,7 @@ export function walkInterface(visit: (node: Element) => void, signal: AbortSigna
     count++;
     if (element.nextElementSibling) queue.push(element.nextElementSibling);
     if (element.matches(candidate)) visit(element);
-    if (element.matches(boundary)) continue;
+    if (element.matches(boundary) || element.localName === "slot" && (element as HTMLSlotElement).assignedNodes().length) continue;
     if (element.firstElementChild) queue.push(element.firstElementChild);
     if (element.shadowRoot?.firstElementChild) queue.push(element.shadowRoot.firstElementChild);
   }
@@ -42,10 +42,16 @@ export const reader: InterfaceReader = {
       const key = `${element.role}\n${element.label}`;
       allowed.set(key, [...(allowed.get(key) ?? []), element]);
     }
+    const structure = new Set<NonNullable<ScreenObservation["structure"]>[number]>();
     const observations = new Map<string, ScreenObservation["elements"][number] | null>();
     const complete = walkInterface(element => {
       const facts = readStrictSemantics(element, approved, true);
-      if (!facts?.label) return;
+      if (!facts) return;
+      if (policy.mode === "live" && element.getAttribute("data-movcues-readable") === "true"
+        && ["navigation", "dialog", "menu", "form", "table"].includes(facts.role)) {
+        structure.add(facts.role as NonNullable<ScreenObservation["structure"]>[number]);
+      }
+      if (!facts.label) return;
       const matches = allowed.get(`${facts.role}\n${facts.label}`) ?? [];
       for (const known of matches) {
         if (known.container && known.container !== facts.container) continue;
@@ -55,13 +61,13 @@ export const reader: InterfaceReader = {
         if (observations.has(known.id)) { observations.set(known.id, null); continue; }
         const genericState = ["navigation", "heading", "table", "form", "note", "option", "menu", "dialog"].includes(facts.role);
         observations.set(known.id, { id: known.id, ...(genericState ? {} : { enabled: !facts.disabled }),
-          ...(facts.expanded === undefined ? {} : { expanded: facts.expanded }),
+          ...(facts.expanded !== undefined && ["menu", "menuitem", "button", "combobox", "textbox", "tab", "link"].includes(facts.role) && { expanded: facts.expanded }),
           ...(["textbox", "combobox", "checkbox", "radio"].includes(facts.role) && { required: facts.required }),
         });
       }
     }, signal);
     if (!complete || signal.aborted || startPath !== location.pathname) return null;
     const elements = [...observations.values()].filter((value): value is NonNullable<typeof value> => !!value).slice(0, 32);
-    return { schemaVersion: 1, page: policy.page, revision: policy.revision, capturedAt: Date.now(), elements };
+    return { schemaVersion: 1, page: policy.page, revision: policy.revision, capturedAt: Date.now(), elements, ...(structure.size && { structure: [...structure] }) };
   },
 };

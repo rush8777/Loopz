@@ -1,4 +1,4 @@
-import { EditorDock } from "../editor/EditorDock";
+import { dockPopup, dockTrigger, EditorDock } from "../editor/EditorDock";
 import { normalizeStaticSemanticLabel, readStrictSemantics } from "../../dom/StrictSemantics";
 import { matchesScreenPage, walkInterface } from "./reader";
 import type { ScanRuntime } from "./types";
@@ -27,9 +27,11 @@ export const scanner: ScanRuntime = {
       candidates.clear();
       dock.destroy();
     }
-    dock.mount(`.scan-panel{padding:14px;width:min(420px,calc(100vw - 32px));font:14px/1.4 system-ui}.scan-list{max-height:45vh;overflow:auto}.scan-list label{display:grid;gap:4px;margin:8px 0}.scan-list input{padding:6px;border:1px solid #a1a1aa;border-radius:4px;width:95%}`,
-      '<span>Interface Scan</span><button type="button" data-scan>Scan</button><button type="button" data-pick>Select element</button><button type="button" data-interact>Interact</button><button type="button" data-open-popup="review">Review</button><button type="button" data-cancel>Cancel</button><span role="status" data-status></span>',
-      '<section class="scan-panel" data-dock-popup="review" inert><strong>Review interface elements</strong><p>Enter static labels and select the elements to save.</p><div class="scan-list" data-list></div><button type="button" data-save>Save draft</button><button type="button" data-dismiss-popup>Close review</button></section>');
+    dock.mount(`.scan-list{max-height:min(40vh,280px);overflow:auto}.scan-list label{display:grid;gap:4px;margin:8px 0}.scan-list input{padding:6px;border:1px solid #a1a1aa;border-radius:4px;width:95%}.scan-save{padding:7px 12px;border:1px solid #b9c5db;border-radius:7px;background:#f1f5fb;color:#172640;font:inherit;cursor:pointer}`,
+      '<span>Interface Scan</span><button type="button" data-scan>Scan</button><button type="button" data-pick>Select element</button><button type="button" data-interact>Interact</button>'
+        + dockTrigger("review", "Review", "Review") + '<button type="button" data-cancel>Cancel</button><span role="status" data-status></span>',
+      dockPopup("review", "Review interface elements",
+        '<div class="dock-pop-body"><p>Enter static labels and select the elements to save.</p><div class="scan-list" data-list></div><button class="scan-save" type="button" data-save>Save draft</button></div>'));
     dock.setMode("interface-scan");
     const root = dock.root;
     const find = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;

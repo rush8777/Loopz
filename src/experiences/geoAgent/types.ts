@@ -28,10 +28,12 @@ export interface GeoAgentMountOptions extends GeoAgentOptions {
   onUnavailable: () => void;
   guidance?: GeoGuidanceBridge;
   preview?: boolean;
+  loadInterfaceReader?: () => Promise<import("../interfaceKnowledge/types").InterfaceReader>;
   guidanceVisitor?: { token: string; verified: boolean };
 }
 export interface GeoAgentRuntime {
   destroy(clearPersistence?: boolean): void;
+  screenRouteChanged?(): void;
   revokeGuidance?(): void;
   guidanceChanged?(status: GuidanceStatus): void;
 }

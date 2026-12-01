@@ -1,0 +1,134 @@
+import { expect, test } from "@playwright/test";
+
+const api = "http://127.0.0.1:4310";
+const siteOrigin = "http://127.0.0.1:4179";
+
+test("curates a page on site and answers a permitted live state with a bounded private snapshot", async ({ page, context, request }) => {
+  const email = `interface-${Date.now()}@example.test`;
+  const password = "correct-horse-battery-staple";
+  const account = await (await request.post(api + "/auth/signup", { data: { email, password } })).json();
+  const headers = { authorization: `Bearer ${account.accessToken}` };
+  const onboarding = await request.post(api + "/auth/onboarding", { headers, data: {
+    workspaceName: "Interface QA", siteName: "Project workspace", domain: siteOrigin,
+  } });
+  expect(onboarding.status(), await onboarding.text()).toBe(201);
+  const { organization, site } = await onboarding.json();
+  await request.post(api + "/auth/onboarding/skip", { headers });
+  const admin = `${api}/orgs/${organization.id}/sites/${site.id}`;
+
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/analytics$/);
+  await page.goto("/knowledge");
+  await page.getByRole("navigation", { name: "Knowledge sections" }).getByRole("link", { name: "Interface" }).click();
+  await expect(page).toHaveURL(/\/knowledge\/interface$/);
+  await page.getByRole("button", { name: "Add page", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add interface page" });
+  await dialog.getByLabel("Page name").fill("Project interface");
+  await dialog.getByLabel("Application URL").fill(siteOrigin + "/interface-fixture/example");
+  await dialog.getByLabel("Approved route").fill("/interface-fixture/:projectId");
+  await dialog.getByRole("button", { name: "Add page" }).click();
+  const knowledge = page.getByRole("navigation", { name: "Agent navigation" }).getByRole("link", { name: "Knowledge" });
+  await expect(knowledge).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Project interface" })).toBeVisible();
+  const detailsPath = new URL(page.url()).pathname;
+  const pageId = detailsPath.split("/").at(-1);
+  await page.reload();
+  await expect(knowledge).toHaveAttribute("aria-current", "page");
+
+  const scan = await context.newPage();
+  await scan.goto(siteOrigin + "/interface-fixture/example?site=" + site.siteId);
+  const launch = await request.post(`${admin}/knowledge/interface/pages/${pageId}/scan`, { headers });
+  expect(launch.status(), await launch.text()).toBe(201);
+  await scan.goto((await launch.json()).launchUrl);
+  const dock = scan.getByRole("region", { name: "Movcues Live Editor" });
+  await expect(dock.getByText("Interface Scan")).toBeVisible();
+  await dock.getByRole("button", { name: "Scan", exact: true }).click();
+  await expect(scan.getByText("Review interface elements")).toBeVisible();
+  await dock.getByRole("button", { name: "Select element" }).click();
+  const filter = scan.locator("#filter");
+  await filter.click();
+  await expect(filter).toHaveAttribute("aria-expanded", "false");
+  const selected = scan.locator("input:focus");
+  await selected.fill("Project filter");
+  const scanSaved = scan.waitForRequest(item => item.url().endsWith("/public/interface-editor/draft"));
+  await scan.getByRole("button", { name: "Save draft" }).click();
+  const savedBody = (await scanSaved).postDataJSON();
+  expect(savedBody.elements).toMatchObject([{ label: "Project filter", role: "combobox", selectors: [] }]);
+  expect(JSON.stringify(savedBody)).not.toContain("fixture-");
+  await expect(dock.getByText("Draft saved. Approve it in Knowledge.")).toBeVisible();
+  await scan.close();
+
+  await page.getByRole("button", { name: "Reload page" }).click();
+  await expect(page.getByText("Project filter · combobox · Excluded")).toBeVisible();
+  await page.getByText("Project filter · combobox · Excluded").click();
+  await page.getByLabel("Allow Geo to read").check();
+  await page.getByRole("navigation", { name: "Interface page sections" }).getByRole("button", { name: "Details" }).click();
+  await page.getByLabel("Allow visitors to opt in to live reading").check();
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("Draft saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Approve revision" }).click();
+  await expect(page.getByText("Revision approved.")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("navigation", { name: "Interface page sections" }).getByRole("button", { name: "Interface" })).toHaveAttribute("aria-current", "page");
+  await page.goForward();
+  await expect(page.getByLabel("Allow visitors to opt in to live reading")).toBeChecked();
+
+  const widget = await request.post(admin + "/experiences", { headers, data: { kind: "widget", widgetType: "geo_agent", name: "Geo", builderMode: "geo_agent" } });
+  expect(widget.status(), await widget.text()).toBe(201);
+  const created = await widget.json();
+  const publish = await request.post(`${admin}/experiences/${created.id}/publish`, { headers, data: {
+    draftVersionId: created.draftVersion.id, revision: created.draftVersion.revision,
+  } });
+  expect(publish.status(), await publish.text()).toBe(200);
+
+  const visitor = await context.newPage();
+  const network: { path: string; body: string | null }[] = [];
+  const readerRequests: string[] = [];
+  visitor.on("request", req => {
+    if (/\/dist\/(reader-|sdk-interface)/.test(req.url())) readerRequests.push(req.url());
+    if (req.url().includes("/screen-access") || req.postData()?.includes('"screen"')) network.push({ path: req.url(), body: req.postData() });
+  });
+  await visitor.goto(siteOrigin + "/interface-fixture/customer-27341?site=" + site.siteId + "&email=fixture-private#fixture-secret");
+  await visitor.getByRole("button", { name: "Chat with Geo Agent" }).click();
+  const eye = visitor.getByRole("button", { name: "Turn on screen access" });
+  await expect(eye).toBeEnabled();
+  const messages = visitor.getByRole("log", { name: "Chat messages" });
+  const composer = visitor.getByRole("textbox", { name: "Your message" });
+  const ask = async (text: string) => { await composer.fill(text); await composer.press("Enter"); };
+  await ask("Is the project filter open?");
+  await expect(messages.getByText(/can’t verify its current state/)).toBeVisible();
+  expect(readerRequests).toHaveLength(0);
+  await eye.click();
+  await visitor.getByRole("button", { name: "Allow for this page" }).click();
+  await expect(visitor.getByRole("button", { name: "Turn off screen access" })).toHaveAttribute("aria-pressed", "true");
+  expect(readerRequests).toHaveLength(0);
+  await visitor.locator("#filter").click();
+  await expect(visitor.locator("#filter")).toHaveAttribute("aria-expanded", "true");
+  const screenBody = visitor.waitForRequest(req => !!req.postData()?.includes('"screen"'));
+  const started = Date.now();
+  await ask("Is the project filter open?");
+  const sent = (await screenBody).postDataJSON().screen;
+  await expect(messages.getByText("“Project filter” appears open.")).toBeVisible();
+  expect(sent).toMatchObject({ page: "/interface-fixture/:projectId", elements: [{ expanded: true }] });
+  expect(readerRequests).toHaveLength(1);
+  expect(network.filter(item => item.path.includes("/ticket"))).toHaveLength(1);
+  const serialized = JSON.stringify(network);
+  for (const secret of ["customer-27341", "fixture-private", "fixture-customer", "fixture-secret", "Project filter", "archived"]) expect(serialized).not.toContain(secret);
+  const captureMs = await visitor.evaluate(() => performance.getEntriesByName("movcues:interface:capture").at(-1)?.duration);
+  expect(captureMs).toBeLessThan(100);
+  console.info("Interface browser measurement", { snapshotBytes: JSON.stringify(sent).length, captureMs, questionToAnswerMs: Date.now() - started, captureModules: readerRequests.length });
+  await visitor.getByRole("button", { name: "Turn off screen access" }).click();
+  await ask("Is the project filter open?");
+  await expect(messages.getByText(/can’t verify its current state/)).toHaveCount(2);
+  expect(network.filter(item => item.path.includes("/ticket"))).toHaveLength(1);
+  await eye.click();
+  await visitor.getByRole("button", { name: "Allow for this page" }).click();
+  await expect(visitor.getByRole("button", { name: "Turn off screen access" })).toBeEnabled();
+  await visitor.evaluate(() => history.pushState(null, "", "/interface-fixture/another"));
+  await expect(eye).toHaveAttribute("aria-pressed", "false");
+  expect(network.filter(item => item.path.includes("/ticket"))).toHaveLength(1);
+  await visitor.close();
+});

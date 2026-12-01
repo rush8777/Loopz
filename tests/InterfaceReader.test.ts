@@ -55,3 +55,15 @@ describe("bounded interface observations", () => {
     expect(reader.capture(policy(options({})), AbortSignal.abort())).toBeNull();
   });
 });
+
+it("reads only explicitly registered generic structures in live mode", () => {
+  history.replaceState(null, "", "/projects/example");
+  document.body.innerHTML = `
+    <dialog open data-movcues-readable="true"><h2>Unreviewed internal heading</h2></dialog>
+    <div role="menu">Unreviewed menu</div>
+    <div data-private><form data-movcues-readable="true"><input value="never transfer"></form></div>
+  `;
+  const input = policy();
+  expect(reader.capture(input, new AbortController().signal)).toMatchObject({ elements: [], structure: ["dialog"] });
+  expect(reader.capture({ ...input, mode: "curated" }, new AbortController().signal)?.structure).toBeUndefined();
+});

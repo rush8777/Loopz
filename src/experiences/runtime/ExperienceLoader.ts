@@ -139,6 +139,7 @@ export class ExperienceLoader {
     if (this.destroyed) return;
     if (this.lastRoute === location.href) return;
     this.lastRoute = location.href;
+    this.geoAgent?.screenRouteChanged?.();
     const route = this.lastRoute;
     if (this.guidance?.hasSession()) {
       void this.guidance.check().then(() => { if (!this.destroyed && location.href === route) this.applyRouteChange(); });

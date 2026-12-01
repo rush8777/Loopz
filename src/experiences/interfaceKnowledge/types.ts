@@ -4,7 +4,7 @@ export type ScreenPolicy = {
   }[];
 };
 export type ScreenObservation = {
-  schemaVersion: 1; page: string; revision: string; capturedAt: number; elements: {
+  schemaVersion: 1; page: string; revision: string; capturedAt: number; structure?: ("navigation" | "dialog" | "menu" | "form" | "table")[]; elements: {
     id: string; enabled?: boolean; expanded?: boolean; required?: boolean;
   }[];
 };
