@@ -400,37 +400,70 @@
     return new GeoGuidance(apiBase, siteId, runtime2);
   }
   const styles = `
-:host{all:initial;position:fixed;bottom:max(16px,env(safe-area-inset-bottom));right:16px;z-index:2147481000;color-scheme:light;font:14px/1.45 system-ui,sans-serif;--bg:#fff;--ink:#182238;--muted:#556275;--border:#dce2eb;--surface:#eff3f8;color:var(--ink)}
+:host{all:initial;position:fixed;bottom:max(16px,env(safe-area-inset-bottom));right:16px;display:grid;justify-items:end;pointer-events:none;z-index:2147481000;color-scheme:light;font:14px/1.45 system-ui,sans-serif;--bg:#fff;--ink:#18181b;--muted:#55555f;--border:#e4e4e7;--surface:#f4f4f5;color:var(--ink)}
 :host([data-movcues-themed]){--bg:var(--movcues-bg);--ink:var(--movcues-fg);--muted:var(--movcues-muted);--border:var(--movcues-border);--surface:var(--movcues-surface);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body)}
-:host([data-side="bottom-left"]){right:auto;left:16px}
+:host([data-side="bottom-left"]){right:auto;left:16px;justify-items:start}
 :host([data-theme="dark"]){color-scheme:dark;--bg:#171c28;--ink:#f2f5ff;--muted:#b2bdd1;--border:#404a5b;--surface:#272f40}
 @media(prefers-color-scheme:dark){:host([data-theme="system"]){color-scheme:dark;--bg:#171c28;--ink:#f2f5ff;--muted:#b2bdd1;--border:#404a5b;--surface:#272f40}}
-:host([data-movcues-themed]) :where(section){width:min(var(--movcues-theme-width,368px),calc(100vw - 32px))}
+:host([data-movcues-themed]) :where(section){width:min(var(--movcues-theme-width,344px),calc(100vw - 32px))}
 :host([data-movcues-themed]) h2{font-family:var(--movcues-font-heading);font-size:var(--movcues-font-heading-size);font-weight:var(--movcues-font-heading-weight);line-height:var(--movcues-font-heading-line-height)}
-*{box-sizing:border-box} [hidden]{display:none!important}
-button,input{font:inherit} button{cursor:pointer;border:1px solid var(--border);border-radius:var(--movcues-secondary-radius,var(--movcues-button-radius,7px));background:var(--movcues-secondary-bg,var(--bg));color:var(--movcues-secondary-fg,var(--ink));min-height:var(--movcues-secondary-height,auto);padding:5px 9px}
+*{box-sizing:border-box}
+[hidden]:not(section){display:none!important}
+button,input{font:inherit}
+button{cursor:pointer;border:1px solid var(--border);border-radius:var(--movcues-secondary-radius,var(--movcues-button-radius,8px));background:var(--movcues-secondary-bg,var(--bg));color:var(--movcues-secondary-fg,var(--ink));min-height:var(--movcues-secondary-height,32px);padding:5px 10px;overflow-wrap:anywhere}
 button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--movcues-focus,var(--brand));outline-offset:3px}
-button:disabled{cursor:default;opacity:.58} a{color:inherit} img{object-fit:cover;border-radius:50%}
-.launcher{margin-left:auto;display:grid;place-items:center;min-width:52px;min-height:52px;padding:10px 15px;border-radius:999px;background:var(--brand);color:var(--on-brand);border:none;box-shadow:0 4px 18px #1422374d}
-:host([data-side="bottom-left"]) .launcher{margin-left:0}
-section{width:min(368px,calc(100vw - 32px));height:min(540px,calc(100vh - 94px));height:min(540px,calc(100dvh - 94px));display:grid;grid-template-rows:auto 1fr auto auto;overflow:hidden;margin-bottom:10px;background:var(--bg);border:1px solid var(--border);border-radius:var(--movcues-theme-radius,14px);box-shadow:var(--movcues-theme-shadow,0 12px 36px #111c303b)}
-header{display:flex;align-items:center;gap:8px;padding:11px 12px;border-bottom:2px solid var(--brand)} h2{margin:0;min-width:0;flex:1;font-size:15px;overflow-wrap:anywhere}
-.messages{overflow:auto;padding:var(--movcues-theme-spacing,12px);display:flex;flex-direction:column;gap:9px}
+button:disabled{cursor:default;opacity:.55}
+a{color:inherit}
+img{object-fit:cover;border-radius:50%}
+svg{display:block;flex:none}
+.launcher,section{grid-area:1/1;align-self:end;pointer-events:auto}
+.launcher{display:flex;align-items:center;justify-content:center;gap:8px;min-width:52px;min-height:52px;max-width:min(344px,calc(100vw - 32px));padding:10px 14px;border-radius:12px;background:var(--brand);color:var(--on-brand);border:none;box-shadow:0 4px 14px #11182730;font-weight:600;text-align:start}
+.launcher[aria-expanded="true"]{opacity:0;visibility:hidden;transform:translateY(6px) scale(.96);pointer-events:none}
+section{width:min(344px,calc(100vw - 32px));height:min(432px,calc(100vh - 32px));height:min(432px,calc(100dvh - 16px - max(16px,env(safe-area-inset-bottom))));display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;overflow:hidden;background:var(--bg);border:1px solid var(--border);border-radius:var(--movcues-theme-radius,12px);box-shadow:var(--movcues-theme-shadow,0 12px 34px #11182724);transform-origin:bottom right}
+:host([data-side="bottom-left"]) section{transform-origin:bottom left}
+section[hidden]{display:none;opacity:0;transform:translateY(8px) scale(.98);pointer-events:none}
+header{display:flex;align-items:center;gap:6px;padding:12px 12px 12px 16px}
+h2{margin:0;min-width:0;flex:1;font-size:18px;font-weight:600;overflow-wrap:anywhere}
+.icon-button{display:grid;place-items:center;flex:none;width:36px;min-height:36px;padding:0;border:0;background:transparent;color:var(--ink)}
+.icon-button:enabled:hover,.suggestions button:enabled:hover{background:var(--surface)}
+.messages{overflow:auto;overscroll-behavior:contain;padding:var(--movcues-theme-spacing,16px);display:flex;flex-direction:column;gap:10px}
 .messages p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.suggestions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0}
+.suggestions button{font-size:12px;text-align:start;max-width:100%}
 .question,.response{border-radius:10px;padding:8px 10px}
 .question{align-self:flex-end;max-width:88%;background:var(--surface)}
 .response{align-self:flex-start;max-width:100%;border:1px solid var(--border)}
+[data-current-response]:empty::before{content:"";display:block;width:24px;height:14px;background:radial-gradient(circle closest-side,currentColor 94%,transparent) left center/6px 6px repeat-x;opacity:.45}
 .sources{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;font-size:12px;color:var(--muted)}
 .sources a,.sources span{border-radius:4px;border:1px solid var(--border);padding:2px 5px;max-width:100%;overflow-wrap:anywhere}
 .actions{margin-top:7px;display:flex;flex-wrap:wrap;gap:5px}.actions button{font-size:12px}
 [aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--brand)}
-footer{border-top:1px solid var(--border);padding:9px 10px}
-form{display:flex;gap:5px} input{width:100%;min-width:0;border:1px solid var(--border);background:var(--movcues-input-bg,var(--bg));color:var(--movcues-input-fg,var(--ink));border-radius:var(--movcues-input-radius,8px);min-height:var(--movcues-input-height,auto);padding:7px}
-.status{margin:4px 0 0;font-size:12px;color:var(--muted);min-height:1em}.warning{color:var(--ink)}
+footer{padding:4px 16px 10px}
+form{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--border);padding-bottom:4px}
+form:focus-within{border-color:var(--movcues-focus,var(--brand))}
+input{width:100%;min-width:0;border:0;background:var(--movcues-input-bg,var(--bg));color:var(--movcues-input-fg,var(--ink));border-radius:var(--movcues-input-radius,6px);min-height:var(--movcues-input-height,38px);padding:6px 4px}
+input::placeholder{color:var(--muted);opacity:1}
+input:focus-visible{outline-offset:-2px}
+.status{margin:0;font-size:12px;color:var(--muted)}
+.status:not(:empty){margin-top:6px}
+.attribution{margin:8px 0 0;text-align:center;font-size:11px;color:var(--muted)}
+.attribution a{display:inline-block;padding:3px 1px;color:var(--ink);font-weight:600;text-underline-offset:2px}
 .guidance{padding:8px 12px;border-top:1px solid var(--border);font-size:.82em}
 .guidance p{margin:0 0 5px}.guidance button{margin:2px 4px 2px 0}
-.guide-action,button[type="submit"]{background:var(--movcues-primary-bg,var(--brand));color:var(--movcues-primary-fg,var(--on-brand));border-radius:var(--movcues-primary-radius,var(--movcues-button-radius,7px));min-height:var(--movcues-primary-height,auto)}
+.guide-action{background:var(--movcues-primary-bg,var(--brand));color:var(--movcues-primary-fg,var(--on-brand));border-radius:var(--movcues-primary-radius,var(--movcues-button-radius,7px));min-height:var(--movcues-primary-height,auto)}
 
+@media(prefers-reduced-motion:no-preference){
+  section:not(.preview){transition:opacity 180ms ease,transform 180ms ease;transition:opacity 180ms ease,transform 180ms ease,display 180ms allow-discrete}
+  @starting-style{section:not([hidden],.preview){opacity:0;transform:translateY(8px) scale(.98)}}
+  button{transition:background-color 140ms ease,opacity 140ms ease,transform 140ms ease}
+  form{transition:border-color 140ms ease}
+  .launcher{transition:opacity 180ms ease,transform 180ms ease}
+  .launcher[aria-expanded="true"]{transition:opacity 180ms ease,transform 180ms ease,visibility 180ms}
+  .launcher[aria-expanded="false"]:hover{transform:translateY(-2px)}
+  button:enabled:active{transform:scale(.97)}
+  [data-current-response]:empty::before{animation:thinking 900ms ease-in-out infinite alternate}
+  @keyframes thinking{to{opacity:.8}}
+}
 `;
   function create(tag, text, className) {
     const element = document.createElement(tag);
@@ -442,6 +475,30 @@ form{display:flex;gap:5px} input{width:100%;min-width:0;border:1px solid var(--b
     const element = create("button", text, className);
     element.type = "button";
     return element;
+  }
+  const iconPaths = {
+    chat: "M20 13a2 2 0 0 1-2 2h-7l-5 4v-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2zM8 10h.01M12 10h.01M16 10h.01",
+    newChat: "M12 7v10m-5-5h10",
+    collapse: "m6 9 6 6 6-6",
+    send: "m21 3-7 18-4-7-7-4 18-7ZM10 14l5-5"
+  };
+  function setButtonIcon(control, label, icon) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", icon === "chat" ? "24" : "20");
+    svg.setAttribute("height", icon === "chat" ? "24" : "20");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.7");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    path.setAttribute("d", iconPaths[icon]);
+    svg.append(path);
+    control.replaceChildren(svg);
+    control.setAttribute("aria-label", label);
+    control.title = label;
   }
   function safeUrl(value, protocols) {
     if (!value) return null;
@@ -532,9 +589,9 @@ form{display:flex;gap:5px} input{width:100%;min-width:0;border:1px solid var(--b
       this.hasStartedGuidance = false;
       this.announcement = create("span");
       this.input = create("input");
-      this.submitButton = create("button", "Send");
+      this.submitButton = button("", "icon-button");
       this.cancelButton = button("Stop");
-      this.newButton = button("New chat");
+      this.newButton = button("", "icon-button");
       this.lifecycle = new AbortController();
       this.pending = null;
       this.session = null;
@@ -576,13 +633,17 @@ form{display:flex;gap:5px} input{width:100%;min-width:0;border:1px solid var(--b
         } });
       }
       const style = create("style", styles);
-      this.launcher.textContent = appearance.launcher === "label" ? appearance.launcherLabel : "💬";
-      this.launcher.setAttribute("aria-label", `Chat with ${appearance.name}`);
-      this.launcher.setAttribute("aria-expanded", "false");
+      const launcherText = appearance.launcher === "label" ? appearance.launcherLabel.trim() : "";
+      const launcherLabel = `Chat with ${appearance.name}`;
+      setButtonIcon(this.launcher, launcherText ? `${launcherText} · ${launcherLabel}` : launcherLabel, "chat");
+      if (launcherText) this.launcher.append(create("span", launcherText));
+      this.setLauncherExpanded(Boolean(options.preview));
       this.launcher.setAttribute("aria-controls", "geo-agent-panel");
       this.launcher.addEventListener("click", () => this.toggle(this.panel.hidden));
       this.panel.id = "geo-agent-panel";
       this.panel.hidden = !options.preview;
+      this.panel.inert = this.panel.hidden;
+      this.panel.classList.toggle("preview", Boolean(options.preview));
       this.panel.setAttribute("role", "dialog");
       this.panel.setAttribute("aria-labelledby", "geo-agent-title");
       const header = create("header");
@@ -597,19 +658,23 @@ form{display:flex;gap:5px} input{width:100%;min-width:0;border:1px solid var(--b
       }
       const title = create("h2", appearance.name);
       title.id = "geo-agent-title";
+      setButtonIcon(this.newButton, "New chat", "newChat");
       this.newButton.addEventListener("click", () => void this.newConversation());
-      const close = button("Close");
+      const close = button("", "icon-button");
+      setButtonIcon(close, "Close", "collapse");
       close.addEventListener("click", () => this.toggle(false));
       header.append(title, this.newButton, close);
       this.messages.setAttribute("role", "log");
       this.messages.setAttribute("aria-label", "Chat messages");
       this.messages.setAttribute("aria-live", "off");
+      this.guidancePanel.hidden = true;
       this.status.setAttribute("role", "status");
       this.input.placeholder = appearance.placeholder;
       this.input.maxLength = 1e3;
       this.input.required = true;
       this.input.setAttribute("aria-label", "Your message");
       this.input.autocomplete = "off";
+      setButtonIcon(this.submitButton, "Send", "send");
       this.submitButton.type = "submit";
       this.cancelButton.hidden = true;
       this.cancelButton.addEventListener("click", () => this.cancel());
@@ -624,12 +689,18 @@ form{display:flex;gap:5px} input{width:100%;min-width:0;border:1px solid var(--b
       });
       form.append(this.input, this.submitButton, this.cancelButton);
       const footer = create("footer");
+      const attribution = create("p", "Powered by ", "attribution");
+      const movcues = create("a", "Movcues");
+      movcues.href = "https://movcues.com/";
+      movcues.target = "_blank";
+      movcues.rel = "noopener noreferrer";
+      attribution.append(movcues);
       this.announcement.setAttribute("role", "status");
       this.announcement.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
-      footer.append(form, this.status, this.announcement);
+      footer.append(form, this.status, attribution, this.announcement);
       this.panel.append(header, this.messages, this.guidancePanel, footer);
       this.panel.addEventListener("keydown", (event) => {
-        if (event.key === "Escape" && !event.defaultPrevented) {
+        if (!options.preview && event.key === "Escape" && !event.defaultPrevented) {
           event.preventDefault();
           event.stopPropagation();
           this.toggle(false);
@@ -678,16 +749,24 @@ form{display:flex;gap:5px} input{width:100%;min-width:0;border:1px solid var(--b
       }
     }
     toggle(open) {
+      if (!open) {
+        this.setLauncherExpanded(false);
+        this.launcher.focus();
+      }
+      this.panel.inert = !open;
       this.panel.hidden = !open;
-      this.launcher.setAttribute("aria-expanded", String(open));
       if (open) {
         this.input.focus();
+        this.setLauncherExpanded(true);
         if (!this.restored) void this.restore();
         else void this.event("opened");
       } else {
-        this.launcher.focus();
         void this.event("closed");
       }
+    }
+    setLauncherExpanded(expanded) {
+      this.launcher.inert = expanded;
+      this.launcher.setAttribute("aria-expanded", String(expanded));
     }
     async restore() {
       if (this.opening) return;
@@ -965,11 +1044,15 @@ form{display:flex;gap:5px} input{width:100%;min-width:0;border:1px solid var(--b
       const appearance = this.delivery.configuration.appearance;
       this.messages.replaceChildren();
       if (!this.turns.length) {
-        this.messages.append(create("p", appearance.welcome, "response"));
-        for (const question of appearance.suggestions) {
-          const suggested = button(question);
-          suggested.addEventListener("click", () => void this.send(question));
-          this.messages.append(suggested);
+        this.messages.append(create("p", appearance.welcome));
+        if (appearance.suggestions.length) {
+          const suggestions = create("div", void 0, "suggestions");
+          for (const question of appearance.suggestions) {
+            const suggested = button(question);
+            suggested.addEventListener("click", () => void this.send(question));
+            suggestions.append(suggested);
+          }
+          this.messages.append(suggestions);
         }
       }
       for (const turn of this.turns) {

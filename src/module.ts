@@ -32,17 +32,24 @@ import type { AnalyticsConfig } from "./types/config";
  *   const analytics = new Analytics();
  *   analytics.init({ siteId: "YOUR_SITE_ID" });
  */
+const loadSurveyRenderer = async () => (await import("./experiences/runtime/SurveyRuntimeProvider")).surveyRuntime;
+
 const bundledRuntimeProviders: AnalyticsRuntimeProviders = {
   experiences: {
     createLoader: (apiBase, siteId, session, trackEvent, geoAgent) =>
       new ExperienceLoader(apiBase, siteId, session, trackEvent, geoAgent, async () => {
         const { createGeoGuidance, mountGeoAgent } = await import("./experiences/geoAgent/widget");
         return { mount: mountGeoAgent, createGuidance: createGeoGuidance };
-      }),
+      }, loadSurveyRenderer),
   },
   loadEditor: async () => {
     const { EditorModeController } = await import("./experiences/editor/EditorModeController");
-    return { createController: (apiBase) => new EditorModeController(apiBase) };
+    return { createController: (apiBase) => new EditorModeController(apiBase, loadSurveyRenderer, async () => {
+      const [{ SurveyEditor }, { applySurveyAiProposal, surveyAiContext }] = await Promise.all([
+        import("./experiences/editor/SurveyEditor"), import("./experiences/editor/SurveyAiEditing"),
+      ]);
+      return { SurveyEditor, applySurveyAiProposal, surveyAiContext };
+    }) };
   },
 };
 

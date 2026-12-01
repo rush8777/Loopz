@@ -1,10 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import { segmentDeliveryFixture } from '../../../Loopz-Backend/tests/segmentDeliveryFixture';
 import path from 'node:path';
-import fs from 'node:fs';
 let f:Awaited<ReturnType<typeof segmentDeliveryFixture>>;
 let logs:any[]=[];
-test.afterEach(async()=>{expect(logs.filter(l=>l.path.endsWith('/events')).every(l=>l.status===200)).toBe(true);if(f){await f.app.close();f.cleanup();}fs.mkdirSync('../evidence',{recursive:true});fs.appendFileSync('../evidence/browser-requests.jsonl',JSON.stringify({test:test.info().title,requests:logs})+'\n');await test.info().attach('sanitized-api-log',{body:JSON.stringify(logs,null,2),contentType:'application/json'});});
+test.afterEach(async()=>{expect(logs.filter(l=>l.path.endsWith('/events')).every(l=>l.status===200)).toBe(true);if(f){await f.app.close();f.cleanup();}await test.info().attach('sanitized-api-log',{body:JSON.stringify(logs,null,2),contentType:'application/json'});});
 async function setup(page:Page,seed:boolean|'alias'=false,queued=false,widgetType='modal'){
  logs=[];f=await segmentDeliveryFixture('127.0.0.1:4179');await f.widget(widgetType==='survey'?{type:'all'}:undefined,widgetType);
  await page.route('http://api.audit/**',async route=>{
@@ -14,7 +13,12 @@ async function setup(page:Page,seed:boolean|'alias'=false,queued=false,widgetTyp
   logs.push({method:req.method(),path:u.pathname,query:Object.fromEntries(u.searchParams),status:r.statusCode,response:body});
   await route.fulfill({status:r.statusCode,contentType:'application/json',body:r.body});
  });
- await page.goto('/');if(queued)await page.evaluate(siteId=>{(window as any).analytics={q:[['init',{siteId,endpoint:'http://api.audit',experiences:{enabled:true},queue:{maxWaitMs:30}}],['identify','test-user-1',{plan:'pro'}]]};},f.site.siteId);await page.addScriptTag({path:path.resolve('dist/sdk-experiences.js')});await page.addScriptTag({path:path.resolve('dist/sdk.js')});
+ await page.route('**/sdk-fixture/sdk*.js', route => {
+  const artifact = new URL(route.request().url()).pathname.split('/').at(-1)!;
+  return route.fulfill({ path: path.resolve(process.env.MOVCUES_SDK_PREVIEW_DIR ?? 'dist', artifact), contentType: 'text/javascript' });
+ });
+ await page.route('http://127.0.0.1:4179/', route => route.fulfill({ contentType: 'text/html', body: '<main>Survey delivery fixture</main>' }));
+ await page.goto('/');if(queued)await page.evaluate(siteId=>{(window as any).analytics={q:[['init',{siteId,endpoint:'http://api.audit',experiences:{enabled:true},queue:{maxWaitMs:30}}],['identify','test-user-1',{plan:'pro'}]]};},f.site.siteId);await page.addScriptTag({url:'/sdk-fixture/sdk.js'});
  if(seed){await f.identify('audit-anon','test-user-1');await page.evaluate(aliasOnly=>{localStorage.setItem('__aa_anon_id__','audit-anon');if(!aliasOnly)sessionStorage.setItem('__aa_identified_user__','test-user-1');},seed==='alias');}
  if(!queued)await page.evaluate(siteId=>(window as any).analytics.init({siteId,endpoint:'http://api.audit',experiences:{enabled:true},queue:{maxWaitMs:30}}),f.site.siteId);
  await expect.poll(()=>logs.filter(l=>l.path.endsWith('/experiences')).length).toBeGreaterThan(0);

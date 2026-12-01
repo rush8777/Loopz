@@ -19,6 +19,10 @@
     "./cdn/sdk-experiences.min.js": "./dist/sdk-experiences.min.js",
     "./cdn/sdk-editor.js": "./dist/sdk-editor.js",
     "./cdn/sdk-editor.min.js": "./dist/sdk-editor.min.js",
+    "./cdn/sdk-surveys.js": "./dist/sdk-surveys.js",
+    "./cdn/sdk-surveys.min.js": "./dist/sdk-surveys.min.js",
+    "./cdn/sdk-survey-editor.js": "./dist/sdk-survey-editor.js",
+    "./cdn/sdk-survey-editor.min.js": "./dist/sdk-survey-editor.min.js",
     "./package.json": "./package.json"
   },
   "files": [
@@ -32,10 +36,14 @@
     "dist/sdk-experiences.js",
     "dist/sdk-experiences.min.js",
     "dist/sdk-editor.js",
-    "dist/sdk-editor.min.js"
+    "dist/sdk-editor.min.js",
+    "dist/sdk-surveys.js",
+    "dist/sdk-surveys.min.js",
+    "dist/sdk-survey-editor.js",
+    "dist/sdk-survey-editor.min.js"
   ],
   "scripts": {
-    "build": "vite build && vite build --mode minify && vite build --mode experiences && vite build --mode experiences-minify && vite build --mode editor && vite build --mode editor-minify && vite build --mode geo-agent && vite build --mode geo-agent-minify && vite build --mode v1 && vite build --mode module && vite build --mode theme-preview-minify && tsc -p tsconfig.build.json",
+    "build": "vite build && vite build --mode minify && vite build --mode experiences && vite build --mode experiences-minify && vite build --mode surveys && vite build --mode surveys-minify && vite build --mode survey-editor && vite build --mode survey-editor-minify && vite build --mode editor && vite build --mode editor-minify && vite build --mode geo-agent && vite build --mode geo-agent-minify && vite build --mode v1 && vite build --mode module && vite build --mode theme-preview-minify && tsc -p tsconfig.build.json",
     "test": "vitest run",
     "dev": "vite",
     "test:browser": "playwright test",

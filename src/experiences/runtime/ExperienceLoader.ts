@@ -7,7 +7,8 @@ import { ExperienceRenderer } from "./ExperienceRenderer";
 import { ExperienceStateStore, type GuideProgress } from "./ExperienceStateStore";
 import { ChecklistManager } from "./ChecklistManager";
 import type { GeoGuidance } from "./GeoGuidance";
-import type { SurveyResume } from "./SurveyRenderer";
+import type { LoadSurveyRenderer, SurveyRuntime } from "./SurveyRuntime";
+import type { SurveyResponseSession } from "./SurveyResponseSession";
 import { matchesGuideRoute, matchesGuideTargetPage } from "./GuideStepLogic";
 
 interface ActiveExperience {
@@ -19,10 +20,7 @@ interface ActiveExperience {
   impressionId: string | null;
   shownRequested: boolean;
   shownPromise: Promise<void> | null;
-  surveyResponseId: string | null;
-  surveyResponsePromise: Promise<SurveyResume> | null;
-  surveyResume: SurveyResume | null;
-  surveyAnswers: SurveyAnswers;
+  survey?: SurveyResponseSession;
   stepStartedAt: number | null;
   visibleStepId: string | null;
   readyStepId: string | null;
@@ -35,7 +33,7 @@ interface ActiveExperience {
 }
 
 export class ExperienceLoader {
-  private renderer = new ExperienceRenderer();
+  private renderer: ExperienceRenderer;
   private eligibility = new EligibilityEngine();
   private state = new ExperienceStateStore();
   private active: ActiveExperience | null = null;
@@ -53,6 +51,7 @@ export class ExperienceLoader {
   private geoRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   private lastRoute = location.href;
   private deliveryEpoch = 0;
+  private surveyCheckpoints = new Map<string, Promise<void>>();
   private finishing = new Set<string>();
   private requestGeneration = 0;
   private manifestAbort: AbortController | null = null;
@@ -62,8 +61,9 @@ export class ExperienceLoader {
 
   constructor(
     private apiBase: string, private siteId: string, private session: ExperienceSession,
-    private trackEvent?: (name: string) => void, private geoOptions?: GeoAgentOptions, private loadGeoAgent?: LoadGeoAgent,
+    private trackEvent?: (name: string) => void, private geoOptions?: GeoAgentOptions, private loadGeoAgent?: LoadGeoAgent, loadSurvey?: LoadSurveyRenderer,
   ) {
+    this.renderer = new ExperienceRenderer(loadSurvey);
     this.checklist = new ChecklistManager(apiBase, siteId, session, (id, context) => this.launch(id, context));
     this.owner = this.ownerKey(); this.context = this.contextKey();
     this.state = new ExperienceStateStore(this.stateScope());
@@ -157,6 +157,7 @@ export class ExperienceLoader {
       }
       else if (!this.active) return;
     } else if (this.active) {
+      this.leaveSurvey(this.active);
       this.renderer.destroy(); this.active = null; this.checklist.setTransientActive(false);
     } else if (this.pausedGuide) this.advanceForRoute(this.pausedGuide);
     void this.evaluate();
@@ -188,6 +189,8 @@ export class ExperienceLoader {
     this.guidanceControl?.remove();
     this.manifestAbort?.abort(); this.requestGeneration++; this.deliveryEpoch++;
     for (const runtime of [this.active, this.pausedGuide]) if (runtime) runtime.invalidated = true;
+    window.removeEventListener("pagehide", this.checkpointSurvey);
+    this.surveyCheckpoints.clear();
     this.renderer.destroy(); this.active = null; this.pausedGuide = null; this.queued = null;
     this.triggerLeases.clear(); this.finishing.clear(); this.justFinishedId = null;
     this.checklist.destroy();
@@ -327,7 +330,7 @@ export class ExperienceLoader {
     }, 60_000);
   }
 
-  destroy(): void { this.destroyed = true; this.guidance?.destroy(); this.clearGeoAgent(); this.manifestAbort?.abort(); this.requestGeneration++; this.renderer.destroy(); this.checklist.destroy(); this.active = null; this.pausedGuide = null; this.queued = null; }
+  destroy(): void { window.removeEventListener("pagehide", this.checkpointSurvey); this.surveyCheckpoints.clear(); this.destroyed = true; this.guidance?.destroy(); this.clearGeoAgent(); this.manifestAbort?.abort(); this.requestGeneration++; this.renderer.destroy(); this.checklist.destroy(); this.active = null; this.pausedGuide = null; this.queued = null; }
 
   private async fetchExperiences(trigger?: string, signal?: AbortSignal): Promise<{ experiences: DeliveredExperience[]; checklists: DeliveredChecklist[]; hasChecklists: boolean; geoAgent?: DeliveredGeoAgent }> {
     const query = new URLSearchParams({ url: location.href, anonymousId: this.session.getAnonymousId(), sessionId: this.session.getSessionId() });
@@ -347,7 +350,7 @@ export class ExperienceLoader {
     const currentStepId = definition?.steps.some(step => step.id === requestedStepId) ? requestedStepId : definition?.steps[0]?.id;
     const impressionId = progress?.impressionId ?? experience.impressionId ?? null;
     const ids = (value?: string[]) => new Set(Array.isArray(value) ? value.filter(id => typeof id === "string").slice(0, 20) : []);
-    const runtime: ActiveExperience = { identity: { anonymousId: this.session.getAnonymousId(), trackedUserId: this.session.getIdentifiedUserId() ?? undefined, sessionId: this.session.getSessionId(), pageViewId: this.session.getPageViewId() }, owner: this.ownerKey(), invalidated: false, experience, currentStepId, impressionId, shownRequested: Boolean(impressionId || progress?.shownRequested), shownPromise: null, surveyResponseId: null, surveyResponsePromise: null, surveyResume: null, surveyAnswers: {}, stepStartedAt: null, visibleStepId: null, readyStepId: null, seenStepIds: ids(progress?.seenStepIds), completedStepIds: ids(progress?.completedStepIds), finished: false, stepEntryRoute: location.href, launchContext: progress?.launchContext ?? experience.launchContext };
+    const runtime: ActiveExperience = { identity: { anonymousId: this.session.getAnonymousId(), trackedUserId: this.session.getIdentifiedUserId() ?? undefined, sessionId: this.session.getSessionId(), pageViewId: this.session.getPageViewId() }, owner: this.ownerKey(), invalidated: false, experience, currentStepId, impressionId, shownRequested: Boolean(impressionId || progress?.shownRequested), shownPromise: null, stepStartedAt: null, visibleStepId: null, readyStepId: null, seenStepIds: ids(progress?.seenStepIds), completedStepIds: ids(progress?.completedStepIds), finished: false, stepEntryRoute: location.href, launchContext: progress?.launchContext ?? experience.launchContext };
     this.active = runtime;
     this.checklist.setTransientActive(runtime.launchContext?.source === "checklist");
     if (currentStepId) this.persistGuide(runtime, "active");
@@ -361,6 +364,8 @@ export class ExperienceLoader {
     const stepId = runtime.currentStepId;
     const valid = () => { if (runtime.owner !== this.ownerKey()) this.syncContext(); return this.owns(runtime) && this.active === runtime && !runtime.finished && runtime.currentStepId === stepId; };
     return {
+      canMountSurvey: valid,
+      prepareSurvey: (factory: SurveyRuntime["createResponse"]) => { runtime.survey = this.createSurveySession(runtime, factory); },
       onVisible: () => {
         if (!valid()) return;
         runtime.readyStepId = stepId ?? null;
@@ -383,25 +388,25 @@ export class ExperienceLoader {
           return;
         }
         this.active = null;
+        this.checklist.setTransientActive(false);
         if (runtime.currentStepId && runtime.launchContext) { this.state.clearGuideProgress(runtime.experience.id); this.checklist.setTransientActive(false); void this.checklist.refresh(); }
         else if (runtime.currentStepId) { this.pausedGuide = runtime; this.persistGuide(runtime, "paused"); this.checklist.setTransientActive(false); }
       },
-      onSurveyLoad: async () => {
-        const saved = await this.ensureSurveyResponse(runtime);
-        if (saved.closed) await this.finish(runtime, "completed", true);
+      onSurveyLoad: runtime.experience.widgetType === "survey" ? async () => {
+        window.addEventListener("pagehide", this.checkpointSurvey);
+        const saved = await runtime.survey!.load();
+        if (saved.closed && valid()) await this.finish(runtime, "completed", true);
         return saved;
+      } : undefined,
+      onSurveyAnswersChange: (answers: SurveyAnswers) => { if (valid()) runtime.survey?.answer(answers); },
+      onSurveyProgress: async (answers: SurveyAnswers, stepId: string, _direction: "next" | "back", destinationStepId?: string) => {
+        if (valid()) await runtime.survey?.progress(answers, destinationStepId ?? stepId);
       },
-      onSurveyAnswersChange: (answers: SurveyAnswers) => { if (valid()) runtime.surveyAnswers = answers; },
-      onSurveyProgress: async (answers: SurveyAnswers, stepId: string, direction: "next" | "back", destinationStepId?: string) => {
+      onSurveySubmit: async (answers: SurveyAnswers, stepId: string) => {
         if (!valid()) return;
-        await this.persistSurvey(runtime, answers, destinationStepId ?? stepId);
-        if (!valid()) return;
-        if (direction === "next" && !runtime.completedStepIds.has(stepId)) {
-          runtime.completedStepIds.add(stepId);
-          await this.post(runtime, "interaction", undefined, "survey_step_completed", { stepId, stepIndex: this.surveyStepIndex(runtime, stepId) });
-        }
+        await runtime.survey?.finish("submitted", answers, stepId);
+        if (valid()) await this.finish(runtime, "completed", true);
       },
-      onSurveySubmit: async (answers: SurveyAnswers, stepId: string) => { if (!valid()) return; await this.persistSurvey(runtime, answers, stepId, "submitted"); await this.finish(runtime, "completed", true); },
     };
   }
 
@@ -431,19 +436,22 @@ export class ExperienceLoader {
 
   private async finish(runtime: ActiveExperience, event: "dismissed" | "completed", surveyAlreadyPersisted = false, suppressDelivery = false): Promise<void> {
     if (!this.owns(runtime) || runtime.finished) return;
-    if (runtime.experience.widgetType === "survey" && event === "dismissed" && !surveyAlreadyPersisted) await this.persistSurvey(runtime, runtime.surveyAnswers, null, "abandoned");
+    if (runtime.survey && event === "dismissed" && !surveyAlreadyPersisted) await runtime.survey.finish("abandoned");
     if (!this.owns(runtime) || runtime.finished) return;
     runtime.finished = true;
     this.deliveryEpoch++; this.finishing.add(runtime.experience.id); this.justFinishedId = runtime.experience.id;
-    if (this.active === runtime) { this.renderer.destroy(); this.active = null; }
+    if (this.active === runtime) {
+      if (runtime.survey) window.removeEventListener("pagehide", this.checkpointSurvey);
+      this.renderer.destroy(); this.active = null;
+    }
     if (this.pausedGuide === runtime) this.pausedGuide = null;
     if (runtime.currentStepId) this.state.clearGuideProgress(runtime.experience.id);
     this.reportGuidance(runtime, event === "completed" ? "completed" : "cancelled");
     await runtime.shownPromise;
     if (!this.owns(runtime)) return;
     const guide = isGuideDefinition(runtime.experience.definition);
-    const eventType = guide ? (event === "completed" ? "guide_completed" : "guide_dismissed") : runtime.experience.widgetType === "survey" ? (event === "completed" ? "survey_submitted" : "survey_abandoned") : event === "dismissed" ? "widget_dismissed" : "widget_interacted";
-    await this.post(runtime, event, undefined, eventType, guide ? this.currentStepPayload(runtime, event === "dismissed") : undefined);
+    const eventType = guide ? (event === "completed" ? "guide_completed" : "guide_dismissed") : event === "dismissed" ? "widget_dismissed" : "widget_interacted";
+    if (!runtime.survey) await this.post(runtime, event, undefined, eventType, guide ? this.currentStepPayload(runtime, event === "dismissed") : undefined);
     if (!this.owns(runtime)) return;
     this.justFinishedId = runtime.experience.id;
     this.finishing.delete(runtime.experience.id);
@@ -524,11 +532,6 @@ export class ExperienceLoader {
     return { stepId: runtime.currentStepId, stepIndex, ...(durationMs !== undefined ? { durationMs } : {}) };
   }
 
-  private surveyStepIndex(runtime: ActiveExperience, stepId: string): number {
-    const definition = runtime.experience.definition;
-    return !isGuideDefinition(definition) ? definition.survey?.steps.findIndex(step => step.id === stepId) ?? -1 : -1;
-  }
-
   private currentGuideStepMatchesPage(runtime: ActiveExperience): boolean {
     const step = this.currentGuideStep(runtime);
     return matchesGuideTargetPage(step && guideStepRequiresTarget(step) ? step.target : undefined, currentPagePath());
@@ -555,7 +558,7 @@ export class ExperienceLoader {
         this.state.setGuideProgress({ experienceId: experience.id, versionId: experience.versionId, currentStepId: first.id, status: "paused", launchContext: experience.launchContext, navigationAttempted: true });
         this.checklist.setTransientActive(true); location.assign(destination.href); return;
       }
-      if (this.active) { if (this.activeGuide()) this.pauseGuide(); else { this.renderer.destroy(); this.active = null; } }
+      if (this.active) { if (this.activeGuide()) this.pauseGuide(); else { this.leaveSurvey(this.active); this.renderer.destroy(); this.active = null; } }
       this.show(experience);
     } catch { this.checklist.setTransientActive(false); }
   }
@@ -591,7 +594,7 @@ export class ExperienceLoader {
     if (runtime.currentStepId) { const previous = this.state.getGuideProgress(); this.state.setGuideProgress({ experienceId: runtime.experience.id, versionId: runtime.experience.versionId, currentStepId: runtime.currentStepId, status, shownRequested: runtime.shownRequested, seenStepIds: [...runtime.seenStepIds], completedStepIds: [...runtime.completedStepIds], routePath: currentPagePath(), ...(runtime.clickPending ? { clickPending: true } : {}), ...(runtime.impressionId ? { impressionId: runtime.impressionId } : {}), ...(runtime.launchContext ? { launchContext: runtime.launchContext } : {}), ...(previous?.experienceId === runtime.experience.id && previous.navigationAttempted ? { navigationAttempted: true } : {}) }); }
   }
 
-  private async post(runtime: ActiveExperience, event: "shown" | "dismissed" | "completed" | "action" | "interaction", action?: string, eventType: "experience_shown" | "guide_step_shown" | "guide_step_completed" | "guide_completed" | "guide_dismissed" | "survey_started" | "survey_step_completed" | "survey_submitted" | "survey_abandoned" | "widget_interacted" | "widget_dismissed" = "widget_interacted", detail?: { stepId: string; stepIndex: number; durationMs?: number }): Promise<{ impressionId?: string } | null> {
+  private async post(runtime: ActiveExperience, event: "shown" | "dismissed" | "completed" | "action" | "interaction", action?: string, eventType: "experience_shown" | "guide_step_shown" | "guide_step_completed" | "guide_completed" | "guide_dismissed" | "widget_interacted" | "widget_dismissed" = "widget_interacted", detail?: { stepId: string; stepIndex: number; durationMs?: number }): Promise<{ impressionId?: string } | null> {
     const experience = runtime.experience;
     if (!this.owns(runtime)) return null;
     try {
@@ -603,43 +606,41 @@ export class ExperienceLoader {
     } catch { return null; }
   }
 
-  private async ensureSurveyResponse(runtime: ActiveExperience): Promise<SurveyResume> {
-    if (!this.owns(runtime)) throw new Error("Experience context changed.");
-    if (runtime.surveyResponseId && runtime.surveyResume) return runtime.surveyResume;
-    if (runtime.surveyResponsePromise) return runtime.surveyResponsePromise;
-    runtime.surveyResponsePromise = (async () => {
+  private createSurveySession(runtime: ActiveExperience, factory: SurveyRuntime["createResponse"]): SurveyResponseSession {
+    const previousCheckpoint = this.surveyCheckpoints.get(this.surveyKey(runtime));
+    const endpoint = `${this.apiBase}/public/sites/${encodeURIComponent(this.siteId)}/survey-responses`;
+    const identity = async () => {
+      await previousCheckpoint;
+      if (!this.owns(runtime)) throw new Error("Survey context changed.");
       if (!runtime.shownRequested) this.shown(runtime);
       await runtime.shownPromise;
-      if (!this.owns(runtime)) throw new Error("Experience context changed.");
-      if (!runtime.impressionId) throw new Error("Survey could not be started. Please retry.");
-      const response = await fetch(`${this.apiBase}/public/sites/${encodeURIComponent(this.siteId)}/survey-responses`, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit", keepalive: true, body: JSON.stringify(this.surveyIdentity(runtime)) });
-      if (!response.ok) throw new Error("Survey could not be started. Please retry.");
-      const body = await response.json() as { responseId?: string; currentStepId?: string; answers?: SurveyAnswers; submittedAt?: string | null };
-      if (!this.owns(runtime)) throw new Error("Experience context changed.");
-      if (!body.responseId) throw new Error("Survey response was not created. Please retry.");
-      runtime.surveyResponseId = body.responseId;
-      runtime.surveyAnswers = body.answers ?? {};
-      runtime.surveyResume = { answers: runtime.surveyAnswers, currentStepId: body.currentStepId, closed: Boolean(body.submittedAt) };
-      // The server deduplicates this event by impression, including legacy clients.
-      if (response.status === 201) await this.post(runtime, "interaction", undefined, "survey_started");
-      return runtime.surveyResume;
-    })();
-    try { return await runtime.surveyResponsePromise; }
-    finally { runtime.surveyResponsePromise = null; }
+      if (!runtime.impressionId) throw new Error("Survey could not be started.");
+      const { pageViewId: _pageViewId, ...visitor } = runtime.identity;
+      return { ...visitor, impressionId: runtime.impressionId, experienceId: runtime.experience.id, versionId: runtime.experience.versionId };
+    };
+    return factory(endpoint, identity, () => this.owns(runtime));
   }
 
-  private async persistSurvey(runtime: ActiveExperience, answers: SurveyAnswers, currentStepId: string | null, state?: "submitted" | "abandoned"): Promise<void> {
-    runtime.surveyAnswers = { ...answers };
-    await this.ensureSurveyResponse(runtime);
-    if (!this.owns(runtime)) return;
-    const response = await fetch(`${this.apiBase}/public/sites/${encodeURIComponent(this.siteId)}/survey-responses/${encodeURIComponent(runtime.surveyResponseId!)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, credentials: "omit", keepalive: true, body: JSON.stringify({ ...this.surveyIdentity(runtime), currentStepId, answers, ...(state === "submitted" ? { submitted: true } : {}), ...(state === "abandoned" ? { abandoned: true } : {}) }) });
-    if (!response.ok) throw new Error("Couldn't save your answers. Please retry.");
+  private surveyKey(runtime: ActiveExperience): string {
+    return JSON.stringify([runtime.owner, runtime.identity.sessionId, runtime.experience.id, runtime.experience.versionId]);
   }
 
-  private surveyIdentity(runtime: ActiveExperience) {
-    const { pageViewId: _pageViewId, ...identity } = runtime.identity;
-    return { experienceId: runtime.experience.id, versionId: runtime.experience.versionId, impressionId: runtime.impressionId!, ...identity };
+  private checkpointSurvey = (): void => {
+    void this.active?.survey?.checkpoint()?.catch(() => {});
+  };
+
+  private leaveSurvey(runtime: ActiveExperience): void {
+    if (!runtime.survey) return;
+    window.removeEventListener("pagehide", this.checkpointSurvey);
+    const pending = runtime.survey.checkpoint();
+    if (!pending) return;
+    const key = this.surveyKey(runtime);
+    const checkpoint = pending.catch(() => {}).finally(() => {
+      if (this.surveyCheckpoints.get(key) === checkpoint) this.surveyCheckpoints.delete(key);
+    });
+    this.surveyCheckpoints.set(key, checkpoint);
   }
+
 }
 
 function currentPagePath(): string { return `${location.pathname}${location.search}${location.hash}`; }

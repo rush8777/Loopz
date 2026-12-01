@@ -104,6 +104,7 @@ if (window.parent !== window) window.addEventListener("message", event => {
     document.body.append(target);
   }
   if (sample.kind === "checklist") {
+    const completedOnLoad = studio && sample.definition.items.length > 1 ? [sample.definition.items[0].id] : [];
     const render = (collapsed = false, completed: string[] = []): void => {
       checklist.render({
       ...sample,
@@ -113,7 +114,7 @@ if (window.parent !== window) window.addEventListener("message", event => {
         stateId: "preview",
         collapsed,
         dismissed: false,
-        complete: false,
+        complete: completed.length > 0 && completed.length === sample.definition.items.length,
         completionAcknowledged: false,
         completedItemIds: completed,
         items: sample.definition.items.map(item => ({ id: item.id, state: completed.includes(item.id) ? "completed" : "available" })),
@@ -122,14 +123,28 @@ if (window.parent !== window) window.addEventListener("message", event => {
       onOpen: () => render(false, completed),
       onCollapse: () => render(true, completed),
       onDismiss: () => render(true, completed),
-      onAcknowledge: ignore,
+      onAcknowledge: () => render(false, completedOnLoad),
       onItemClick: id => render(false, [...new Set([...completed, id])]),
       });
       if (canvas) reportCanvasBounds(event.data.renderId, false);
     };
-    render(canvas && !studio && sample.definition.behavior.initialState === "collapsed");
+    render(canvas && !studio && sample.definition.behavior.initialState === "collapsed", completedOnLoad);
   } else {
-    experience.render(sample, { onVisible: ignore, onDismiss: ignore, onAction: ignore, onComplete: ignore, onSurveySubmit: ignore }, sample.stepId);
+    const survey = sample.widgetType === "survey";
+    const interactive = event.data.interactive === true || (survey && studio);
+    const rendered = () => {
+      if (canvas) reportCanvasBounds(event.data.renderId, false);
+      else window.parent.postMessage({ type: "movcues:theme-preview-rendered", renderId: event.data.renderId }, "*");
+    };
+    experience.render(sample, {
+      onVisible: ignore, onDismiss: interactive ? () => experience.destroy() : ignore, onAction: ignore, onComplete: ignore,
+      onSurveyMounted: rendered,
+      onSurveySubmit: interactive ? () => {
+        const card = document.querySelector("[data-movcues-experience-root]")?.shadowRoot?.querySelector(".structured-survey");
+        if (card) { const status = document.createElement("p"); status.setAttribute("role", "status"); status.textContent = "Preview complete"; card.replaceChildren(status); }
+      } : ignore,
+    }, sample.stepId);
+    if (survey) return;
     if (sample.widgetType === "hotspot") document.querySelector("[data-movcues-experience-root]")?.shadowRoot
       ?.querySelector<HTMLButtonElement>(".hotspot")?.click();
   }

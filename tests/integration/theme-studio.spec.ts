@@ -62,8 +62,8 @@ test("renders real SDK previews, edits a saved theme and preserves a published s
   await appearance.getByRole("button", { name: "Apply layout" }).click();
   await expect(appearance.getByRole("status").filter({ hasText: "Layout applied" })).toBeVisible();
   await expect(editor.locator("[data-movcues-experience]").getByRole("heading", { name: "A helpful message" })).toBeVisible();
-  await appearance.getByLabel("Theme", { exact: true }).selectOption({ label: "Dark" });
-  await expect(editor.locator("[data-movcues-experience]").getByRole("button", { name: "Got it" })).toHaveCSS("background-color", "rgb(129, 140, 248)");
+  await appearance.getByLabel("Theme", { exact: true }).selectOption({ label: "Midnight" });
+  await expect(editor.locator("[data-movcues-experience]").getByRole("button", { name: "Got it" })).toHaveCSS("background-color", "rgb(245, 189, 104)");
   await openDockPopup(editor, "session");
   await editor.locator("[data-global-undo]").click();
   await openDockPopup(editor, "settings");

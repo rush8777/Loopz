@@ -82,7 +82,9 @@ dist/
   sdk.min.js / v1.js        minified core IIFE builds
   sdk-experiences(.min).js  lazy experience-delivery runtime
   sdk-editor(.min).js       lazy visual-editor runtime
-  sdk.esm.js                single-file ES module build (npm import)
+  sdk-surveys(.min).js      survey rendering and responses, loaded for eligible surveys
+  sdk-survey-editor(.min).js legacy survey authoring, loaded by the editor when needed
+  sdk.esm.js                ES module entry with lazy chunks (npm import)
   types/                    .d.ts declarations for the ESM build
 docs/
   ARCHITECTURE.md, EVENT_SCHEMA.md, PRIVACY.md, PERFORMANCE.md

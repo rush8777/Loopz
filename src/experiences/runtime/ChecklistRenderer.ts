@@ -2,6 +2,7 @@ import { applyThemeStyles, THEME_RUNTIME_CSS } from "./ThemeStyles";
 import type { DeliveredChecklist } from "../types";
 import { sanitizeBuilderHtml, safeBuilderCss } from "./BuilderContent";
 import { ALWAYS_ON_TOP_Z_INDEX } from "./layering/LayerManager";
+import { MINIMAL_CHECKLIST_CSS, setChecklistProgress } from "../checklist/ChecklistPresentation";
 
 export interface ChecklistRendererCallbacks {
   onOpen(): void;
@@ -23,10 +24,14 @@ export class ChecklistRenderer {
     const zIndex = forceLauncher ? ALWAYS_ON_TOP_Z_INDEX - 1 : ALWAYS_ON_TOP_Z_INDEX + 1;
     this.host.style.cssText = `position:fixed;bottom:16px;${side};z-index:${zIndex};pointer-events:auto`;
     const root = this.host.attachShadow({ mode: "open" }); const style = document.createElement("style");
-    style.textContent = `:host{all:initial}.surface{position:relative;pointer-events:auto}.surface>.movcues-widget{position:relative!important;inset:auto!important}${css}${THEME_RUNTIME_CSS}`; root.appendChild(style);
+    style.textContent = `:host{all:initial}.surface{position:relative;pointer-events:auto}.surface>.movcues-widget{position:relative!important;inset:auto!important}${css}`; root.appendChild(style);
     const surface = document.createElement("div"); surface.className = "surface"; surface.append(...nodes); root.appendChild(surface);
     const authoredRoot = surface.querySelector<HTMLElement>('[data-movcues-checklist-role="root"]');
     if (!authoredRoot || surface.querySelectorAll('[data-movcues-checklist-role="root"]').length !== 1) { this.destroy(); return false; }
+    const minimal = authoredRoot.classList.contains("movcues-checklist--minimal-layout");
+    const themeStyle = document.createElement("style");
+    themeStyle.textContent = THEME_RUNTIME_CSS + (minimal ? MINIMAL_CHECKLIST_CSS : "");
+    root.insertBefore(themeStyle, surface);
     const design = checklist.definition.design;
     if (design) applyThemeStyles(authoredRoot, design, true);
     const requiredRoles = ["title", "description", "progress", "items", "launcher-label", "remaining-count", "completion-title", "completion-description", "completion-acknowledge"];
@@ -40,12 +45,23 @@ export class ChecklistRenderer {
     if (!cellDocument) setText(authoredRoot, "launcher-label", checklist.definition.title); setText(authoredRoot, "completion-title", checklist.definition.completionMessage.title); setText(authoredRoot, "completion-description", checklist.definition.completionMessage.description ?? ""); setText(authoredRoot, "completion-acknowledge", checklist.definition.completionMessage.acknowledgeLabel);
     authoredRoot.querySelectorAll<HTMLElement>('[data-movcues-checklist-role="dismiss"]').forEach(element => { element.hidden = !checklist.definition.behavior.dismissible; });
     const completed = new Set(checklist.progress.completedItemIds); const remaining = checklist.definition.items.length - completed.size;
-    authoredRoot.style.setProperty("--movcues-checklist-progress", `${checklist.definition.items.length ? completed.size / checklist.definition.items.length * 100 : 0}%`);
-    setText(authoredRoot, "progress", `${completed.size} of ${checklist.definition.items.length} complete`); setText(authoredRoot, "remaining-count", checklist.definition.behavior.showRemainingCount ? String(remaining) : "");
+    setChecklistProgress(authoredRoot, completed.size, checklist.definition.items.length);
+    setText(authoredRoot, "remaining-count", checklist.definition.behavior.showRemainingCount ? String(remaining) : "");
     const container = authoredRoot.querySelector<HTMLElement>('[data-movcues-checklist-role="items"]'); if (!container) { this.destroy(); return false; }
     checklist.definition.items.forEach((item, index) => { const element = itemElements.get(item.id)!; if (!cellDocument) container.appendChild(element); const state = checklist.progress.items[index]?.state ?? "locked"; element.dataset.state = state; element.setAttribute("aria-disabled", state === "locked" ? "true" : "false"); setText(element, "title", item.title, true); setText(element, "description", item.description ?? "", true); });
     const view = checklist.progress.complete ? "completion" : forceLauncher || checklist.progress.collapsed ? "launcher" : "expanded";
     authoredRoot.querySelectorAll<HTMLElement>("[data-movcues-checklist-view]").forEach(element => element.classList.toggle("is-active", element.dataset.movcuesChecklistView === view));
+    const launcher = authoredRoot.querySelector<HTMLElement>('[data-movcues-checklist-view="launcher"]');
+    if (minimal && launcher && launcher.tagName !== "BUTTON") {
+      launcher.setAttribute("role", "button");
+      launcher.tabIndex = 0;
+      launcher.querySelector(".movcues-icon")?.setAttribute("aria-hidden", "true");
+      launcher.addEventListener("keydown", event => {
+        if (event.target !== launcher || (event.key !== "Enter" && event.key !== " ")) return;
+        event.preventDefault();
+        callbacks.onOpen();
+      });
+    }
     authoredRoot.addEventListener("click", event => { const target = event.target instanceof Element ? event.target : null; if (!target) return; const item = target.closest<HTMLElement>("[data-movcues-checklist-item-id]"); if (item && item.dataset.state !== "locked") { callbacks.onItemClick(item.dataset.movcuesChecklistItemId!); return; } const role = target.closest<HTMLElement>("[data-movcues-checklist-role]")?.dataset.movcuesChecklistRole; if (role === "launcher-label" || target.closest('[data-movcues-checklist-view="launcher"]')) callbacks.onOpen(); else if (role === "collapse") callbacks.onCollapse(); else if (role === "completion-acknowledge") callbacks.onAcknowledge(); else if (role === "dismiss") callbacks.onDismiss(); });
     document.documentElement.appendChild(this.host); return true;
   }

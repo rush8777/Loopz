@@ -3,8 +3,10 @@ import type { ExperienceDesign } from "../types";
 
 const controlNames: Record<ThemeControl, string> = {
   primaryButton: "primary", secondaryButton: "secondary", input: "input", selection: "selection",
-  progress: "progress", closeButton: "close", checklistItem: "checklist-item", navigation: "navigation",
+  progress: "progress", closeButton: "close", checklistItem: "checklist-item", navigation: "navigation", validation: "validation",
 };
+const glassFinish = "linear-gradient(153deg, color-mix(in srgb, white 24%, var(--movcues-bg)), transparent 58%), "
+  + "linear-gradient(0deg, color-mix(in srgb, #94bcff 35%, var(--movcues-bg)), transparent 80%)";
 
 function setVariable(element: HTMLElement, name: string, value: string | number | undefined, unit = "") {
   if (value !== undefined) element.style.setProperty(`--movcues-${name}`, `${value}${unit}`);
@@ -16,6 +18,13 @@ export function applyThemeStyles(element: HTMLElement, design: ExperienceDesign,
   setVariable(element, "fg", foreground);
   setVariable(element, "primary", primary);
   setVariable(element, "theme-spacing", spacing, "px");
+  if (siteTheme?.version === 2 && siteTheme.surfaceFinish === "glass") {
+    element.dataset.movcuesSurfaceFinish = "glass";
+    setVariable(element, "surface-finish", glassFinish);
+  } else if (element.dataset.movcuesSurfaceFinish) {
+    delete element.dataset.movcuesSurfaceFinish;
+    element.style.removeProperty("--movcues-surface-finish");
+  }
   if (!siteTheme) return;
 
   const { colors, typography, radii, shadows } = siteTheme;
@@ -74,6 +83,11 @@ export const THEME_RUNTIME_CSS = `
     padding:var(--movcues-theme-spacing,18px);border-radius:var(--movcues-theme-radius);border-color:var(--movcues-border);
     box-shadow:var(--movcues-theme-shadow);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
   }
+  .card[data-movcues-surface-finish="glass"]:not(.builder-card),
+  .card[data-movcues-surface-finish="glass"] .builder-content > .movcues-widget,
+  .movcues-widget[data-movcues-surface-finish="glass"] {
+    background-image:var(--movcues-surface-finish);
+  }
   [data-movcues-theme="2"] .legacy-content h2,
   .movcues-widget[data-movcues-theme="2"] :is([data-movcues-checklist-role="title"],[data-movcues-checklist-role="completion-title"]){
     font:var(--movcues-font-heading-weight) var(--movcues-font-heading-size)/var(--movcues-font-heading-line-height) var(--movcues-font-heading);
@@ -88,27 +102,13 @@ export const THEME_RUNTIME_CSS = `
   }
   :where([data-movcues-theme="2"]) .legacy-content .primary {min-height:var(--movcues-primary-height,32px);border-radius:var(--movcues-primary-radius,var(--movcues-button-radius));background:var(--movcues-primary-bg,var(--movcues-primary));color:var(--movcues-primary-fg)}
   :where([data-movcues-theme="2"]) .legacy-content .secondary {min-height:var(--movcues-secondary-height,32px);border-radius:var(--movcues-secondary-radius,var(--movcues-button-radius));background:var(--movcues-secondary-bg,transparent);color:var(--movcues-secondary-fg,inherit)}
-  [data-movcues-theme="2"] .movcues-widget .movcues-survey-input {
-    min-height:var(--movcues-input-height,36px);border-color:var(--movcues-border);border-radius:var(--movcues-input-radius,6px);
-    background:var(--movcues-input-bg,var(--movcues-surface));color:var(--movcues-input-fg,var(--movcues-fg));
-  }
-  [data-movcues-theme="2"] .movcues-widget textarea.movcues-survey-input {min-height:max(68px,var(--movcues-input-height,36px))}
-  [data-movcues-theme="2"] .movcues-widget .movcues-survey-option {
-    min-height:var(--movcues-selection-height,36px);border-color:var(--movcues-border);border-radius:var(--movcues-selection-radius,6px);
-    background:var(--movcues-selection-bg,var(--movcues-surface));color:var(--movcues-selection-fg,var(--movcues-fg));
-  }
-  [data-movcues-theme="2"] .movcues-widget .movcues-survey-option.is-selected {
-    border-color:var(--movcues-primary);background:var(--movcues-primary);color:var(--movcues-primary-fg);
-  }
-  [data-movcues-theme="2"] .movcues-widget [data-movcues-survey-action],.card[data-movcues-theme="2"] > footer .secondary {
+  .card[data-movcues-theme="2"] > footer .secondary {
     min-height:var(--movcues-navigation-height,36px);border-radius:var(--movcues-navigation-radius,var(--movcues-button-radius));border-color:var(--movcues-border);
     background:var(--movcues-navigation-bg,var(--movcues-surface));color:var(--movcues-navigation-fg,var(--movcues-fg));
   }
-  [data-movcues-theme="2"] .movcues-widget [data-movcues-survey-progress-bar],
   .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-track {
     height:var(--movcues-progress-height,4px);border-radius:var(--movcues-progress-radius,4px);background:var(--movcues-progress-bg,var(--movcues-border));
   }
-  [data-movcues-theme="2"] .movcues-widget [data-movcues-survey-progress-bar],
   .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-fill {
     background:var(--movcues-progress-fg,var(--movcues-primary));
   }

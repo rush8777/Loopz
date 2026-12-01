@@ -43,7 +43,8 @@ export function sdkBundleUrl(bundle: SdkBundle, overrideUrl?: string): string | 
 export function loadSdkBundle<T>(
   url: string | null,
   globalCheck: () => T | undefined,
-  label: string
+  label: string,
+  options?: { timeoutMs: number },
 ): Promise<T | null> {
   const available = globalCheck();
   if (available) return Promise.resolve(available);
@@ -57,19 +58,29 @@ export function loadSdkBundle<T>(
     const existing = document.querySelector<HTMLScriptElement>(selector);
     const script = existing ?? document.createElement("script");
     let settled = false;
+    const timer = options ? setTimeout(() => finish(null), options.timeoutMs) : undefined;
 
     const finish = (value: T | null) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
+      script.removeEventListener("load", onLoad);
+      script.removeEventListener("error", onError);
+      if (!value && options) {
+        script.remove();
+        pendingLoads.delete(url);
+      }
       resolve(value);
     };
 
-    script.addEventListener("load", () => finish(globalCheck() ?? null), { once: true });
-    script.addEventListener("error", () => {
+    const onLoad = () => finish(globalCheck() ?? null);
+    const onError = () => {
       // eslint-disable-next-line no-console
       console.warn(`[Analytics] failed to load ${label} bundle from ${url}`);
       finish(null);
-    }, { once: true });
+    };
+    script.addEventListener("load", onLoad, { once: true });
+    script.addEventListener("error", onError, { once: true });
 
     if (!existing) {
       script.src = url;

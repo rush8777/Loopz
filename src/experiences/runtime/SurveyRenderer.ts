@@ -1,8 +1,8 @@
 import { answersOnSurveyPath, nextSurveyStep, surveyPath } from "../survey/SurveyLogic";
 import type { ExperienceBehavior, ExperienceContent, ExperienceDesign, SurveyAnswers, SurveyConfig, SurveyQuestion } from "../types";
-import { ModalRenderer } from "./ModalRenderer";
-
-export interface SurveyResume { answers: SurveyAnswers; currentStepId?: string; closed?: boolean }
+import type { ModalRenderer } from "./ModalRenderer";
+import type { SurveyResume } from "./SurveyRuntime";
+import { ChoiceInput, createSurveySurface, LEGACY_SURVEY_STYLES, showSurveyStep, TextInput } from "./SurveySurface";
 
 export interface SurveyCallbacks {
   onLoad?: () => Promise<SurveyResume>;
@@ -14,7 +14,8 @@ export interface SurveyCallbacks {
 }
 
 export class SurveyRenderer {
-  private modal = new ModalRenderer();
+  private shell: { card: HTMLElement; surface: HTMLElement } | null = null;
+  private styles: HTMLStyleElement | null = null;
   private stepIndex = 0;
   private answers: SurveyAnswers = {};
   private root: ShadowRoot | null = null;
@@ -28,9 +29,16 @@ export class SurveyRenderer {
   private generation = 0;
   private retry: ((isCurrent: () => boolean) => Promise<void>) | null = null;
 
+  constructor(private readonly modal: ModalRenderer) {}
+
   render(root: ShadowRoot, content: ExperienceContent, design: ExperienceDesign, behavior: ExperienceBehavior, survey: SurveyConfig, callbacks: SurveyCallbacks, requestedStepId?: string): HTMLElement | null {
     if (!survey.steps.length) return null;
-    this.root = root; this.content = content; this.design = design; this.behavior = behavior; this.survey = survey; this.callbacks = callbacks;
+    this.root = root;
+    this.shell = null;
+    this.styles = document.createElement("style");
+    this.styles.dataset.movcuesSurveyStyles = "";
+    this.styles.textContent = LEGACY_SURVEY_STYLES;
+    root.append(this.styles); this.content = content; this.design = design; this.behavior = behavior; this.survey = survey; this.callbacks = callbacks;
     const requested = requestedStepId ? survey.steps.findIndex(step => step.id === requestedStepId) : -1;
     this.stepIndex = requested >= 0 ? requested : 0;
     this.generation++; this.completed = false; this.answers = {}; this.busy = false; this.retry = null;
@@ -38,7 +46,7 @@ export class SurveyRenderer {
     if (callbacks.onLoad) void this.run(async isCurrent => {
       const saved = await callbacks.onLoad!();
       if (!isCurrent()) return;
-      this.answers = saved.answers;
+      this.answers = { ...saved.answers };
       const index = survey.steps.findIndex(step => step.id === saved.currentStepId);
       if (index >= 0) this.stepIndex = index;
       if (!saved.closed) this.renderStep();
@@ -46,11 +54,32 @@ export class SurveyRenderer {
     return card;
   }
 
-  private renderStep(): HTMLElement {
+  private renderStep(focus = false): HTMLElement {
     const root = this.root!; const step = this.survey.steps[this.stepIndex];
     this.callbacks.onStepChange?.(step.id);
+    if (this.survey.presentation === "structured") {
+      if (!this.shell) {
+        const card = this.modal.render(root, { heading: "", body: "" }, this.design, this.behavior, {
+          onDismiss: this.dismiss, onPrimary: this.dismiss, onSecondary: this.dismiss,
+        }, undefined, "survey");
+        card.querySelector(".legacy-content")?.remove();
+        this.shell = { card, surface: createSurveySurface(card, this.survey.instructions) };
+      }
+      const { card, surface } = this.shell;
+      surface.dataset.movcuesSurveyStepId = step.id;
+      this.status("");
+      showSurveyStep(surface, step);
+      this.syncQuestions(surface, step.questions);
+      this.syncNavigation(surface);
+      if (focus) {
+        const target = surface.querySelector<HTMLElement>("h2:not([hidden]),input,textarea,button[data-movcues-option-id]")
+          ?? surface.querySelector<HTMLElement>("button.primary:not([hidden])");
+        target?.focus();
+      }
+      return card;
+    }
     const baseStyle = root.firstElementChild;
-    Array.from(root.children).forEach(element => { if (element !== baseStyle) element.remove(); });
+    Array.from(root.children).forEach(element => { if (element !== baseStyle && element !== this.styles) element.remove(); });
     const content: ExperienceContent = { heading: step.content.heading || this.content.heading, body: step.content.body || this.content.body };
     const stepDesign = step.size ? { ...this.design, size: step.size } : this.design;
     const card = this.modal.render(root, content, stepDesign, this.behavior, { onDismiss: this.dismiss, onPrimary: this.dismiss, onSecondary: this.dismiss }, step.builder, "survey");
@@ -86,19 +115,66 @@ export class SurveyRenderer {
     if (question.type === "single_choice" || question.type === "multiple_choice" || question.type === "rating" || question.type === "nps") {
       const allowed = question.type === "rating" ? range(question.min, question.max).map(String) : question.type === "nps" ? range(0, 10).map(String) : question.options.map(option => option.id);
       let controls = Array.from(node.querySelectorAll<HTMLElement>("[data-movcues-option-id]"));
-      if (!controls.length) { const holder = document.createElement("div"); holder.className = "movcues-survey-options"; for (const value of allowed) { const button = document.createElement("button"); button.type = "button"; button.className = "movcues-survey-option"; button.dataset.movcuesOptionId = value; button.textContent = question.type === "single_choice" || question.type === "multiple_choice" ? question.options.find(option => option.id === value)?.label ?? value : value; holder.appendChild(button); } node.appendChild(holder); controls = Array.from(holder.children) as HTMLElement[]; }
-      controls.forEach(control => {
-        const optionId = control.dataset.movcuesOptionId!; control.setAttribute("role", "button");
-        const update = () => { const answer = this.answers[question.id]; const selected = Array.isArray(answer) ? answer.includes(optionId) : String(answer ?? "") === optionId; control.classList.toggle("is-selected", selected); control.setAttribute("aria-pressed", String(selected)); };
-        update(); control.onclick = () => { if (!allowed.includes(optionId)) return; if (question.type === "multiple_choice") { const current = Array.isArray(this.answers[question.id]) ? this.answers[question.id] as string[] : []; this.answers[question.id] = current.includes(optionId) ? current.filter(value => value !== optionId) : [...current, optionId]; } else this.answers[question.id] = question.type === "rating" || question.type === "nps" ? Number(optionId) : optionId; this.callbacks.onAnswersChange?.({ ...this.answers }); node.classList.remove("has-error"); this.syncNavigation(this.root!.querySelector<HTMLElement>(".movcues-widget")!); controls.forEach(item => { const value = item.dataset.movcuesOptionId!; const answer = this.answers[question.id]; const selected = Array.isArray(answer) ? answer.includes(value) : String(answer) === value; item.classList.toggle("is-selected", selected); item.setAttribute("aria-pressed", String(selected)); }); };
-      });
+      if (!controls.length) {
+        node.append(ChoiceInput(allowed.map(id => ({
+          id, label: "options" in question ? question.options.find(option => option.id === id)!.label : id,
+        }))));
+        controls = Array.from(node.querySelectorAll("[data-movcues-option-id]"));
+      }
+      const updateSelection = () => {
+        const answer = this.answers[question.id];
+        for (const control of controls) {
+          const id = control.dataset.movcuesOptionId!;
+          const selected = Array.isArray(answer) ? answer.includes(id) : String(answer ?? "") === id;
+          control.classList.toggle("is-selected", selected);
+          control.setAttribute("aria-pressed", String(selected));
+        }
+      };
+      for (const control of controls) {
+        const id = control.dataset.movcuesOptionId!;
+        control.setAttribute("role", "button");
+        control.onclick = () => {
+          if (!allowed.includes(id)) return;
+          if (question.type === "multiple_choice") {
+            const answer = this.answers[question.id];
+            const current = Array.isArray(answer) ? answer : [];
+            this.answers[question.id] = current.includes(id) ? current.filter(value => value !== id) : [...current, id];
+          } else this.answers[question.id] = question.type === "rating" || question.type === "nps" ? Number(id) : id;
+          updateSelection();
+          this.answerChanged(node);
+        };
+      }
+      updateSelection();
       return;
     }
     let input = node.querySelector<HTMLInputElement | HTMLTextAreaElement>("[data-movcues-question-input]");
-    if (!input) { input = question.type === "long_text" ? document.createElement("textarea") : document.createElement("input"); input.dataset.movcuesQuestionInput = ""; input.className = "movcues-survey-input"; node.appendChild(input); }
-    input.value = typeof this.answers[question.id] === "string" ? this.answers[question.id] as string : "";
-    input.placeholder = question.placeholder ?? ""; if (question.maxLength) input.maxLength = question.maxLength;
-    input.oninput = () => { this.answers[question.id] = input!.value.slice(0, question.maxLength ?? 10_000); node.classList.remove("has-error"); this.callbacks.onAnswersChange?.({ ...this.answers }); this.syncNavigation(this.root!.querySelector<HTMLElement>(".movcues-widget")!); };
+    if (!input) { input = TextInput(question); node.append(input); }
+    const control = input;
+    const value = this.answers[question.id];
+    control.value = typeof value === "string" ? value : "";
+    control.placeholder = question.placeholder ?? "";
+    if (question.maxLength !== undefined || this.shell) control.maxLength = question.maxLength ?? 10_000;
+    control.oninput = () => {
+      this.answers[question.id] = control.value.slice(0, question.maxLength ?? 10_000);
+      control.removeAttribute("aria-invalid");
+      this.answerChanged(node);
+    };
+  }
+
+  private answerChanged(node: HTMLElement): void {
+    node.classList.remove("has-error");
+    this.callbacks.onAnswersChange?.({ ...this.answers });
+    const surface = this.root?.querySelector<HTMLElement>(".movcues-widget");
+    if (surface) this.syncNavigation(surface);
+  }
+
+  private status(message: string): HTMLElement | null {
+    const status = this.root?.querySelector<HTMLElement>(".movcues-survey-validation") ?? null;
+    if (status) {
+      status.textContent = message;
+      if (this.shell) status.hidden = !message;
+    }
+    return status;
   }
 
   private syncNavigation(surface: HTMLElement): void {
@@ -117,7 +193,7 @@ export class SurveyRenderer {
         if (this.busy || this.completed || !this.survey.allowBack || previousIndex === undefined) return;
         void this.run(async isCurrent => {
           await this.callbacks.onProgress({ ...this.answers }, step.id, "back", this.survey.steps[previousIndex].id);
-          if (!isCurrent()) return; this.stepIndex = previousIndex; this.renderStep();
+          if (!isCurrent()) return; this.stepIndex = previousIndex; this.renderStep(true);
         });
       };
     }
@@ -128,13 +204,13 @@ export class SurveyRenderer {
         void this.run(async isCurrent => {
           this.answers = answersOnSurveyPath(this.survey, this.answers);
           await this.callbacks.onProgress({ ...this.answers }, step.id, "next", this.survey.steps[nextIndex].id);
-          if (!isCurrent()) return; this.stepIndex = nextIndex; this.renderStep();
+          if (!isCurrent()) return; this.stepIndex = nextIndex; this.renderStep(true);
         });
       };
     }
     for (const button of submit) {
       button.hidden = !final;
-      if (legacyControls) button.textContent = this.survey.submitLabel;
+      if (legacyControls || this.shell) button.textContent = this.survey.submitLabel;
       button.onclick = () => {
         if (this.busy || this.completed || !this.validateAll()) return;
         void this.run(async isCurrent => {
@@ -157,9 +233,8 @@ export class SurveyRenderer {
     try { await operation(() => generation === this.generation && Boolean(this.root)); if (generation === this.generation) this.retry = null; }
     catch {
       if (generation !== this.generation || !this.root) return;
-      const status = this.root.querySelector<HTMLElement>('.movcues-survey-validation');
+      const status = this.status("Couldn't save your answers. They are still here. Try again.");
       if (status) {
-        status.textContent = "Couldn't save your answers. They are still here. Try again.";
         const retry = document.createElement('button'); retry.type = 'button'; retry.dataset.movcuesSurveyRetry = ''; retry.textContent = 'Retry';
         retry.onclick = () => { if (this.retry) void this.run(this.retry); }; status.append(' ', retry);
       }
@@ -177,14 +252,29 @@ export class SurveyRenderer {
   }
 
   private validateStep(): boolean { return this.validateQuestions(this.survey.steps[this.stepIndex].questions); }
-  private validateAll(): boolean { let valid = true; let currentValid = true; for (const index of surveyPath(this.survey, this.answers)) { const step = this.survey.steps[index]; const stepValid = this.validateQuestions(step.questions, step === this.survey.steps[this.stepIndex]); if (step === this.survey.steps[this.stepIndex]) currentValid = stepValid; if (!stepValid) valid = false; } if (!valid && currentValid && this.root) { const status = this.root.querySelector<HTMLElement>(".movcues-survey-validation"); if (status) status.textContent = "Please go back and answer all required questions before submitting."; } return valid; }
+  private validateAll(): boolean {
+    const valid = this.validateStep();
+    const priorMissing = surveyPath(this.survey, this.answers).some(index => index !== this.stepIndex &&
+      !this.validateQuestions(this.survey.steps[index].questions, false));
+    if (valid && priorMissing) this.status("Please go back and answer all required questions before submitting.");
+    return valid && !priorMissing;
+  }
+
   private validateQuestions(questions: SurveyQuestion[], show = true): boolean {
     const missing = questions.filter(question => question.required && isEmpty(this.answers[question.id]));
-    if (show && this.root) { missing.forEach(question => this.root!.querySelector<HTMLElement>(`[data-movcues-question-id="${cssEscape(question.id)}"]`)?.classList.add("has-error")); const status = this.root.querySelector<HTMLElement>(".movcues-survey-validation"); if (status) status.textContent = missing.length ? "Please answer the required questions before continuing." : ""; }
+    if (show && this.root) {
+      for (const question of missing) {
+        const node = this.root.querySelector<HTMLElement>(`[data-movcues-question-id="${cssEscape(question.id)}"]`);
+        node?.classList.add("has-error");
+        node?.querySelector("[data-movcues-question-input]")?.setAttribute("aria-invalid", "true");
+      }
+      this.status(missing.length ? "Please answer the required questions before continuing." : "");
+      if (this.shell && missing.length) this.shell.surface.querySelector<HTMLElement>(".has-error input,.has-error textarea,.has-error button")?.focus();
+    }
     return missing.length === 0;
   }
 
-  destroy(): void { this.generation++; this.modal.destroy(); this.root = null; this.retry = null; }
+  destroy(): void { this.generation++; this.modal.destroy(); this.styles?.remove(); this.styles = null; this.shell = null; this.root = null; this.retry = null; }
 }
 
 function createQuestionNode(question: SurveyQuestion): HTMLElement { const node = document.createElement("div"); node.dataset.movcuesQuestionId = question.id; const label = document.createElement("p"); label.className = "movcues-survey-question__label"; label.textContent = `${question.label}${question.required ? " *" : ""}`; node.appendChild(label); return node; }

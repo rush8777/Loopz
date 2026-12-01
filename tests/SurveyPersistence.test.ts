@@ -24,6 +24,7 @@ function fixture() {
   const db = { created: false, answers: {} as SurveyAnswers, currentStepId: 'one', submittedAt: null as string | null };
   const control = { postNetwork: false, failPost: false, failPatch: false, networkFailure: false, patchCount: 0 };
   const events: string[] = [];
+  const storedEvents = new Set<string>();
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input), body = JSON.parse(String(init?.body ?? '{}'));
     if (url.includes('/experiences?')) return { ok: true, json: async () => ({ experiences: [{ ...experience, ...(db.created ? { impressionId: 'impression' } : {}) }] }) };
@@ -31,13 +32,15 @@ function fixture() {
     if (url.endsWith('/survey-responses')) {
       if (control.failPost) { if (control.postNetwork) throw new Error('offline'); return { ok: false, status: 503 }; }
       const status = db.created ? 200 : 201; db.created = true;
+      if (status === 201) storedEvents.add("survey_started");
       return { ok: true, status, json: async () => structuredClone({ responseId: 'response', ...db }) };
     }
     control.patchCount++;
     if (control.networkFailure) throw new Error('offline');
     if (control.failPatch) return { ok: false, status: 500 };
     db.answers = body.answers; db.currentStepId = body.currentStepId ?? db.currentStepId;
-    if (body.submitted) db.submittedAt = '2026-10-23T00:00:00Z';
+    if (body.submitted) { db.submittedAt = '2026-10-23T00:00:00Z'; storedEvents.add('survey_submitted'); }
+    if (body.abandoned) storedEvents.add('survey_abandoned');
     return { ok: true, status: 204 };
   }));
   const start = async (ready = true) => {
@@ -45,7 +48,7 @@ function fixture() {
     if (ready) await vi.waitFor(() => expect(action('next').disabled).toBe(false));
     return loader;
   };
-  return { db, control, events, start };
+  return { db, control, events, storedEvents, start };
 }
 
 describe('Survey persistence reliability gate', () => {
@@ -83,7 +86,7 @@ describe('Survey persistence reliability gate', () => {
     f.control.failPatch = false; action('submit').click(); action('submit').click();
     await vi.waitFor(() => expect(document.querySelector('[data-movcues-experience]')).toBeNull());
     expect(f.db.answers).toEqual({ one_answer: 'First', two_answer: 'Final' });
-    expect(f.events.filter(type => type === 'survey_submitted')).toHaveLength(1);
+    expect(f.storedEvents.has('survey_submitted')).toBe(true); expect(f.events).not.toContain('survey_submitted');
   });
 
   it('restores saved answers and destination step in the same session without another shown/started event', async () => {
@@ -92,7 +95,7 @@ describe('Survey persistence reliability gate', () => {
     await vi.waitFor(() => expect(action('submit').hidden).toBe(false)); action('back').click();
     await vi.waitFor(() => expect(root().querySelector<HTMLInputElement>('[data-movcues-question-input]')!.value).toBe('Saved first'));
     expect(f.events.filter(type => type === 'experience_shown')).toHaveLength(1);
-    expect(f.events.filter(type => type === 'survey_started')).toHaveLength(1);
+    expect(f.storedEvents.has('survey_started')).toBe(true); expect(f.events).not.toContain('survey_started');
   });
 
   it('persists the current entered answers on abandonment and keeps the Survey open when abandonment fails', async () => {
@@ -101,6 +104,21 @@ describe('Survey persistence reliability gate', () => {
     await vi.waitFor(() => expect(root().textContent).toContain("Couldn't save")); expect(f.events).not.toContain('survey_abandoned');
     f.control.failPatch = false; root().querySelector<HTMLButtonElement>('[data-movcues-survey-retry]')!.click();
     await vi.waitFor(() => expect(document.querySelector('[data-movcues-experience]')).toBeNull());
-    expect(f.db.answers).toEqual({ one_answer: 'Not lost on close' }); expect(f.events.filter(type => type === 'survey_abandoned')).toHaveLength(1);
+    expect(f.db.answers).toEqual({ one_answer: 'Not lost on close' }); expect(f.storedEvents.has('survey_abandoned')).toBe(true); expect(f.events).not.toContain('survey_abandoned');
+  });
+
+  it("checkpoints just the latest input on page exit and resumes the same step", async () => {
+    const f = fixture();
+    const loader = await f.start();
+    fill("First edit");
+    fill("Latest edit");
+    expect(f.control.patchCount).toBe(0);
+    window.dispatchEvent(new Event("pagehide"));
+    await vi.waitFor(() => expect(f.db.answers).toEqual({ one_answer: "Latest edit" }));
+    expect(f.control.patchCount).toBe(1);
+    loader.destroy();
+    await f.start();
+    expect(f.db.currentStepId).toBe("one");
+    expect(root().querySelector<HTMLInputElement>("[data-movcues-question-input]")?.value).toBe("Latest edit");
   });
 });

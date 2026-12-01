@@ -1,8 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { EXPERIENCE_PRESETS, resolvedTheme } from "../src/themes/ExperienceTheme";
+import { EXPERIENCE_PRESETS, resolvedTheme, snapshotTheme } from "../src/themes/ExperienceTheme";
+import { applyThemeStyles } from "../src/experiences/runtime/ThemeStyles";
 import type { VisualThemeState } from "../src/themes/types";
 
 describe("experience visual themes", () => {
+  it("applies the frosted finish only for Glacier and clears it when switching to another preset", () => {
+    const card = document.createElement("div");
+    const applyPreset = (id: keyof typeof EXPERIENCE_PRESETS) => {
+      const tokens = snapshotTheme(EXPERIENCE_PRESETS[id], "modal");
+      applyThemeStyles(card, { width: "md", theme: {
+        background: tokens.colors.background, foreground: tokens.colors.text,
+        primary: tokens.colors.primary, borderRadius: "md", siteTheme: tokens,
+      } });
+    };
+
+    applyPreset("modern");
+    expect(card.dataset.movcuesSurfaceFinish).toBe("glass");
+    expect(card.style.getPropertyValue("--movcues-surface-finish")).toContain("linear-gradient");
+
+    for (const id of ["minimal", "soft", "dark"] as const) {
+      applyPreset(id);
+      expect(card.dataset.movcuesSurfaceFinish).toBeUndefined();
+      expect(card.style.getPropertyValue("--movcues-surface-finish")).toBe("");
+    }
+  });
+
   it("resolves experience overrides without mutating the selected base", () => {
     const base = structuredClone(EXPERIENCE_PRESETS.modern);
     const state: VisualThemeState = {

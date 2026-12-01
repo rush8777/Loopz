@@ -31,7 +31,7 @@ export type SurveyQuestion =
 export interface SurveyBranchRule { questionId: string; operator: "equals" | "not_equals" | "includes" | "gte" | "lte" | "answered"; value?: string | number; nextStepId: string }
 export interface SurveyBranching { rules: SurveyBranchRule[]; defaultNextStepId?: string }
 export interface SurveyStep { branching?: SurveyBranching; id: string; content: { heading: string; body: string }; questions: SurveyQuestion[]; builder?: WidgetBuilderState; size?: ExperienceSize; behavior?: { layer?: ExperienceLayer } }
-export interface SurveyConfig { steps: SurveyStep[]; showProgress: boolean; allowBack: boolean; submitLabel: string }
+export interface SurveyConfig { presentation?: "structured"; instructions?: string; steps: SurveyStep[]; showProgress: boolean; allowBack: boolean; submitLabel: string }
 export type SurveyAnswers = Record<string, string | string[] | number>;
 export interface RuntimeWidgetDefinition { content: ExperienceContent; design: ExperienceDesign; behavior: ExperienceBehavior; builder?: WidgetBuilderState; target?: ExperienceTarget; survey?: SurveyConfig; visualTheme?: VisualThemeState; template?: { id: string; version: 1 } }
 export interface RuntimeGuideDefinition { steps: GuideStep[]; design: ExperienceDesign; behavior?: { layer?: ExperienceLayer }; visualTheme?: VisualThemeState; template?: { id: string; version: 1 } }

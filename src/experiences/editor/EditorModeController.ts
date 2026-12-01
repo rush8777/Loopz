@@ -4,7 +4,8 @@ import { EditorHistory } from "./EditorHistory";
 import { ChecklistEditor } from "./ChecklistEditor";
 import type { EditorChecklistDefinition } from "../types";
 import { isChecklistDefinition } from "../types";
-import { SurveyEditor } from "./SurveyEditor";
+import type { SurveyEditor } from "./SurveyEditor";
+import { loadLegacySurveyEditor, type LegacySurveyEditor, type LoadLegacySurveyEditor } from "./LegacySurveyEditor";
 import { surveyBranchErrors } from "../survey/SurveyLogic";
 import type {
   EditorDefinition,
@@ -39,7 +40,7 @@ import { guideInteractionTarget, guideStepConfigurationErrors, matchesGuideRoute
 import type { VisualPresetId, VisualThemeState } from "../../themes/types";
 import { EXPERIENCE_PRESETS, resolvedTheme, authoringThemeSnapshot } from "../../themes/ExperienceTheme";
 import { applyEditorAiProposal, applyGuideAiProposal, editorAiContext, guideAiContext, type EditorAiProposal } from "./AiEditing";
-import { applySurveyAiProposal, surveyAiContext, type SurveyAiProposal } from "./SurveyAiEditing";
+import type { SurveyAiProposal } from "./SurveyAiEditing";
 import { applyChecklistAiProposal, checklistAiContext, type ChecklistAiProposal } from "./ChecklistAiEditing";
 import { applySourceMarkup, isSourceAuthored, type ReplaceMarkupOperation } from "./SourceAuthoring";
 import { ordinaryButtonActionsFor } from "../OrdinaryButtonAction";
@@ -54,7 +55,7 @@ export class EditorModeController {
   private root: ShadowRoot | null = null;
   private picker = new ElementPicker();
   private capture: GuidedCaptureController | null = null;
-  private preview = new ExperienceRenderer();
+  private preview: ExperienceRenderer;
   private contentEditor: OnsiteContentEditor | null = null;
   private compositionEditor: OnsiteCompositionEditor | null = null;
   private componentSelection: OnsiteComponentSelection | null = null;
@@ -74,6 +75,8 @@ export class EditorModeController {
   private definition: EditorDefinition | null = null;
   private guide: RuntimeGuideDefinition | null = null;
   private survey: SurveyConfig | null = null;
+  private legacySurveyEditor: LegacySurveyEditor | null = null;
+  private structuredSurveyPreview = false;
   private surveyEditor: SurveyEditor | null = null;
   private checklist: EditorChecklistDefinition | null = null;
   private checklistEditor: ChecklistEditor | null = null;
@@ -128,7 +131,9 @@ export class EditorModeController {
   };
   private protectUnsavedChanges = (event: BeforeUnloadEvent) => { if (!this.dirty && !this.saveInFlight && !this.contentEditor?.isComposing() && !this.compositionEditor?.isComposing()) return; event.preventDefault(); event.returnValue = ""; };
 
-  constructor(private apiBase: string) {}
+  constructor(private apiBase: string, loadSurvey?: import("../runtime/SurveyRuntime").LoadSurveyRenderer, private readonly loadLegacySurvey: LoadLegacySurveyEditor = loadLegacySurveyEditor) {
+    this.preview = new ExperienceRenderer(loadSurvey);
+  }
 
   async start(rawToken: string): Promise<boolean> {
     const exchanged = await exchangeEditorSession(this.apiBase, rawToken);
@@ -185,6 +190,12 @@ export class EditorModeController {
     this.definition = this.checklist ? checklistEditorAdapter(this.checklist) : draft.version.definition as EditorDefinition;
     this.guide = isGuideDefinition(this.definition) ? this.definition : null;
     this.survey = !this.guide && draft.experience.widgetType === "survey" ? (this.definition as RuntimeWidgetDefinition).survey ?? null : null;
+    this.structuredSurveyPreview = this.survey?.presentation === "structured";
+    if (this.survey && !this.structuredSurveyPreview && draft.experience.builderMode === "onsite") {
+      const adapter = await this.loadLegacySurvey();
+      if (this.bridge !== bridge || !adapter) return false;
+      this.legacySurveyEditor = adapter;
+    }
     const selectableSteps = this.guide?.steps ?? this.survey?.steps;
     const restored = options.restoredState?.experienceId === draft.experience.id ? options.restoredState : undefined;
     this.guideLaunchPath = this.guide ? options.launchPath ?? restored?.guideLaunchPath : undefined;
@@ -198,6 +209,7 @@ export class EditorModeController {
     this.previewReturnMode = preview?.returnMode === "design" || preview?.returnMode === "target" || preview?.returnMode === "navigate"
       ? preview.returnMode : draft.experience.builderMode === "onsite" ? "design" : "target";
     if (restored?.guidePreview?.starting && (!preview || this.currentPath !== preview.entryPath)) this.mode = this.previewReturnMode;
+    if (this.structuredSurveyPreview) { this.mode = "preview"; this.previewReturnMode = "navigate"; }
     this.guidePreviewClickPending = false;
     this.guidePreviewEntryPath = preview?.clickPending ? this.currentPath : preview?.entryPath ?? this.currentPath;
     this.guidePreviewComplete = preview?.completed ?? false;
@@ -241,11 +253,15 @@ export class EditorModeController {
     if (!this.draft || !this.definition) return;
     const dock = this.dock!;
     this.root = dock.root;
+    if (this.structuredSurveyPreview) {
+      this.mountSurveyPreview(dock);
+      return;
+    }
     const { controls, popups } = this.panelMarkup(this.draft);
     dock.mount(STYLE + GUIDE_STYLE + EDITOR_PANEL_DESIGN, controls, popups);
     if (this.guide) this.root.querySelector('[data-inspector="step"]')?.insertAdjacentHTML("beforeend", this.guideBehaviorMarkup());
 
-    if (this.survey && this.draft.experience.builderMode === "onsite") this.surveyEditor = new SurveyEditor(this.root, this.survey, {
+    if (this.survey && this.legacySurveyEditor) this.surveyEditor = new this.legacySurveyEditor.SurveyEditor(this.root, this.survey, {
       index: () => this.stepIndex, composer: () => this.compositionEditor, canEdit: () => this.mode === "design" && this.saveState !== "expired",
       flush: () => this.flushContent(), changed: () => this.changed(false), error: errors => this.showValidation(errors),
       stepsChanged: index => { this.compositionEditor?.destroy(); this.compositionEditor = null; this.compositionSelection = null; this.stepIndex = index; this.changed(); this.refreshStepBar(); },
@@ -265,6 +281,29 @@ export class EditorModeController {
     document.addEventListener("submit", this.protectPreviewSubmission, true);
     window.addEventListener("beforeunload", this.protectUnsavedChanges);
     this.configureDiagnostics();
+  }
+
+  private mountSurveyPreview(dock: EditorDock): void {
+    dock.mount(STYLE, `<div class="dock-group"><span class="dock-indicator">Survey preview</span>
+      <select aria-label="Preview step" data-survey-preview-step></select>
+      <button type="button" data-reset-preview aria-label="Restart preview">${dockIcon("restart")}</button>
+      <button type="button" data-close aria-label="Close preview">${dockIcon("close")}</button>
+      <span data-preview-limit role="status"></span></div>`, "");
+    dock.setMode("preview");
+    const select = dock.root.querySelector<HTMLSelectElement>("[data-survey-preview-step]")!;
+    const restart = () => { this.setText("[data-preview-limit]", ""); this.renderPreview(); };
+    this.survey!.steps.forEach((step, index) => select.add(new Option(step.content.heading || `Step ${index + 1}`, String(index))));
+    select.value = String(this.stepIndex);
+    select.addEventListener("change", () => {
+      this.stepIndex = Number(select.value);
+      this.updateContinuation();
+      restart();
+    });
+    dock.root.querySelector("[data-reset-preview]")?.addEventListener("click", restart);
+    dock.root.querySelector("[data-close]")?.addEventListener("click", () => void this.close());
+    this.routeUnsubscribe = this.routeObserver.onChange(() => this.onRouteChange());
+    this.routeObserver.start();
+    this.renderPreview();
   }
 
   private panelMarkup(draft: EditorDraft): { controls: string; popups: string } {
@@ -383,7 +422,7 @@ export class EditorModeController {
         <details class="section settings-disclosure" data-step-only><summary>Experience rules</summary><dl data-configured></dl></details>
         <section class="section theme-panel" data-theme-section aria-label="Appearance">
           <div class="appearance-heading"><strong>Appearance</strong><a data-manage-themes target="_blank" rel="noopener noreferrer" hidden>Manage themes</a></div>
-          <label>Theme<select data-theme-source aria-label="Theme"><option value="template">Template defaults</option><option value="site"${draft.references?.siteTheme ? "" : " disabled"}>Site default</option><option value="snapshot" disabled>Saved snapshot</option><optgroup label="Built-in presets"><option value="minimal">Minimal</option><option value="modern">Modern</option><option value="soft">Soft</option><option value="dark">Dark</option></optgroup>${draft.references?.stylePresets?.length ? `<optgroup label="Saved themes">${draft.references.stylePresets.map(style => `<option value="saved:${escapeText(style.id)}">${escapeText(style.name)}</option>`).join("")}</optgroup>` : ""}</select></label>
+          <label>Theme<select data-theme-source aria-label="Theme"><option value="template">Template defaults</option><option value="site"${draft.references?.siteTheme ? "" : " disabled"}>Site default</option><option value="snapshot" disabled>Saved snapshot</option><optgroup label="Built-in presets"><option value="minimal">Editorial</option><option value="modern">Glacier</option><option value="soft">Botanical</option><option value="dark">Midnight</option></optgroup>${draft.references?.stylePresets?.length ? `<optgroup label="Saved themes">${draft.references.stylePresets.map(style => `<option value="saved:${escapeText(style.id)}">${escapeText(style.name)}</option>`).join("")}</optgroup>` : ""}</select></label>
           <div class="appearance-heading"><div class="theme-swatches" aria-label="Theme colors"><i data-theme-swatch="background"></i><i data-theme-swatch="text"></i><i data-theme-swatch="primary"></i></div><button type="button" class="secondary-button compact" data-theme-reset>Reset overrides</button></div>
           ${draft.references?.layoutTemplates?.length ? `<div data-layout-controls class="appearance-template" hidden><label>Template<select data-layout-template aria-label="Template"><option value="">Current layout</option>${draft.references.layoutTemplates.map(template => `<option value="${escapeText(template.id)}">${escapeText(template.name)}</option>`).join("")}</select></label><button type="button" class="secondary-button compact" data-apply-layout>Apply layout</button><p class="muted" data-layout-status role="status" aria-live="polite"></p></div>` : ""}
           <details class="visual-overrides"><summary>Advanced customization</summary>
@@ -647,7 +686,7 @@ export class EditorModeController {
       } else if (Object.prototype.hasOwnProperty.call(EXPERIENCE_PRESETS, value)) {
         state.source = "preset";
         state.preset = value as VisualPresetId;
-        state.baseTokens = cloneOnsite(EXPERIENCE_PRESETS[state.preset]);
+        state.baseTokens = authoringThemeSnapshot(EXPERIENCE_PRESETS[state.preset], component);
       } else {
         state.source = "template";
         state.baseTokens = cloneOnsite(state.templateTokens);
@@ -1010,6 +1049,7 @@ export class EditorModeController {
   }
 
   private setMode(mode: EditorMode): void {
+    if (this.structuredSurveyPreview && mode !== "preview" && mode !== "navigate") return;
     if (mode === "design" && this.draft?.experience.builderMode !== "onsite") return;
     if (this.mode === mode && (mode !== "target" || this.pickerIsSelecting())) return;
     if (!this.flushContent()) return;
@@ -1229,7 +1269,7 @@ export class EditorModeController {
       if (isGuideDefinition(rendered)) rendered.steps.forEach(step => { step.behavior.backdrop = false; });
       else if (this.draft.experience.widgetType === "anchored_card") rendered.behavior.backdrop = false;
     }
-    const selectedStepId = this.guide?.steps[this.stepIndex]?.id ?? (this.mode === "preview" ? undefined : this.survey?.steps[this.stepIndex]?.id);
+    const selectedStepId = this.guide?.steps[this.stepIndex]?.id ?? (this.mode === "preview" && !this.structuredSurveyPreview ? undefined : this.survey?.steps[this.stepIndex]?.id);
     this.preview.render({
       id: this.draft.experience.id,
       versionId: this.draft.version.id,
@@ -1250,7 +1290,7 @@ export class EditorModeController {
           host?.shadowRoot?.querySelector<HTMLButtonElement>(".hotspot")?.click();
         }
         this.previewRendered = true; this.applyPreviewDevice(); if (this.mode === "design") this.attachContentEditor(); this.updateDiagnostics(); },
-      onDismiss: () => { this.previewRendered = false; this.setText("[data-trigger-status]", "Preview closed. Start or Reset to try again."); this.updateDiagnostics(); },
+      onDismiss: () => { if (this.structuredSurveyPreview) this.preview.destroy(); this.previewRendered = false; this.setText("[data-trigger-status]", "Preview closed. Start or Reset to try again."); this.updateDiagnostics(); },
       onAction: () => void 0,
       onGuideAdvance: source => { if (this.mode === "preview" && this.guide) this.advanceGuidePreview(1, source); },
       onGuideBack: () => { if (this.mode === "preview" && this.guide) this.advanceGuidePreview(-1); },
@@ -1391,7 +1431,7 @@ export class EditorModeController {
     const proposalActions = this.root.querySelector<HTMLElement>("[data-ai-proposal-actions]"); if (proposalActions) proposalActions.hidden = !this.aiProposal;
     if (!this.aiProposal) return;
     this.setText("[data-ai-summary]", this.aiProposal.value.summary);
-    const list = this.root.querySelector<HTMLElement>("[data-ai-operations]"); if (list) { const items = this.aiProposal.value.operations.map((operation, index) => { const item = document.createElement("li"); const stepId = "stepId" in operation ? operation.stepId : undefined; const steps = this.guide?.steps.map(value => ({ id: value.id, label: value.label || value.content.heading })) ?? this.survey?.steps.map(value => ({ id: value.id, label: value.content.heading })) ?? []; const stepIndex = stepId ? steps.findIndex(value => value.id === stepId) : -1; item.textContent = `${operation.type.replace(/_/g, " ")}${stepIndex >= 0 ? ` · ${steps[stepIndex].label || `step ${stepIndex + 1}`}` : ""}${operation.type === "request_guide_target" && this.aiResolvedTargets.has(index) ? " · target selected" : ""}`; return item; }); try { const warnings = this.survey && this.definition ? applySurveyAiProposal(this.definition as RuntimeWidgetDefinition & { targeting: ExperienceTargeting }, this.aiProposal.value as SurveyAiProposal).warnings : this.checklist ? applyChecklistAiProposal(this.checklist, this.aiProposal.value as ChecklistAiProposal, this.draft?.references ?? { guides: [], segments: [] }).warnings : []; for (const warning of warnings) { const item = document.createElement("li"); item.textContent = `Warning · ${warning}`; items.push(item); } } catch { /* Apply reports any late validation error. */ } list.replaceChildren(...items); }
+    const list = this.root.querySelector<HTMLElement>("[data-ai-operations]"); if (list) { const items = this.aiProposal.value.operations.map((operation, index) => { const item = document.createElement("li"); const stepId = "stepId" in operation ? operation.stepId : undefined; const steps = this.guide?.steps.map(value => ({ id: value.id, label: value.label || value.content.heading })) ?? this.survey?.steps.map(value => ({ id: value.id, label: value.content.heading })) ?? []; const stepIndex = stepId ? steps.findIndex(value => value.id === stepId) : -1; item.textContent = `${operation.type.replace(/_/g, " ")}${stepIndex >= 0 ? ` · ${steps[stepIndex].label || `step ${stepIndex + 1}`}` : ""}${operation.type === "request_guide_target" && this.aiResolvedTargets.has(index) ? " · target selected" : ""}`; return item; }); try { const warnings = this.survey && this.definition ? this.legacySurveyEditor!.applySurveyAiProposal(this.definition as RuntimeWidgetDefinition & { targeting: ExperienceTargeting }, this.aiProposal.value as SurveyAiProposal).warnings : this.checklist ? applyChecklistAiProposal(this.checklist, this.aiProposal.value as ChecklistAiProposal, this.draft?.references ?? { guides: [], segments: [] }).warnings : []; for (const warning of warnings) { const item = document.createElement("li"); item.textContent = `Warning · ${warning}`; items.push(item); } } catch { /* Apply reports any late validation error. */ } list.replaceChildren(...items); }
     const stale = this.aiProposalIsStale();
     const unresolved = this.aiProposal.value.operations.some((operation, index) => operation.type === "request_guide_target" && !this.aiResolvedTargets.has(index));
     const target = this.root.querySelector<HTMLButtonElement>("[data-ai-target]"); if (target) target.hidden = !this.guide || !unresolved;
@@ -1462,7 +1502,7 @@ export class EditorModeController {
       if (generation !== this.aiRequestGeneration || abort.signal.aborted) return;
       this.setText("[data-ai-status]", "");
       const document = onsiteDocumentFromBuilder(builder); if (!document) throw new Error("This draft has no recoverable on-site document.");
-      const context = this.guide ? guideAiContext({ experience: { id: this.draft.experience.id, name: this.draft.experience.name, builderMode: "onsite" }, revision: this.draft.version.revision, guide: this.guide as RuntimeGuideDefinition & { targeting: ExperienceTargeting }, currentStepId: this.guide.steps[this.stepIndex].id, selection: this.compositionSelection, theme: resolvedTheme(this.themeState()), scope: this.compositionSelection.kind === "step" ? "guide" : "step" }) : this.survey ? surveyAiContext({ experience: { id: this.draft.experience.id, name: this.draft.experience.name, builderMode: "onsite" }, revision: this.draft.version.revision, definition: this.definition as RuntimeWidgetDefinition & { targeting: ExperienceTargeting }, currentStepId: this.survey.steps[this.stepIndex].id, selection: this.compositionSelection, scope: this.compositionSelection.kind === "step" ? "survey" : "step" }) : this.checklist ? checklistAiContext({ experience: { id: this.draft.experience.id, name: this.draft.experience.name, builderMode: "onsite" }, revision: this.draft.version.revision, checklist: this.checklist, references: this.draft.references ?? { guides: [], segments: [] }, selection: this.compositionSelection, currentView: this.checklistEditor?.getView() ?? "expanded", theme: resolvedTheme(this.themeState()) }) : editorAiContext({ experience: { id: this.draft.experience.id, name: this.draft.experience.name, widgetType: this.draft.experience.widgetType ?? null, builderMode: "onsite" }, selection: this.compositionSelection, document, builder });
+      const context = this.guide ? guideAiContext({ experience: { id: this.draft.experience.id, name: this.draft.experience.name, builderMode: "onsite" }, revision: this.draft.version.revision, guide: this.guide as RuntimeGuideDefinition & { targeting: ExperienceTargeting }, currentStepId: this.guide.steps[this.stepIndex].id, selection: this.compositionSelection, theme: resolvedTheme(this.themeState()), scope: this.compositionSelection.kind === "step" ? "guide" : "step" }) : this.survey ? this.legacySurveyEditor!.surveyAiContext({ experience: { id: this.draft.experience.id, name: this.draft.experience.name, builderMode: "onsite" }, revision: this.draft.version.revision, definition: this.definition as RuntimeWidgetDefinition & { targeting: ExperienceTargeting }, currentStepId: this.survey.steps[this.stepIndex].id, selection: this.compositionSelection, scope: this.compositionSelection.kind === "step" ? "survey" : "step" }) : this.checklist ? checklistAiContext({ experience: { id: this.draft.experience.id, name: this.draft.experience.name, builderMode: "onsite" }, revision: this.draft.version.revision, checklist: this.checklist, references: this.draft.references ?? { guides: [], segments: [] }, selection: this.compositionSelection, currentView: this.checklistEditor?.getView() ?? "expanded", theme: resolvedTheme(this.themeState()) }) : editorAiContext({ experience: { id: this.draft.experience.id, name: this.draft.experience.name, widgetType: this.draft.experience.widgetType ?? null, builderMode: "onsite" }, selection: this.compositionSelection, document, builder });
       const requestEditGeneration = this.editGeneration, requestSelectionKey = this.aiSelectionKey();
       const response = await this.bridge.chat({ conversationId: this.aiConversationId, prompt, revision: this.draft.version.revision, context }, abort.signal, event => { if (generation === this.aiRequestGeneration && !abort.signal.aborted) this.updateAiProgress(messageId, event); });
       if (generation !== this.aiRequestGeneration) return;
@@ -1479,7 +1519,7 @@ export class EditorModeController {
     if (!this.aiProposal || !this.draft || this.aiProposalIsStale()) { this.syncAiPanel(); return; }
     if (this.checklist) { try { const before = cloneOnsite(this.checklistAiPreviewOriginal ?? this.checklist), candidate = this.checklistAiPreviewCandidate ?? applyChecklistAiProposal(before, this.aiProposal.value as ChecklistAiProposal, this.draft.references ?? { guides: [], segments: [] }).definition;  this.setChecklistDefinition(cloneOnsite(candidate)); this.checklistAiPreviewOriginal = null; this.checklistAiPreviewCandidate = null; this.aiPreviewReturnMode = null; this.aiProposal = null; this.finishAiApply(); this.setText("[data-ai-status]", "Applied. Undo restores the complete Checklist in one step."); this.syncAiPanel(); } catch (error) { this.setText("[data-ai-status]", error instanceof Error ? error.message : "The Checklist proposal is invalid."); } return; }
     if (this.survey) {
-      try { const before = cloneOnsite(this.surveyAiPreviewOriginal ?? this.definition as RuntimeWidgetDefinition & { targeting: ExperienceTargeting }); const candidate = this.surveyAiPreviewCandidate ?? applySurveyAiProposal(before, this.aiProposal.value as SurveyAiProposal).definition;  this.setSurveyDefinition(cloneOnsite(candidate)); this.surveyAiPreviewOriginal = null; this.surveyAiPreviewCandidate = null; this.aiPreviewReturnMode = null; this.aiProposal = null; this.finishAiApply(); this.refreshStepBar(); this.setText("[data-ai-status]", "Applied. Undo restores the complete Survey in one step."); this.syncAiPanel(); } catch (error) { this.setText("[data-ai-status]", error instanceof Error ? error.message : "The Survey proposal is invalid."); } return;
+      try { const before = cloneOnsite(this.surveyAiPreviewOriginal ?? this.definition as RuntimeWidgetDefinition & { targeting: ExperienceTargeting }); const candidate = this.surveyAiPreviewCandidate ?? this.legacySurveyEditor!.applySurveyAiProposal(before, this.aiProposal.value as SurveyAiProposal).definition;  this.setSurveyDefinition(cloneOnsite(candidate)); this.surveyAiPreviewOriginal = null; this.surveyAiPreviewCandidate = null; this.aiPreviewReturnMode = null; this.aiProposal = null; this.finishAiApply(); this.refreshStepBar(); this.setText("[data-ai-status]", "Applied. Undo restores the complete Survey in one step."); this.syncAiPanel(); } catch (error) { this.setText("[data-ai-status]", error instanceof Error ? error.message : "The Survey proposal is invalid."); } return;
     }
     if (!this.guide) {
       if (this.aiProposal.value.operations.some(operation => operation.type === "replace_markup")) { try { const before = cloneOnsite(this.widgetAiPreviewOriginal ?? this.definition as RuntimeWidgetDefinition & { targeting: ExperienceTargeting }), candidate = this.widgetAiPreviewCandidate ?? this.applyWidgetSourceProposal(before);  this.definition = cloneOnsite(candidate); this.widgetAiPreviewOriginal = null; this.widgetAiPreviewCandidate = null; this.aiPreviewReturnMode = null; this.aiProposal = null; this.finishAiApply(); this.setText("[data-ai-status]", "Applied. You can continue editing this design directly. Undo restores the entire proposal."); this.syncAiPanel(); } catch (error) { this.setText("[data-ai-status]", error instanceof Error ? error.message : "The source proposal is invalid."); } return; }
@@ -1571,7 +1611,7 @@ export class EditorModeController {
 
   private previewAiSurveyProposal(): void {
     if (!this.aiProposal || !this.survey || !this.draft || this.aiProposal.revision !== this.draft.version.revision || this.aiProposal.generation !== this.editGeneration) return;
-    try { this.discardAiPreview(); this.aiPreviewLocation = { index: this.stepIndex, selection: this.compositionSelection }; const original = cloneOnsite(this.definition as RuntimeWidgetDefinition & { targeting: ExperienceTargeting }), result = applySurveyAiProposal(original, this.aiProposal.value as SurveyAiProposal); this.aiPreviewReturnMode = this.mode; this.surveyAiPreviewOriginal = original; this.surveyAiPreviewCandidate = cloneOnsite(result.definition); this.setSurveyDefinition(cloneOnsite(result.definition)); this.stepIndex = 0; this.refreshStepBar(); this.setMode("preview"); this.setText("[data-ai-status]", `Previewing the complete proposed Survey.${result.warnings.length ? ` ${result.warnings.join(" ")}` : ""} Apply or Discard to finish.`); }
+    try { this.discardAiPreview(); this.aiPreviewLocation = { index: this.stepIndex, selection: this.compositionSelection }; const original = cloneOnsite(this.definition as RuntimeWidgetDefinition & { targeting: ExperienceTargeting }), result = this.legacySurveyEditor!.applySurveyAiProposal(original, this.aiProposal.value as SurveyAiProposal); this.aiPreviewReturnMode = this.mode; this.surveyAiPreviewOriginal = original; this.surveyAiPreviewCandidate = cloneOnsite(result.definition); this.setSurveyDefinition(cloneOnsite(result.definition)); this.stepIndex = 0; this.refreshStepBar(); this.setMode("preview"); this.setText("[data-ai-status]", `Previewing the complete proposed Survey.${result.warnings.length ? ` ${result.warnings.join(" ")}` : ""} Apply or Discard to finish.`); }
     catch (error) { this.setText("[data-ai-status]", error instanceof Error ? error.message : "The Survey proposal is invalid."); }
   }
 
@@ -1931,7 +1971,7 @@ export class EditorModeController {
     if (!keepDock) { this.dock?.destroy(animate); this.dock = null; }
     this.surveyEditor?.destroy(); this.surveyEditor = null;
     this.checklistEditor?.destroy();this.checklistEditor=null;this.checklist=null;
-    this.root = null; this.bridge = null; this.session = null; this.draft = null; this.definition = null; this.guide = null; this.survey = null;
+    this.root = null; this.bridge = null; this.session = null; this.draft = null; this.definition = null; this.guide = null; this.survey = null; this.legacySurveyEditor = null; this.structuredSurveyPreview = false;
     this.previewReturnMode = "design"; this.aiRetryPrompt = ""; this.reconnecting = false;
     this.guideLaunchPath = undefined;
     this.clearGuidePreviewNavigation();

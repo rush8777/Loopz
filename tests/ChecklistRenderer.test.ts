@@ -1,5 +1,5 @@
 import fixture from './fixtures/checklist-v4.json';
-import {applyOnsiteDocument,listBlocks,type OnsiteDocument} from '../src/experiences/onsite/OnsiteDocument';
+import {applyOnsiteDocument,createOnsiteChecklistDocument,listBlocks,type OnsiteDocument} from '../src/experiences/onsite/OnsiteDocument';
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChecklistRenderer } from "../src/experiences/runtime/ChecklistRenderer";
 import { ALWAYS_ON_TOP_Z_INDEX } from "../src/experiences/runtime/layering/LayerManager";
@@ -31,6 +31,29 @@ describe("ChecklistRenderer", () => {
     expect(renderer.render(checklist(), { onOpen: vi.fn(), onCollapse: vi.fn(), onDismiss: vi.fn(), onAcknowledge: vi.fn(), onItemClick: vi.fn() })).toBe(true);
     expect(document.querySelector<HTMLElement>("[data-movcues-checklist]")!.style.zIndex).toBe(String(ALWAYS_ON_TOP_Z_INDEX + 1));
     renderer.destroy();
+  });
+
+  it("renders the new layout with an accessible progress bar and keyboard launcher", () => {
+    const value = checklist();
+    const layout = createOnsiteChecklistDocument(value.definition);
+    applyOnsiteDocument(value.definition.builder, layout, "checklist", undefined, value.definition);
+    value.progress.completedItemIds = ["first"];
+    value.progress.items[0].state = "completed";
+    const onOpen = vi.fn();
+    const renderer = new ChecklistRenderer();
+    try {
+      expect(renderer.render(value, { onOpen, onCollapse: vi.fn(), onDismiss: vi.fn(), onAcknowledge: vi.fn(), onItemClick: vi.fn() }, true)).toBe(true);
+      const root = document.querySelector("[data-movcues-checklist]")!.shadowRoot!;
+      const launcher = root.querySelector<HTMLElement>('[data-movcues-checklist-view="launcher"]')!;
+      expect(launcher.getAttribute("role")).toBe("button");
+      expect(launcher.tabIndex).toBe(0);
+      launcher.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      expect(onOpen).toHaveBeenCalledOnce();
+      expect(root.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("1");
+      expect(root.querySelector<HTMLElement>(".movcues-checklist--minimal-layout")?.style.getPropertyValue("--movcues-checklist-progress")).toBe("50%");
+    } finally {
+      renderer.destroy();
+    }
   });
 
   it("shows authored completion copy only in the completion state", () => { const value = checklist(); value.progress.complete = true; value.progress.completedItemIds = ["first", "second"]; value.progress.items = value.progress.items.map(item => ({ ...item, state: "completed" })); const renderer = new ChecklistRenderer(); renderer.render(value, { onOpen: vi.fn(), onCollapse: vi.fn(), onDismiss: vi.fn(), onAcknowledge: vi.fn(), onItemClick: vi.fn() }); const root = document.querySelector<HTMLElement>("[data-movcues-checklist]")!.shadowRoot!; expect(root.querySelector('[data-movcues-checklist-view="completion"]')?.classList.contains("is-active")).toBe(true); expect(root.textContent).toContain("All complete"); renderer.destroy(); });

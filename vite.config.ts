@@ -1,7 +1,22 @@
 import { defineConfig } from "vite";
 import { resolve } from "path";
 
-type BundleKind = "core" | "experiences" | "editor" | "module" | "v1" | "geo-agent" | "theme-preview";
+const legacyEditorExternals = {
+  postcss: "postcss",
+  OnsiteDocument: "documents",
+  AiEditing: "ai",
+  SourceAuthoring: "source",
+  SourceStyles: "styles",
+  SurveyMarkup: "markup",
+  SurveyLogic: "logic",
+} as const;
+
+const legacyEditorGlobal = (id: string) => {
+  const name = id.split(/[\\/]/).pop()!.replace(/\.tsx?$/, "");
+  return legacyEditorExternals[name as keyof typeof legacyEditorExternals];
+};
+
+type BundleKind = "core" | "experiences" | "editor" | "module" | "v1" | "geo-agent" | "surveys" | "survey-editor" | "theme-preview";
 
 /**
  * Every CDN target is built as its own single-entry IIFE. The first
@@ -13,6 +28,8 @@ export default defineConfig(({ mode }) => {
     mode === "module" ? "module" :
     mode === "v1" ? "v1" :
     mode === "theme-preview-minify" ? "theme-preview" :
+    mode.startsWith("survey-editor") ? "survey-editor" :
+    mode.startsWith("surveys") ? "surveys" :
     mode.startsWith("geo-agent") ? "geo-agent" :
     mode.startsWith("experiences") ? "experiences" :
     mode.startsWith("editor") ? "editor" :
@@ -25,6 +42,8 @@ export default defineConfig(({ mode }) => {
     experiences: "src/experiences/runtimeBundleEntry.ts",
     editor: "src/experiences/editorBundleEntry.ts",
     "geo-agent": "src/experiences/geoAgentBundleEntry.ts",
+    surveys: "src/experiences/surveyBundleEntry.ts",
+    "survey-editor": "src/experiences/surveyEditorBundleEntry.ts",
     "theme-preview": "src/experiences/themePreviewEntry.ts",
     module: "src/module.ts",
   };
@@ -34,6 +53,8 @@ export default defineConfig(({ mode }) => {
     experiences: "MovcuesExperienceRuntimeBundle",
     editor: "MovcuesEditorRuntimeBundle",
     "geo-agent": "MovcuesGeoAgentRuntimeBundle",
+    surveys: "MovcuesSurveyRuntimeBundle",
+    "survey-editor": "MovcuesSurveyEditorBundle",
     "theme-preview": "MovcuesThemePreview",
   };
   const baseName: Record<Exclude<BundleKind, "module" | "v1">, string> = {
@@ -41,6 +62,8 @@ export default defineConfig(({ mode }) => {
     experiences: "sdk-experiences",
     editor: "sdk-editor",
     "geo-agent": "sdk-geo-agent",
+    surveys: "sdk-surveys",
+    "survey-editor": "sdk-survey-editor",
     "theme-preview": "sdk-theme-preview",
   };
 
@@ -64,7 +87,13 @@ export default defineConfig(({ mode }) => {
         fileName: () => fileName,
       },
       rollupOptions: {
+        external: kind === "survey-editor" ? id => Boolean(legacyEditorGlobal(id)) : undefined,
         output: {
+          globals: kind === "survey-editor" ? id => {
+            const service = legacyEditorGlobal(id);
+            if (!service) throw new Error(`Missing legacy survey editor service for ${id}`);
+            return `MovcuesLegacySurveyServices.${service}`;
+          } : undefined,
           extend: kind !== "module",
         },
       },

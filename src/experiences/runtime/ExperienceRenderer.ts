@@ -9,7 +9,7 @@ import { ModalRenderer } from "./ModalRenderer";
 import { SlideoutRenderer } from "./SlideoutRenderer";
 import { HotspotRenderer } from "./HotspotRenderer";
 import { BannerRenderer } from "./BannerRenderer";
-import { SurveyRenderer, type SurveyResume } from "./SurveyRenderer";
+import { loadSurveyRenderer, type LoadSurveyRenderer, type SurveyResume, type SurveyRuntime } from "./SurveyRuntime";
 import { LayerManager, type AppliedLayer } from "./layering/LayerManager";
 import type { BuilderAction, BuilderRenderCallbacks } from "./BuilderContent";
 import { guideInteractionTarget } from "./GuideStepLogic";
@@ -24,6 +24,9 @@ export interface ExperienceRendererCallbacks {
   onGuideBack?: () => void;
   onUnavailable?: () => void;
   onGuideStatus?: (status: "delay" | "waiting" | "ready" | "unavailable") => void;
+  prepareSurvey?: (createResponse: SurveyRuntime["createResponse"]) => void;
+  onSurveyMounted?: () => void;
+  canMountSurvey?: () => boolean;
   onSurveyLoad?: () => Promise<SurveyResume>;
   onSurveyAnswersChange?: (answers: SurveyAnswers) => void;
   onSurveyProgress?: (answers: SurveyAnswers, currentStepId: string, direction: "next" | "back", destinationStepId?: string) => Promise<void> | void;
@@ -40,6 +43,8 @@ export class ExperienceRenderer {
   private guideTimer = 0;
   private visibleFrame = 0;
   private renderGeneration = 0;
+
+  constructor(private readonly loadSurvey: LoadSurveyRenderer = loadSurveyRenderer) {}
 
   render(experience: DeliveredExperience, callbacks: ExperienceRendererCallbacks, guideStepId?: string): boolean {
     this.destroy();
@@ -89,9 +94,7 @@ export class ExperienceRenderer {
       const root = this.root(experience.id, definition.behavior); const renderer = new ModalRenderer(); this.renderer = renderer;
       renderer.render(root, definition.content, definition.design, definition.behavior, this.callbacks(definition.content, callbacks), definition.builder);
     } else if (experience.widgetType === "survey" && definition.survey) {
-      const selectedStep = definition.survey.steps.find(step => step.id === requestedStepId) ?? definition.survey.steps[0];
-      const root = this.root(experience.id, { ...definition.behavior, layer: selectedStep?.behavior?.layer ?? definition.behavior.layer }); const renderer = new SurveyRenderer(); this.renderer = renderer;
-      renderer.render(root, definition.content, definition.design, definition.behavior, definition.survey, { onDismiss: () => callbacks.onDismiss(), onLoad: callbacks.onSurveyLoad, onAnswersChange: callbacks.onSurveyAnswersChange, onProgress: (answers, stepId, direction, destinationStepId) => callbacks.onSurveyProgress?.(answers, stepId, direction, destinationStepId), onSubmit: (answers, stepId) => callbacks.onSurveySubmit?.(answers, stepId), onStepChange: stepId => { const step = definition.survey!.steps.find(item => item.id === stepId); this.applyLayer({ ...definition.behavior, layer: step?.behavior?.layer ?? definition.behavior.layer }); } }, requestedStepId);
+      return this.renderSurvey(experience.id, definition, definition.survey, callbacks, requestedStepId);
     } else if (experience.widgetType === "slideout") {
       const root = this.root(experience.id, definition.behavior); const renderer = new SlideoutRenderer(); this.renderer = renderer;
       renderer.render(root, definition.content, definition.design, definition.behavior, this.callbacks(definition.content, callbacks), definition.builder);
@@ -100,6 +103,50 @@ export class ExperienceRenderer {
       renderer.render(root, definition.content, definition.design, definition.behavior, this.callbacks(definition.content, callbacks), definition.builder);
     } else return false;
     if (experience.widgetType !== "anchored_card" && experience.widgetType !== "hotspot") requestAnimationFrame(callbacks.onVisible); return true;
+  }
+
+  private renderSurvey(id: string, definition: RuntimeWidgetDefinition, survey: NonNullable<RuntimeWidgetDefinition["survey"]>, callbacks: ExperienceRendererCallbacks, requestedStepId?: string): boolean {
+    const generation = this.renderGeneration;
+    const route = location.href;
+    const current = () => this.renderGeneration === generation;
+    const unavailable = () => {
+      if (!current()) return;
+      this.clearSurface();
+      callbacks.onUnavailable?.();
+    };
+    const mount = (runtime: SurveyRuntime | null) => {
+      if (!current()) return;
+      if (!runtime || location.href !== route || callbacks.canMountSurvey?.() === false) {
+        unavailable();
+        return;
+      }
+      const layerFor = (stepId?: string) => survey.steps.find(step => step.id === stepId)?.behavior?.layer ?? definition.behavior.layer;
+      const theme = survey.presentation === "structured" && definition.visualTheme ? resolvedTheme(definition.visualTheme) : null;
+      const design = theme ? { ...definition.design, theme: { ...definition.design.theme,
+        siteTheme: theme, background: theme.colors.background, foreground: theme.colors.text, primary: theme.colors.primary, spacing: theme.spacing,
+      } } : definition.design;
+      const root = this.root(id, { ...definition.behavior, layer: layerFor(requestedStepId ?? survey.steps[0]?.id) });
+      callbacks.prepareSurvey?.(runtime.createResponse);
+      const renderer = runtime.createRenderer(new ModalRenderer());
+      this.renderer = renderer;
+      const card = renderer.render(root, definition.content, design, definition.behavior, survey, {
+        onDismiss: callbacks.onDismiss,
+        onLoad: callbacks.onSurveyLoad,
+        onAnswersChange: callbacks.onSurveyAnswersChange,
+        onProgress: (...args) => callbacks.onSurveyProgress?.(...args),
+        onSubmit: (...args) => callbacks.onSurveySubmit?.(...args),
+        onStepChange: stepId => this.applyLayer({ ...definition.behavior, layer: layerFor(stepId) }),
+      }, requestedStepId);
+      if (!card) { unavailable(); return; }
+      callbacks.onSurveyMounted?.();
+      this.visibleFrame = requestAnimationFrame(() => { if (current()) callbacks.onVisible(); });
+    };
+    try {
+      const loaded = this.loadSurvey();
+      if ("createRenderer" in loaded) mount(loaded);
+      else void loaded.then(mount).catch(unavailable);
+    } catch { unavailable(); }
+    return true;
   }
 
   private renderGuide(experience: DeliveredExperience, definition: RuntimeGuideDefinition, callbacks: ExperienceRendererCallbacks, guideStepId?: string): boolean {
@@ -243,5 +290,4 @@ const STYLES = `
   .slideout[data-position=top-left]{top:16px;left:16px}.slideout[data-position=top-right]{top:16px;right:16px}.slideout[data-position=bottom-left]{bottom:16px;left:16px}.slideout[data-position=bottom-right]{bottom:16px;right:16px}.slideout[data-position=center-left]{left:16px;top:50%;transform:translateY(-50%)}.slideout[data-position=center-right]{right:16px;top:50%;transform:translateY(-50%)}
   .banner{max-width:none;border-radius:0!important}.banner[data-display-mode=overlay]{left:0;right:0;width:auto!important}.banner[data-display-mode=overlay][data-position=top]{top:0}.banner[data-display-mode=overlay][data-position=bottom]{bottom:0}.banner[data-display-mode=inline]{position:relative;inset:auto;width:100%!important;max-width:none}.banner.builder-card{display:block}.banner .builder-content{width:100%;max-width:100%}.banner:not(.builder-card) .legacy-content{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:center}.banner:not(.builder-card) h2,.banner:not(.builder-card) p{grid-column:1}.banner:not(.builder-card) footer{grid-column:2;grid-row:1/span 2;margin:0;padding-right:24px}
   .hotspot{pointer-events:auto;position:fixed;width:18px;height:18px;padding:0;border:3px solid #fff;border-radius:50%;background:var(--movcues-hotspot);box-shadow:0 1px 5px rgba(0,0,0,.35);color:#fff;font:700 12px/12px ui-sans-serif,system-ui,sans-serif}.hotspot[data-style=pulse]::after{content:"";position:absolute;inset:-7px;border:2px solid var(--movcues-hotspot);border-radius:50%;animation:movcues-pulse 1.8s ease-out infinite}.hotspot[data-style=dot]{width:14px;height:14px}.hotspot[data-style=question]{width:22px;height:22px}@keyframes movcues-pulse{0%{transform:scale(.65);opacity:.85}100%{transform:scale(1.45);opacity:0}}@media(prefers-reduced-motion:reduce){.hotspot::after{animation:none}}
-  .movcues-survey-question.has-error{outline:2px solid #fecaca;outline-offset:6px;border-radius:6px}.movcues-survey-validation{color:#b91c1c}:where(.movcues-survey-option.is-selected){border-color:var(--movcues-primary);background:color-mix(in srgb,var(--movcues-primary) 12%,white)}.movcues-survey-input{font:inherit}
 `;
