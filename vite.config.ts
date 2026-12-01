@@ -16,7 +16,7 @@ const legacyEditorGlobal = (id: string) => {
   return legacyEditorExternals[name as keyof typeof legacyEditorExternals];
 };
 
-type BundleKind = "core" | "experiences" | "editor" | "module" | "v1" | "geo-agent" | "surveys" | "survey-editor" | "theme-preview";
+type BundleKind = "core" | "experiences" | "editor" | "module" | "v1" | "geo-agent" | "surveys" | "survey-editor" | "theme-preview" | "interface" | "interface-scan";
 
 /**
  * Every CDN target is built as its own single-entry IIFE. The first
@@ -28,6 +28,8 @@ export default defineConfig(({ mode }) => {
     mode === "module" ? "module" :
     mode === "v1" ? "v1" :
     mode === "theme-preview-minify" ? "theme-preview" :
+    mode.startsWith("interface-scan") ? "interface-scan" :
+    mode.startsWith("interface") ? "interface" :
     mode.startsWith("survey-editor") ? "survey-editor" :
     mode.startsWith("surveys") ? "surveys" :
     mode.startsWith("geo-agent") ? "geo-agent" :
@@ -37,6 +39,8 @@ export default defineConfig(({ mode }) => {
 
   const minify = mode.endsWith("minify") || kind === "v1";
   const entry: Record<BundleKind, string> = {
+    interface: "src/experiences/interfaceKnowledge/readerBundle.ts",
+    "interface-scan": "src/experiences/interfaceKnowledge/scannerBundle.ts",
     core: "src/index.ts",
     v1: "src/index.ts",
     experiences: "src/experiences/runtimeBundleEntry.ts",
@@ -48,6 +52,8 @@ export default defineConfig(({ mode }) => {
     module: "src/module.ts",
   };
   const globalName: Record<Exclude<BundleKind, "module">, string> = {
+    interface: "MovcuesInterfaceReaderBundle",
+    "interface-scan": "MovcuesInterfaceScannerBundle",
     core: "AutocaptureAnalyticsSDK",
     v1: "AutocaptureAnalyticsSDK",
     experiences: "MovcuesExperienceRuntimeBundle",
@@ -58,6 +64,8 @@ export default defineConfig(({ mode }) => {
     "theme-preview": "MovcuesThemePreview",
   };
   const baseName: Record<Exclude<BundleKind, "module" | "v1">, string> = {
+    interface: "sdk-interface",
+    "interface-scan": "sdk-interface-scan",
     core: "sdk",
     experiences: "sdk-experiences",
     editor: "sdk-editor",

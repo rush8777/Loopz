@@ -1,6 +1,6 @@
 import { currentScriptUrl } from "./scriptOrigin";
 
-export type SdkBundle = "experiences" | "editor" | "geo-agent";
+export type SdkBundle = "experiences" | "editor" | "geo-agent" | "interface" | "interface-scan";
 
 const pendingLoads = new Map<string, Promise<unknown | null>>();
 
@@ -17,9 +17,10 @@ export function deriveSiblingBundleUrl(scriptUrl: string | null, bundle: SdkBund
     const parts = url.pathname.split("/");
     const file = parts[parts.length - 1] ?? "";
     const experienceSibling = bundle === "geo-agent" && /^sdk-experiences(?:\.min)?\.js$/.test(file);
-    const readable = file === "sdk.js" || file === "sdk-experiences.js";
+    const geoSibling = bundle === "interface" && /^sdk-geo-agent(?:\.min)?\.js$/.test(file);
+    const readable = file === "sdk.js" || file === "sdk-experiences.js" || file === "sdk-geo-agent.js";
 
-    if (!experienceSibling && file !== "sdk.js" && file !== "sdk.min.js" && file !== "v1.js" && file !== "v1.min.js") {
+    if (!experienceSibling && !geoSibling && file !== "sdk.js" && file !== "sdk.min.js" && file !== "v1.js" && file !== "v1.min.js") {
       return null;
     }
 

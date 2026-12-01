@@ -1,3 +1,4 @@
+import { loadSdkBundle, sdkBundleUrl } from "./sdkBundleLoader";
 import { AutoCaptureEngine } from "../autocapture/AutoCaptureEngine";
 import { SessionManager } from "./SessionManager";
 import { EventQueue } from "./EventQueue";
@@ -62,6 +63,7 @@ export class Analytics {
   private debugEnabled = false;
   private initialized = false;
   private running = false;
+  private interfaceScanner?: { destroy(): void };
   private generation = 0;
   private unsubscribers: Array<() => void> = [];
 
@@ -154,6 +156,8 @@ export class Analytics {
     this.deliveredTriggers.clear();
     this.activityMonitor = null;
     this.editor?.destroy();
+    this.interfaceScanner?.destroy();
+    this.interfaceScanner = undefined;
     this.editor = null;
     this.editorMode = false;
     this.editorAttempted = false;
@@ -244,6 +248,25 @@ export class Analytics {
   }
 
   private async initializeEditor(editorToken: string | null, continuation: EditorContinuation | null, userConfig: AnalyticsConfig, generation: number): Promise<void> {
+    if (editorToken?.startsWith("isc_")) {
+      try {
+        const url = new URL(location.href);
+        url.searchParams.delete("movcues_editor_token");
+        history.replaceState(history.state, "", url.href);
+        const runtime = this.runtimeProviders.loadInterfaceScan ? await this.runtimeProviders.loadInterfaceScan()
+          : await loadSdkBundle(sdkBundleUrl("interface-scan"), () => window.__movcuesInterfaceScanner__, "interface scanner", { timeoutMs: 8000 });
+        if (!this.initialized || this.generation !== generation) return;
+        const scanner = await runtime?.start(this.config.endpoint, editorToken);
+        if (!this.initialized || this.generation !== generation) { scanner?.destroy(); return; }
+        if (scanner) {
+          this.interfaceScanner = scanner;
+          this.editorMode = true;
+          return;
+        }
+      } catch { /* A denied scan falls back to an ordinary visit. */ }
+      this.fallbackFromEditor(userConfig, generation);
+      return;
+    }
     try {
       performance.mark?.("movcues:editor:start");
     } catch { /* Performance marks are diagnostic-only. */ }

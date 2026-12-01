@@ -35,6 +35,7 @@ import type { AnalyticsConfig } from "./types/config";
 const loadSurveyRenderer = async () => (await import("./experiences/runtime/SurveyRuntimeProvider")).surveyRuntime;
 
 const bundledRuntimeProviders: AnalyticsRuntimeProviders = {
+  loadInterfaceScan: async () => (await import("./experiences/interfaceKnowledge/scan")).scanner,
   experiences: {
     createLoader: (apiBase, siteId, session, trackEvent, geoAgent) =>
       new ExperienceLoader(apiBase, siteId, session, trackEvent, geoAgent, async () => {

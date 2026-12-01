@@ -63,6 +63,7 @@ export interface EditorRuntime {
 export interface AnalyticsRuntimeProviders {
   experiences?: ExperienceRuntime;
   editor?: EditorRuntime;
+  loadInterfaceScan?: () => Promise<import("./interfaceKnowledge/types").ScanRuntime>;
   loadEditor?: () => Promise<EditorRuntime>;
 }
 

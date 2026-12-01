@@ -1,0 +1,57 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { matchesScreenPage, reader } from "../src/experiences/interfaceKnowledge/reader";
+import type { ScreenPolicy } from "../src/experiences/interfaceKnowledge/types";
+
+const options = (element: Partial<ScreenPolicy["elements"][number]>) =>
+  ({ id: crypto.randomUUID(), label: "Create project", role: "button", selectors: [], ...element });
+const policy = (...elements: ScreenPolicy["elements"]): ScreenPolicy => ({
+  revision: crypto.randomUUID(), page: "/projects/:projectId", mode: "live", elements,
+});
+
+afterEach(() => { document.body.replaceChildren(); history.replaceState(null, "", "/"); });
+describe("bounded interface observations", () => {
+  it("serializes approved states without dynamic URLs, labels, selectors or values", () => {
+    history.replaceState(null, "", "/projects/client-80417?email=jane@example.test#secret");
+    document.body.innerHTML = `<main><button data-testid="create-project">Create project</button>
+      <label for="search">Project filter</label><input id="search" aria-expanded="true" required value="private-value">
+      <div role="option">Archived</div><div hidden role="option">Hidden option</div></main>`;
+    const create = options({ selectors: ['[data-testid="create-project"]'] });
+    const filter = options({ label: "Project filter", role: "textbox" });
+    const archived = options({ label: "Archived", role: "option" });
+    const hidden = options({ label: "Hidden option", role: "option" });
+    const outcome = reader.capture(policy(create, filter, archived, hidden), new AbortController().signal);
+    expect(outcome).toMatchObject({ page: "/projects/:projectId", elements: [
+      { id: create.id, enabled: true }, { id: filter.id, enabled: true, expanded: true, required: true }, { id: archived.id },
+    ] });
+    expect(outcome?.elements).toHaveLength(3);
+    for (const value of ["client-80417", "jane@", "secret", "private-value", "Create project", "data-testid"]) expect(JSON.stringify(outcome)).not.toContain(value);
+  });
+
+  it("omits hidden, editable, table, private accessible references and ambiguous controls", () => {
+    history.replaceState(null, "", "/projects/example");
+    document.body.innerHTML = `
+      <div data-movcues-no-capture><span id="private">Create project</span></div>
+      <button aria-labelledby="private">Create project</button>
+      <table><tbody><tr><td><button>Create project</button></td></tr></tbody></table>
+      <input type="password" value="passphrase" aria-label="Create project">
+      <input autocomplete="section-login one-time-code" aria-label="Create project">
+      <div contenteditable role="button">Create project</div>
+      <dialog><button>Create project</button></dialog>
+      <button>Save changes</button><button>Save changes</button>
+      <div data-private id="shadow"></div>
+    `;
+    const shadow = document.getElementById("shadow")!.attachShadow({ mode: "open" });
+    shadow.innerHTML = "<button>Create project</button>";
+    const outcome = reader.capture(policy(options({}), options({ label: "Save changes" }), options({ label: "Create project", role: "textbox" })), new AbortController().signal);
+    expect(outcome?.elements).toEqual([]);
+    expect(matchesScreenPage("/projects/:projectId", "/projects/%2Fsecret")).toBe(false);
+  });
+
+  it("fails closed on mismatched routes and aborts", () => {
+    history.replaceState(null, "", "/billing");
+    document.body.innerHTML = "<button>Create project</button>";
+    expect(reader.capture(policy(options({})), new AbortController().signal)).toBeNull();
+    history.replaceState(null, "", "/projects/example");
+    expect(reader.capture(policy(options({})), AbortSignal.abort())).toBeNull();
+  });
+});

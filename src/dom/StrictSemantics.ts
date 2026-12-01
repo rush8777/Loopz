@@ -5,9 +5,8 @@ const sensitive = new SensitiveElementDetector();
 const excluded = [
   "[data-movcues-private]", "[data-movcues-no-capture]", "[data-movcues-editor]",
   "[data-movcues-experience]", "[data-movcues-picker-overlay]", "[data-movcues-geo-agent]",
-  "[data-movcues-guidance]", "[data-movcues-guidance-cancel]", "[hidden]", "[inert]", '[aria-hidden="true"]',
-  "[contenteditable]:not([contenteditable=false])", "table", '[role="table"]', '[role="grid"]',
-  '[role="treegrid"]', "textarea", "select", "option", "iframe", "template", "style", "script",
+  "[data-movcues-guidance]", "[data-movcues-guidance-cancel]", "[data-movcues-checklist]", "dialog:not([open])", "[hidden]", "[inert]", '[aria-hidden="true"]',
+  "[contenteditable]:not([contenteditable=false])", "iframe", "template", "style", "script",
 ].join(",");
 const permittedInputs = new Set(["button", "submit", "reset", "checkbox", "radio"]);
 const roles = new Set(["button", "link", "checkbox", "radio", "switch", "tab", "menuitem", "menuitemcheckbox", "menuitemradio"]);
@@ -30,16 +29,21 @@ function composedParent(element: Element): Element | null {
   return "host" in root ? (root as ShadowRoot).host : null;
 }
 
-function excludedHere(element: Element) {
+const dataTable = 'table,[role="table"],[role="grid"],[role="treegrid"]';
+const structuralInputTypes = new Set([...permittedInputs, "text", "search", "date", "time", "number", "url"]);
+
+function excludedHere(element: Element, structure: boolean, own: boolean) {
   if (sensitive.hasPrivacyMarker(element) || element.matches(excluded)) return true;
-  if (element.matches("input") && !permittedInputs.has((element as HTMLInputElement).type)) return true;
+  if (element.matches(dataTable) && (!structure || !own)) return true;
+  if (element.matches("option") || !structure && element.matches("textarea,select")) return true;
+  if (element.matches("input") && !(structure ? structuralInputTypes : permittedInputs).has((element as HTMLInputElement).type)) return true;
   if (/\b(?:one-time-code|current-password|new-password|cc-[\w-]+|transaction-amount|email|tel[\w-]*)\b/i.test(element.getAttribute("autocomplete") ?? "")) return true;
   const style = element.ownerDocument.defaultView?.getComputedStyle(element);
   return style?.display === "none" || style?.visibility === "hidden" || style?.visibility === "collapse"
     || style?.contentVisibility === "hidden" || style?.opacity === "0";
 }
 
-export function isStrictlyExcluded(element: Element): boolean {
+export function isStrictlyExcluded(element: Element, structure = false): boolean {
   const view = element.ownerDocument.defaultView;
   if (!element.isConnected || !view || view !== view.top) return true;
   // Check both the composed path and light-DOM ownership for slotted nodes.
@@ -49,7 +53,7 @@ export function isStrictlyExcluded(element: Element): boolean {
     const node = ancestors.pop()!;
     if (visited.has(node)) continue;
     visited.add(node);
-    if (excludedHere(node)) return true;
+    if (excludedHere(node, structure, node === element)) return true;
     const composed = composedParent(node);
     if (composed) ancestors.push(composed);
     if (node.parentElement && node.parentElement !== composed) ancestors.push(node.parentElement);
@@ -57,11 +61,16 @@ export function isStrictlyExcluded(element: Element): boolean {
   return false;
 }
 
-const sensitiveText = /[@<>{}\[\]=\u0000-\u001f\u007f]|(?:https?|mailto|tel):|\b(?:bearer|token|api[ _-]?key|password|passcode|secret|credential|otp)\b|\d{4,}|(?:\+?\d[\s().-]*){7,}|[\p{L}\p{N}_-]{28,}/iu;
+const sensitiveText = /[@<>{}\[\]=\u0000-\u001f\u007f]|(?:https?|mailto|tel|javascript|data):|\b(?:bearer|token|api[ _-]?key|password|passcode|secret|credential|otp)\b|\d{4,}|(?:\+?\d[\s().-]*){7,}|[\p{L}\p{N}_-]{28,}/iu;
+
+export function normalizeStaticSemanticLabel(text: string | null | undefined) {
+  const value = text?.normalize("NFKC").replace(/\s+/g, " ").trim();
+  return value && value.length <= 100 && !sensitiveText.test(value) ? value : undefined;
+}
 
 export function approvedSemanticText(text: string | null | undefined, approvedLabels: ReadonlySet<string>): string | undefined {
-  const value = text?.normalize("NFKC").replace(/\s+/g, " ").trim();
-  return value && value.length <= 100 && !sensitiveText.test(value) && approvedLabels.has(value) ? value : undefined;
+  const value = normalizeStaticSemanticLabel(text);
+  return value && approvedLabels.has(value) ? value : undefined;
 }
 
 function leafText(element: Element): string | undefined {
@@ -101,12 +110,26 @@ function accessibleLabel(element: Element, approved: ReadonlySet<string>) {
   return approvedSemanticText(leafText(element), approved);
 }
 
-export function readStrictSemantics(element: Element, approvedLabels: ReadonlySet<string>): StrictSemantics | null {
-  if (isStrictlyExcluded(element)) return null;
+const interfaceRoles = new Set([...roles, "navigation", "menu", "combobox", "textbox", "form", "dialog", "heading", "table", "note", "option"]);
+const structuralRole = (element: Element, inputRole: string | null, computed?: string) => {
+  if (element.matches("textarea")) return "textbox";
+  if (element.matches("select")) return "combobox";
+  if (inputRole && !permittedInputs.has(inputRole)) return "textbox";
+  if (element.matches(dataTable)) return "table";
+  if (element.matches("h1,h2,h3,h4,h5,h6")) return "heading";
+  if (element.matches("nav")) return "navigation";
+  if (element.matches("form")) return "form";
+  if (element.matches("dialog")) return element.hasAttribute("open") ? "dialog" : undefined;
+  return computed;
+};
+
+export function readStrictSemantics(element: Element, approvedLabels: ReadonlySet<string>, structure = false): StrictSemantics | null {
+  if (isStrictlyExcluded(element, structure)) return null;
   const computed = computeElementRole(element);
   const inputRole = computed?.startsWith("input:") ? computed.slice(6) : null;
-  const role = inputRole && ["submit", "reset", "button"].includes(inputRole) ? "button" : inputRole ?? computed;
-  if (!role || !roles.has(role) || role === "link" && element.matches("a:not([href])")) return null;
+  const baseRole = inputRole && ["submit", "reset", "button"].includes(inputRole) ? "button" : inputRole ?? computed;
+  const role = structure ? structuralRole(element, inputRole, baseRole) : baseRole;
+  if (!role || !(structure ? interfaceRoles : roles).has(role) || role === "link" && element.matches("a:not([href])")) return null;
   let container: Container | undefined;
   for (let parent = composedParent(element); parent && !container; parent = composedParent(parent)) {
     container = containers.find(tag => parent!.localName === tag);
