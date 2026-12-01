@@ -51,6 +51,7 @@ test("curates a page on site and answers a permitted live state with a bounded p
   const filter = scan.locator("#filter");
   await filter.click();
   await expect(filter).toHaveAttribute("aria-expanded", "false");
+  await expect(filter).not.toHaveAttribute("data-pressed", "true");
   const selected = scan.locator("input:focus");
   await selected.fill("Project filter");
   const scanSaved = scan.waitForRequest(item => item.url().endsWith("/public/interface-editor/draft"));

@@ -54,8 +54,7 @@ test("indexes knowledge, configures and publishes Geo Agent, and chats on the cu
   await expect(page.getByRole("heading", { name: "Billing assistant" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Set up Geo Agent" })).toHaveCount(0);
   const navigateAgent = async (name: string) => {
-    const adoption = page.getByText("AI Adoption", { exact: true }).locator("..");
-    await adoption.getByRole("link", { name, exact: true }).click();
+    await page.getByRole("navigation", { name: "Agent navigation" }).getByRole("link", { name, exact: true }).click();
   };
   await navigateAgent("Appearance");
   await page.getByRole("textbox", { name: "Assistant name" }).fill("Invoice assistant");

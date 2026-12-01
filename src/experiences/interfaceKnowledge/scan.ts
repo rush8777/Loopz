@@ -94,17 +94,22 @@ export const scanner: ScanRuntime = {
           }).catch(() => status("Couldn’t save. Prepare a new scan if the draft changed.")).finally(() => { saving = false; });
       }
     }, { signal: controller.signal });
-    document.addEventListener("click", event => {
+    const select = (event: Event) => {
       if (!picking || !valid() || event.composedPath().includes(dock.host)) return;
-      const target = event.composedPath().find(node => node instanceof Element && !!readStrictSemantics(node, noLabels, true));
-      if (!(target instanceof Element)) return;
+      if (event instanceof KeyboardEvent && !["Enter", " "].includes(event.key)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      if (event.type !== "click" && event.type !== "keydown") return;
+      const target = event.composedPath().find(node => node instanceof Element && !!readStrictSemantics(node, noLabels, true));
+      if (!(target instanceof Element)) return;
       picking = false;
       add(target);
       dock.show("review");
       inputRows.get(target)?.focus();
-    }, { capture: true, signal: controller.signal });
+    };
+    for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "keydown"]) {
+      window.addEventListener(type, select, { capture: true, signal: controller.signal });
+    }
     return { destroy };
   },
 };
