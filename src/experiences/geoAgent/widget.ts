@@ -324,7 +324,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
 
   revokeGuidance() {
     const session = this.session;
-    if (!this.options.guidance || !session?.conversationId || !session.token) return;
+    if (!session?.conversationId || !session.token) return;
     void fetch(`${this.base}/conversations/${encodeURIComponent(session.conversationId)}/guidance/revoke?${new URLSearchParams({ url: location.href })}`, {
       method: "POST", credentials: "omit", keepalive: true, headers: { authorization: `Bearer ${session.token}` },
     }).catch(() => {});
