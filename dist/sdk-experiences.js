@@ -24,7 +24,7 @@
   function sdkBundleUrl(bundle, overrideUrl) {
     return overrideUrl || deriveSiblingBundleUrl(currentScriptUrl, bundle);
   }
-  function loadSdkBundle(url, globalCheck, label) {
+  function loadSdkBundle(url, globalCheck, label, options) {
     const available = globalCheck();
     if (available) return Promise.resolve(available);
     if (!url || typeof document === "undefined") return Promise.resolve(null);
@@ -35,16 +35,26 @@
       const existing = document.querySelector(selector);
       const script = existing ?? document.createElement("script");
       let settled = false;
+      const timer = options ? setTimeout(() => finish(null), options.timeoutMs) : void 0;
       const finish = (value) => {
         if (settled) return;
         settled = true;
+        clearTimeout(timer);
+        script.removeEventListener("load", onLoad);
+        script.removeEventListener("error", onError);
+        if (!value && options) {
+          script.remove();
+          pendingLoads.delete(url);
+        }
         resolve(value);
       };
-      script.addEventListener("load", () => finish(globalCheck() ?? null), { once: true });
-      script.addEventListener("error", () => {
+      const onLoad = () => finish(globalCheck() ?? null);
+      const onError = () => {
         console.warn(`[Analytics] failed to load ${label} bundle from ${url}`);
         finish(null);
-      }, { once: true });
+      };
+      script.addEventListener("load", onLoad, { once: true });
+      script.addEventListener("error", onError, { once: true });
       if (!existing) {
         script.src = url;
         script.async = true;
@@ -127,8 +137,10 @@
     progress: "progress",
     closeButton: "close",
     checklistItem: "checklist-item",
-    navigation: "navigation"
+    navigation: "navigation",
+    validation: "validation"
   };
+  const glassFinish = "linear-gradient(153deg, color-mix(in srgb, white 24%, var(--movcues-bg)), transparent 58%), linear-gradient(0deg, color-mix(in srgb, #94bcff 35%, var(--movcues-bg)), transparent 80%)";
   function setVariable(element, name, value, unit = "") {
     if (value !== void 0) element.style.setProperty(`--movcues-${name}`, `${value}${unit}`);
   }
@@ -139,6 +151,13 @@
     setVariable(element, "fg", foreground);
     setVariable(element, "primary", primary);
     setVariable(element, "theme-spacing", spacing, "px");
+    if ((siteTheme == null ? void 0 : siteTheme.version) === 2 && siteTheme.surfaceFinish === "glass") {
+      element.dataset.movcuesSurfaceFinish = "glass";
+      setVariable(element, "surface-finish", glassFinish);
+    } else if (element.dataset.movcuesSurfaceFinish) {
+      delete element.dataset.movcuesSurfaceFinish;
+      element.style.removeProperty("--movcues-surface-finish");
+    }
     if (!siteTheme) return;
     const { colors, typography, radii, shadows } = siteTheme;
     setVariable(element, "surface", colors.surface);
@@ -193,6 +212,11 @@
     padding:var(--movcues-theme-spacing,18px);border-radius:var(--movcues-theme-radius);border-color:var(--movcues-border);
     box-shadow:var(--movcues-theme-shadow);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
   }
+  .card[data-movcues-surface-finish="glass"]:not(.builder-card),
+  .card[data-movcues-surface-finish="glass"] .builder-content > .movcues-widget,
+  .movcues-widget[data-movcues-surface-finish="glass"] {
+    background-image:var(--movcues-surface-finish);
+  }
   [data-movcues-theme="2"] .legacy-content h2,
   .movcues-widget[data-movcues-theme="2"] :is([data-movcues-checklist-role="title"],[data-movcues-checklist-role="completion-title"]){
     font:var(--movcues-font-heading-weight) var(--movcues-font-heading-size)/var(--movcues-font-heading-line-height) var(--movcues-font-heading);
@@ -207,27 +231,13 @@
   }
   :where([data-movcues-theme="2"]) .legacy-content .primary {min-height:var(--movcues-primary-height,32px);border-radius:var(--movcues-primary-radius,var(--movcues-button-radius));background:var(--movcues-primary-bg,var(--movcues-primary));color:var(--movcues-primary-fg)}
   :where([data-movcues-theme="2"]) .legacy-content .secondary {min-height:var(--movcues-secondary-height,32px);border-radius:var(--movcues-secondary-radius,var(--movcues-button-radius));background:var(--movcues-secondary-bg,transparent);color:var(--movcues-secondary-fg,inherit)}
-  [data-movcues-theme="2"] .movcues-widget .movcues-survey-input {
-    min-height:var(--movcues-input-height,36px);border-color:var(--movcues-border);border-radius:var(--movcues-input-radius,6px);
-    background:var(--movcues-input-bg,var(--movcues-surface));color:var(--movcues-input-fg,var(--movcues-fg));
-  }
-  [data-movcues-theme="2"] .movcues-widget textarea.movcues-survey-input {min-height:max(68px,var(--movcues-input-height,36px))}
-  [data-movcues-theme="2"] .movcues-widget .movcues-survey-option {
-    min-height:var(--movcues-selection-height,36px);border-color:var(--movcues-border);border-radius:var(--movcues-selection-radius,6px);
-    background:var(--movcues-selection-bg,var(--movcues-surface));color:var(--movcues-selection-fg,var(--movcues-fg));
-  }
-  [data-movcues-theme="2"] .movcues-widget .movcues-survey-option.is-selected {
-    border-color:var(--movcues-primary);background:var(--movcues-primary);color:var(--movcues-primary-fg);
-  }
-  [data-movcues-theme="2"] .movcues-widget [data-movcues-survey-action],.card[data-movcues-theme="2"] > footer .secondary {
+  .card[data-movcues-theme="2"] > footer .secondary {
     min-height:var(--movcues-navigation-height,36px);border-radius:var(--movcues-navigation-radius,var(--movcues-button-radius));border-color:var(--movcues-border);
     background:var(--movcues-navigation-bg,var(--movcues-surface));color:var(--movcues-navigation-fg,var(--movcues-fg));
   }
-  [data-movcues-theme="2"] .movcues-widget [data-movcues-survey-progress-bar],
   .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-track {
     height:var(--movcues-progress-height,4px);border-radius:var(--movcues-progress-radius,4px);background:var(--movcues-progress-bg,var(--movcues-border));
   }
-  [data-movcues-theme="2"] .movcues-widget [data-movcues-survey-progress-bar],
   .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-fill {
     background:var(--movcues-progress-fg,var(--movcues-primary));
   }
@@ -574,8 +584,8 @@ ${ISOLATION_CSS}`;
     if (!target) return null;
     for (const selector of [target.primarySelector, ...target.fallbackSelectors]) {
       try {
-        const matches2 = document.querySelectorAll(selector);
-        if (matches2.length === 1) return matches2[0];
+        const matches = document.querySelectorAll(selector);
+        if (matches.length === 1) return matches[0];
       } catch {
       }
     }
@@ -1101,347 +1111,22 @@ ${ISOLATION_CSS}`;
     destroy() {
     }
   }
-  function nextSurveyStep(survey, index, answers) {
-    var _a, _b;
-    const step = survey.steps[index];
-    if (!step) return null;
-    const rule = (_a = step.branching) == null ? void 0 : _a.rules.find((rule2) => matches(rule2, answers[rule2.questionId]));
-    const destination = (rule == null ? void 0 : rule.nextStepId) ?? ((_b = step.branching) == null ? void 0 : _b.defaultNextStepId);
-    if (destination === "submit") return null;
-    const next = destination ? survey.steps.findIndex((step2) => step2.id === destination) : index + 1;
-    return next > index && next < survey.steps.length ? next : null;
+  function surveyBundleUrl(bundle) {
+    if (!currentScriptUrl) return null;
+    const url = new URL(currentScriptUrl);
+    const pattern = /sdk-(?:experiences|editor|theme-preview)(\.min)?\.js$/;
+    const file = url.pathname.slice(url.pathname.lastIndexOf("/") + 1);
+    const match = pattern.exec(file);
+    if (!match || match.index !== 0) return null;
+    url.pathname = url.pathname.slice(0, -file.length) + `sdk-${bundle}${match[1] ?? ""}.js`;
+    return url.href;
   }
-  function surveyPath(survey, answers) {
-    const path = [];
-    let index = survey.steps.length ? 0 : null;
-    while (index !== null && path.length < survey.steps.length) {
-      path.push(index);
-      index = nextSurveyStep(survey, index, answers);
-    }
-    return path;
-  }
-  function answersOnSurveyPath(survey, answers) {
-    const ids = new Set(surveyPath(survey, answers).flatMap((index) => survey.steps[index].questions.map((question) => question.id)));
-    return Object.fromEntries(Object.entries(answers).filter(([id]) => ids.has(id)));
-  }
-  function matches(rule, answer) {
-    if (rule.operator === "answered") return answer !== void 0 && answer !== "" && (!Array.isArray(answer) || answer.length > 0);
-    if (rule.operator === "equals") return answer === rule.value;
-    if (rule.operator === "not_equals") return answer !== void 0 && answer !== rule.value;
-    if (rule.operator === "includes") return Array.isArray(answer) && typeof rule.value === "string" && answer.includes(rule.value);
-    if (rule.operator === "gte") return typeof answer === "number" && typeof rule.value === "number" && answer >= rule.value;
-    if (rule.operator === "lte") return typeof answer === "number" && typeof rule.value === "number" && answer <= rule.value;
-    return false;
-  }
-  class SurveyRenderer {
-    constructor() {
-      this.modal = new ModalRenderer();
-      this.stepIndex = 0;
-      this.answers = {};
-      this.root = null;
-      this.busy = false;
-      this.completed = false;
-      this.generation = 0;
-      this.retry = null;
-      this.dismiss = () => {
-        if (!this.busy) void this.run(async () => {
-          await this.callbacks.onDismiss();
-        });
-      };
-    }
-    render(root, content, design, behavior, survey, callbacks, requestedStepId) {
-      if (!survey.steps.length) return null;
-      this.root = root;
-      this.content = content;
-      this.design = design;
-      this.behavior = behavior;
-      this.survey = survey;
-      this.callbacks = callbacks;
-      const requested = requestedStepId ? survey.steps.findIndex((step) => step.id === requestedStepId) : -1;
-      this.stepIndex = requested >= 0 ? requested : 0;
-      this.generation++;
-      this.completed = false;
-      this.answers = {};
-      this.busy = false;
-      this.retry = null;
-      const card = this.renderStep();
-      if (callbacks.onLoad) void this.run(async (isCurrent) => {
-        const saved = await callbacks.onLoad();
-        if (!isCurrent()) return;
-        this.answers = saved.answers;
-        const index = survey.steps.findIndex((step) => step.id === saved.currentStepId);
-        if (index >= 0) this.stepIndex = index;
-        if (!saved.closed) this.renderStep();
-      });
-      return card;
-    }
-    renderStep() {
-      var _a, _b, _c, _d;
-      const root = this.root;
-      const step = this.survey.steps[this.stepIndex];
-      (_b = (_a = this.callbacks).onStepChange) == null ? void 0 : _b.call(_a, step.id);
-      const baseStyle = root.firstElementChild;
-      Array.from(root.children).forEach((element) => {
-        if (element !== baseStyle) element.remove();
-      });
-      const content = { heading: step.content.heading || this.content.heading, body: step.content.body || this.content.body };
-      const stepDesign = step.size ? { ...this.design, size: step.size } : this.design;
-      const card = this.modal.render(root, content, stepDesign, this.behavior, { onDismiss: this.dismiss, onPrimary: this.dismiss, onSecondary: this.dismiss }, step.builder, "survey");
-      let surface = card.querySelector(".movcues-widget");
-      if (!surface) {
-        (_c = card.querySelector(".legacy-content")) == null ? void 0 : _c.remove();
-        surface = document.createElement("section");
-        surface.className = "movcues-widget movcues-widget--survey";
-        card.appendChild(surface);
-      }
-      surface.dataset.movcuesSurveyStepId = step.id;
-      this.syncQuestions(surface, step.questions);
-      if (!surface.querySelector(".movcues-survey-validation")) {
-        const status = document.createElement("p");
-        status.className = "movcues-survey-validation";
-        surface.append(status);
-      }
-      (_d = surface.querySelector(".movcues-survey-validation")) == null ? void 0 : _d.setAttribute("role", "alert");
-      this.syncNavigation(surface);
-      return card;
-    }
-    syncQuestions(surface, questions) {
-      const ids = new Set(questions.map((question) => question.id));
-      surface.querySelectorAll("[data-movcues-question-id]").forEach((node) => {
-        if (!ids.has(node.dataset.movcuesQuestionId ?? "")) node.remove();
-      });
-      let navigation = surface.querySelector("[data-movcues-survey-action]");
-      while (navigation && navigation.parentElement !== surface) navigation = navigation.parentElement;
-      for (const question of questions) {
-        const matches2 = Array.from(surface.querySelectorAll(`[data-movcues-question-id="${cssEscape(question.id)}"]`));
-        matches2.slice(1).forEach((node2) => node2.remove());
-        const node = matches2[0] ?? createQuestionNode(question);
-        if (!matches2[0]) surface.insertBefore(node, navigation);
-        node.dataset.movcuesQuestionType = question.type;
-        node.classList.add("movcues-survey-question", `movcues-survey-question--${question.type}`);
-        this.bindQuestion(node, question);
-        navigation = navigation ?? node.nextElementSibling;
-      }
-    }
-    bindQuestion(node, question) {
-      var _a;
-      node.classList.remove("has-error");
-      if (question.type === "single_choice" || question.type === "multiple_choice" || question.type === "rating" || question.type === "nps") {
-        const allowed = question.type === "rating" ? range(question.min, question.max).map(String) : question.type === "nps" ? range(0, 10).map(String) : question.options.map((option) => option.id);
-        let controls = Array.from(node.querySelectorAll("[data-movcues-option-id]"));
-        if (!controls.length) {
-          const holder = document.createElement("div");
-          holder.className = "movcues-survey-options";
-          for (const value of allowed) {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.className = "movcues-survey-option";
-            button.dataset.movcuesOptionId = value;
-            button.textContent = question.type === "single_choice" || question.type === "multiple_choice" ? ((_a = question.options.find((option) => option.id === value)) == null ? void 0 : _a.label) ?? value : value;
-            holder.appendChild(button);
-          }
-          node.appendChild(holder);
-          controls = Array.from(holder.children);
-        }
-        controls.forEach((control) => {
-          const optionId = control.dataset.movcuesOptionId;
-          control.setAttribute("role", "button");
-          const update = () => {
-            const answer = this.answers[question.id];
-            const selected = Array.isArray(answer) ? answer.includes(optionId) : String(answer ?? "") === optionId;
-            control.classList.toggle("is-selected", selected);
-            control.setAttribute("aria-pressed", String(selected));
-          };
-          update();
-          control.onclick = () => {
-            var _a2, _b;
-            if (!allowed.includes(optionId)) return;
-            if (question.type === "multiple_choice") {
-              const current = Array.isArray(this.answers[question.id]) ? this.answers[question.id] : [];
-              this.answers[question.id] = current.includes(optionId) ? current.filter((value) => value !== optionId) : [...current, optionId];
-            } else this.answers[question.id] = question.type === "rating" || question.type === "nps" ? Number(optionId) : optionId;
-            (_b = (_a2 = this.callbacks).onAnswersChange) == null ? void 0 : _b.call(_a2, { ...this.answers });
-            node.classList.remove("has-error");
-            this.syncNavigation(this.root.querySelector(".movcues-widget"));
-            controls.forEach((item) => {
-              const value = item.dataset.movcuesOptionId;
-              const answer = this.answers[question.id];
-              const selected = Array.isArray(answer) ? answer.includes(value) : String(answer) === value;
-              item.classList.toggle("is-selected", selected);
-              item.setAttribute("aria-pressed", String(selected));
-            });
-          };
-        });
-        return;
-      }
-      let input = node.querySelector("[data-movcues-question-input]");
-      if (!input) {
-        input = question.type === "long_text" ? document.createElement("textarea") : document.createElement("input");
-        input.dataset.movcuesQuestionInput = "";
-        input.className = "movcues-survey-input";
-        node.appendChild(input);
-      }
-      input.value = typeof this.answers[question.id] === "string" ? this.answers[question.id] : "";
-      input.placeholder = question.placeholder ?? "";
-      if (question.maxLength) input.maxLength = question.maxLength;
-      input.oninput = () => {
-        var _a2, _b;
-        this.answers[question.id] = input.value.slice(0, question.maxLength ?? 1e4);
-        node.classList.remove("has-error");
-        (_b = (_a2 = this.callbacks).onAnswersChange) == null ? void 0 : _b.call(_a2, { ...this.answers });
-        this.syncNavigation(this.root.querySelector(".movcues-widget"));
-      };
-    }
-    syncNavigation(surface) {
-      const nextIndex = nextSurveyStep(this.survey, this.stepIndex, this.answers);
-      const final = nextIndex === null;
-      const path = surveyPath(this.survey, this.answers), previousIndex = path[path.indexOf(this.stepIndex) - 1];
-      const step = this.survey.steps[this.stepIndex];
-      const buttons = Array.from(surface.querySelectorAll("[data-movcues-survey-action]"));
-      const back = buttons.filter((button) => button.dataset.movcuesSurveyAction === "back");
-      const next = buttons.filter((button) => button.dataset.movcuesSurveyAction === "next");
-      const submit = buttons.filter((button) => button.dataset.movcuesSurveyAction === "submit");
-      const legacyControls = Boolean(surface.querySelector("[data-movcues-survey-controls]"));
-      for (const button of back) {
-        button.hidden = !this.survey.allowBack || previousIndex === void 0;
-        button.onclick = () => {
-          if (this.busy || this.completed || !this.survey.allowBack || previousIndex === void 0) return;
-          void this.run(async (isCurrent) => {
-            await this.callbacks.onProgress({ ...this.answers }, step.id, "back", this.survey.steps[previousIndex].id);
-            if (!isCurrent()) return;
-            this.stepIndex = previousIndex;
-            this.renderStep();
-          });
-        };
-      }
-      for (const button of next) {
-        button.hidden = final;
-        button.onclick = () => {
-          if (this.busy || this.completed || nextIndex === null || !this.validateStep()) return;
-          void this.run(async (isCurrent) => {
-            this.answers = answersOnSurveyPath(this.survey, this.answers);
-            await this.callbacks.onProgress({ ...this.answers }, step.id, "next", this.survey.steps[nextIndex].id);
-            if (!isCurrent()) return;
-            this.stepIndex = nextIndex;
-            this.renderStep();
-          });
-        };
-      }
-      for (const button of submit) {
-        button.hidden = !final;
-        if (legacyControls) button.textContent = this.survey.submitLabel;
-        button.onclick = () => {
-          if (this.busy || this.completed || !this.validateAll()) return;
-          void this.run(async (isCurrent) => {
-            this.answers = answersOnSurveyPath(this.survey, this.answers);
-            await this.callbacks.onSubmit({ ...this.answers }, step.id);
-            if (isCurrent()) this.completed = true;
-          });
-        };
-      }
-      this.syncProgress(surface);
-    }
-    async run(operation) {
-      var _a;
-      if (this.busy || !this.root) return;
-      const generation = this.generation;
-      this.busy = true;
-      this.retry = operation;
-      this.setBusy(true);
-      (_a = this.root.querySelector("[data-movcues-survey-retry]")) == null ? void 0 : _a.remove();
-      try {
-        await operation(() => generation === this.generation && Boolean(this.root));
-        if (generation === this.generation) this.retry = null;
-      } catch {
-        if (generation !== this.generation || !this.root) return;
-        const status = this.root.querySelector(".movcues-survey-validation");
-        if (status) {
-          status.textContent = "Couldn't save your answers. They are still here. Try again.";
-          const retry = document.createElement("button");
-          retry.type = "button";
-          retry.dataset.movcuesSurveyRetry = "";
-          retry.textContent = "Retry";
-          retry.onclick = () => {
-            if (this.retry) void this.run(this.retry);
-          };
-          status.append(" ", retry);
-        }
-      } finally {
-        if (generation === this.generation) {
-          this.busy = false;
-          this.setBusy(false);
-        }
-      }
-    }
-    setBusy(value) {
-      var _a;
-      (_a = this.root) == null ? void 0 : _a.querySelectorAll("[data-movcues-survey-action],[data-movcues-option-id],[data-movcues-question-input]").forEach((control) => {
-        control.disabled = value || this.completed;
-      });
-    }
-    syncProgress(surface) {
-      const progress = surface.querySelector("[data-movcues-survey-progress]");
-      if (progress) progress.hidden = !this.survey.showProgress;
-      const progressLabel = progress == null ? void 0 : progress.querySelector("span:not([data-movcues-survey-progress-bar])");
-      if (progressLabel && !progressLabel.querySelector("[data-movcues-survey-progress-bar]")) progressLabel.textContent = `Step ${surveyPath(this.survey, this.answers).indexOf(this.stepIndex) + 1} of ${surveyPath(this.survey, this.answers).length}`;
-      const bar = surface.querySelector("[data-movcues-survey-progress-bar]");
-      if (bar) bar.style.width = `${(surveyPath(this.survey, this.answers).indexOf(this.stepIndex) + 1) / surveyPath(this.survey, this.answers).length * 100}%`;
-    }
-    validateStep() {
-      return this.validateQuestions(this.survey.steps[this.stepIndex].questions);
-    }
-    validateAll() {
-      let valid = true;
-      let currentValid = true;
-      for (const index of surveyPath(this.survey, this.answers)) {
-        const step = this.survey.steps[index];
-        const stepValid = this.validateQuestions(step.questions, step === this.survey.steps[this.stepIndex]);
-        if (step === this.survey.steps[this.stepIndex]) currentValid = stepValid;
-        if (!stepValid) valid = false;
-      }
-      if (!valid && currentValid && this.root) {
-        const status = this.root.querySelector(".movcues-survey-validation");
-        if (status) status.textContent = "Please go back and answer all required questions before submitting.";
-      }
-      return valid;
-    }
-    validateQuestions(questions, show = true) {
-      const missing = questions.filter((question) => question.required && isEmpty(this.answers[question.id]));
-      if (show && this.root) {
-        missing.forEach((question) => {
-          var _a;
-          return (_a = this.root.querySelector(`[data-movcues-question-id="${cssEscape(question.id)}"]`)) == null ? void 0 : _a.classList.add("has-error");
-        });
-        const status = this.root.querySelector(".movcues-survey-validation");
-        if (status) status.textContent = missing.length ? "Please answer the required questions before continuing." : "";
-      }
-      return missing.length === 0;
-    }
-    destroy() {
-      this.generation++;
-      this.modal.destroy();
-      this.root = null;
-      this.retry = null;
-    }
-  }
-  function createQuestionNode(question) {
-    const node = document.createElement("div");
-    node.dataset.movcuesQuestionId = question.id;
-    const label = document.createElement("p");
-    label.className = "movcues-survey-question__label";
-    label.textContent = `${question.label}${question.required ? " *" : ""}`;
-    node.appendChild(label);
-    return node;
-  }
-  function isEmpty(value) {
-    return value === void 0 || value === "" || Array.isArray(value) && value.length === 0;
-  }
-  function range(min, max) {
-    return Array.from({ length: max - min + 1 }, (_, index) => min + index);
-  }
-  function cssEscape(value) {
-    return typeof CSS !== "undefined" && CSS.escape ? CSS.escape(value) : value.replace(/["\\]/g, "\\$&");
-  }
+  const loadSurveyRenderer = () => window.__movcuesSurveyRuntime__ ?? loadSdkBundle(
+    surveyBundleUrl("surveys"),
+    () => window.__movcuesSurveyRuntime__,
+    "survey runtime",
+    { timeoutMs: 8e3 }
+  );
   class StackingContextResolver {
     resolve(element) {
       if (!element) return { element: null, zIndex: 0, chain: [] };
@@ -1563,8 +1248,8 @@ ${ISOLATION_CSS}`;
   function findUniqueTarget(target) {
     for (const selector of [target.primarySelector, ...target.fallbackSelectors]) {
       try {
-        const matches2 = document.querySelectorAll(selector);
-        if (matches2.length === 1) return matches2[0];
+        const matches = document.querySelectorAll(selector);
+        if (matches.length === 1) return matches[0];
       } catch {
       }
     }
@@ -1627,7 +1312,8 @@ ${ISOLATION_CSS}`;
     return style.flexDirection !== "column";
   }
   class ExperienceRenderer {
-    constructor() {
+    constructor(loadSurvey = loadSurveyRenderer) {
+      this.loadSurvey = loadSurvey;
       this.host = null;
       this.renderer = null;
       this.cancelPendingTarget = null;
@@ -1675,7 +1361,6 @@ ${ISOLATION_CSS}`;
       this.appliedLayer = this.layerManager.apply(this.host, { layer: behavior.layer, legacyZIndex: behavior.zIndex, targetElement });
     }
     renderWidget(experience, definition, callbacks, requestedStepId) {
-      var _a;
       if (experience.widgetType === "anchored_card" || experience.widgetType === "hotspot") {
         const mount = (target2) => {
           const root = this.root(experience.id, definition.behavior, target2);
@@ -1690,9 +1375,9 @@ ${ISOLATION_CSS}`;
           this.cancelPendingTarget = null;
           mount(element);
         }, () => {
-          var _a2;
+          var _a;
           this.cancelPendingTarget = null;
-          (_a2 = callbacks.onUnavailable) == null ? void 0 : _a2.call(callbacks);
+          (_a = callbacks.onUnavailable) == null ? void 0 : _a.call(callbacks);
         });
       } else if (experience.widgetType === "toast") {
         const root = this.root(experience.id, definition.behavior);
@@ -1710,21 +1395,7 @@ ${ISOLATION_CSS}`;
         this.renderer = renderer;
         renderer.render(root, definition.content, definition.design, definition.behavior, this.callbacks(definition.content, callbacks), definition.builder);
       } else if (experience.widgetType === "survey" && definition.survey) {
-        const selectedStep = definition.survey.steps.find((step) => step.id === requestedStepId) ?? definition.survey.steps[0];
-        const root = this.root(experience.id, { ...definition.behavior, layer: ((_a = selectedStep == null ? void 0 : selectedStep.behavior) == null ? void 0 : _a.layer) ?? definition.behavior.layer });
-        const renderer = new SurveyRenderer();
-        this.renderer = renderer;
-        renderer.render(root, definition.content, definition.design, definition.behavior, definition.survey, { onDismiss: () => callbacks.onDismiss(), onLoad: callbacks.onSurveyLoad, onAnswersChange: callbacks.onSurveyAnswersChange, onProgress: (answers, stepId, direction, destinationStepId) => {
-          var _a2;
-          return (_a2 = callbacks.onSurveyProgress) == null ? void 0 : _a2.call(callbacks, answers, stepId, direction, destinationStepId);
-        }, onSubmit: (answers, stepId) => {
-          var _a2;
-          return (_a2 = callbacks.onSurveySubmit) == null ? void 0 : _a2.call(callbacks, answers, stepId);
-        }, onStepChange: (stepId) => {
-          var _a2;
-          const step = definition.survey.steps.find((item) => item.id === stepId);
-          this.applyLayer({ ...definition.behavior, layer: ((_a2 = step == null ? void 0 : step.behavior) == null ? void 0 : _a2.layer) ?? definition.behavior.layer });
-        } }, requestedStepId);
+        return this.renderSurvey(experience.id, definition, definition.survey, callbacks, requestedStepId);
       } else if (experience.widgetType === "slideout") {
         const root = this.root(experience.id, definition.behavior);
         const renderer = new SlideoutRenderer();
@@ -1737,6 +1408,72 @@ ${ISOLATION_CSS}`;
         renderer.render(root, definition.content, definition.design, definition.behavior, this.callbacks(definition.content, callbacks), definition.builder);
       } else return false;
       if (experience.widgetType !== "anchored_card" && experience.widgetType !== "hotspot") requestAnimationFrame(callbacks.onVisible);
+      return true;
+    }
+    renderSurvey(id, definition, survey, callbacks, requestedStepId) {
+      const generation = this.renderGeneration;
+      const route = location.href;
+      const current = () => this.renderGeneration === generation;
+      const unavailable = () => {
+        var _a;
+        if (!current()) return;
+        this.clearSurface();
+        (_a = callbacks.onUnavailable) == null ? void 0 : _a.call(callbacks);
+      };
+      const mount = (runtime2) => {
+        var _a, _b, _c, _d;
+        if (!current()) return;
+        if (!runtime2 || location.href !== route || ((_a = callbacks.canMountSurvey) == null ? void 0 : _a.call(callbacks)) === false) {
+          unavailable();
+          return;
+        }
+        const layerFor = (stepId) => {
+          var _a2, _b2;
+          return ((_b2 = (_a2 = survey.steps.find((step) => step.id === stepId)) == null ? void 0 : _a2.behavior) == null ? void 0 : _b2.layer) ?? definition.behavior.layer;
+        };
+        const theme = survey.presentation === "structured" && definition.visualTheme ? resolvedTheme(definition.visualTheme) : null;
+        const design = theme ? { ...definition.design, theme: {
+          ...definition.design.theme,
+          siteTheme: theme,
+          background: theme.colors.background,
+          foreground: theme.colors.text,
+          primary: theme.colors.primary,
+          spacing: theme.spacing
+        } } : definition.design;
+        const root = this.root(id, { ...definition.behavior, layer: layerFor(requestedStepId ?? ((_b = survey.steps[0]) == null ? void 0 : _b.id)) });
+        (_c = callbacks.prepareSurvey) == null ? void 0 : _c.call(callbacks, runtime2.createResponse);
+        const renderer = runtime2.createRenderer(new ModalRenderer());
+        this.renderer = renderer;
+        const card = renderer.render(root, definition.content, design, definition.behavior, survey, {
+          onDismiss: callbacks.onDismiss,
+          onLoad: callbacks.onSurveyLoad,
+          onAnswersChange: callbacks.onSurveyAnswersChange,
+          onProgress: (...args) => {
+            var _a2;
+            return (_a2 = callbacks.onSurveyProgress) == null ? void 0 : _a2.call(callbacks, ...args);
+          },
+          onSubmit: (...args) => {
+            var _a2;
+            return (_a2 = callbacks.onSurveySubmit) == null ? void 0 : _a2.call(callbacks, ...args);
+          },
+          onStepChange: (stepId) => this.applyLayer({ ...definition.behavior, layer: layerFor(stepId) })
+        }, requestedStepId);
+        if (!card) {
+          unavailable();
+          return;
+        }
+        (_d = callbacks.onSurveyMounted) == null ? void 0 : _d.call(callbacks);
+        this.visibleFrame = requestAnimationFrame(() => {
+          if (current()) callbacks.onVisible();
+        });
+      };
+      try {
+        const loaded = this.loadSurvey();
+        if ("createRenderer" in loaded) mount(loaded);
+        else void loaded.then(mount).catch(unavailable);
+      } catch {
+        unavailable();
+      }
       return true;
     }
     renderGuide(experience, definition, callbacks, guideStepId) {
@@ -1999,7 +1736,6 @@ ${ISOLATION_CSS}`;
   .slideout[data-position=top-left]{top:16px;left:16px}.slideout[data-position=top-right]{top:16px;right:16px}.slideout[data-position=bottom-left]{bottom:16px;left:16px}.slideout[data-position=bottom-right]{bottom:16px;right:16px}.slideout[data-position=center-left]{left:16px;top:50%;transform:translateY(-50%)}.slideout[data-position=center-right]{right:16px;top:50%;transform:translateY(-50%)}
   .banner{max-width:none;border-radius:0!important}.banner[data-display-mode=overlay]{left:0;right:0;width:auto!important}.banner[data-display-mode=overlay][data-position=top]{top:0}.banner[data-display-mode=overlay][data-position=bottom]{bottom:0}.banner[data-display-mode=inline]{position:relative;inset:auto;width:100%!important;max-width:none}.banner.builder-card{display:block}.banner .builder-content{width:100%;max-width:100%}.banner:not(.builder-card) .legacy-content{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:center}.banner:not(.builder-card) h2,.banner:not(.builder-card) p{grid-column:1}.banner:not(.builder-card) footer{grid-column:2;grid-row:1/span 2;margin:0;padding-right:24px}
   .hotspot{pointer-events:auto;position:fixed;width:18px;height:18px;padding:0;border:3px solid #fff;border-radius:50%;background:var(--movcues-hotspot);box-shadow:0 1px 5px rgba(0,0,0,.35);color:#fff;font:700 12px/12px ui-sans-serif,system-ui,sans-serif}.hotspot[data-style=pulse]::after{content:"";position:absolute;inset:-7px;border:2px solid var(--movcues-hotspot);border-radius:50%;animation:movcues-pulse 1.8s ease-out infinite}.hotspot[data-style=dot]{width:14px;height:14px}.hotspot[data-style=question]{width:22px;height:22px}@keyframes movcues-pulse{0%{transform:scale(.65);opacity:.85}100%{transform:scale(1.45);opacity:0}}@media(prefers-reduced-motion:reduce){.hotspot::after{animation:none}}
-  .movcues-survey-question.has-error{outline:2px solid #fecaca;outline-offset:6px;border-radius:6px}.movcues-survey-validation{color:#b91c1c}:where(.movcues-survey-option.is-selected){border-color:var(--movcues-primary);background:color-mix(in srgb,var(--movcues-primary) 12%,white)}.movcues-survey-input{font:inherit}
 `;
   const ONCE_KEY = "__movcues_experiences_seen__";
   const SESSION_KEY = "__movcues_experiences_session_seen__";
@@ -2056,11 +1792,122 @@ ${ISOLATION_CSS}`;
       }
     }
   }
+  const MINIMAL_CHECKLIST_CSS = `
+  .movcues-checklist--minimal-layout {
+    padding:var(--movcues-theme-spacing,20px);
+    font:var(--movcues-font-body-weight,400) var(--movcues-font-body-size,13px)/1.45 var(--movcues-font-body,system-ui);
+  }
+  .movcues-checklist--minimal-layout :where([data-movcues-checklist-role="title"],[data-movcues-checklist-role="completion-title"]) {
+    font-weight:650;
+  }
+  .movcues-checklist--minimal-layout :where([data-movcues-checklist-role="description"],[data-movcues-checklist-role="completion-description"],[data-movcues-checklist-role="progress"]) {
+    color:var(--movcues-muted,#526174);
+  }
+  .movcues-checklist--minimal-layout :where([data-movcues-checklist-role="progress"]) {
+    font-weight:600;
+    margin-bottom:5px;
+    font-variant-numeric:tabular-nums;
+  }
+  .movcues-checklist--minimal-layout [data-movcues-checklist-role="items"] {
+    border-top:1px solid var(--movcues-border,#e2e8f0);
+  }
+  .movcues-checklist--minimal-layout [data-movcues-checklist-role="items"] > .movcues-cell + .movcues-cell {
+    border-top:1px solid var(--movcues-border,#e2e8f0);
+  }
+  .movcues-widget.movcues-checklist--minimal-layout .movcues-checklist__item {
+    align-items:flex-start;
+    gap:10px;
+    padding:10px 4px;
+    border:0;
+    border-radius:var(--movcues-checklist-item-radius,6px);
+    background:var(--movcues-checklist-item-bg,transparent);
+  }
+  .movcues-checklist--minimal-layout .movcues-checklist__item:hover:not([aria-disabled="true"]) {
+    background:color-mix(in srgb,var(--movcues-primary,#2563eb) 7%,var(--movcues-checklist-item-bg,transparent));
+  }
+  .movcues-checklist--minimal-layout [data-movcues-checklist-item-role="state"] {
+    width:18px;
+    height:18px;
+    margin-top:1px;
+    border-color:var(--movcues-muted,#64748b);
+    font-size:11px;
+  }
+  .movcues-checklist--minimal-layout [data-state="completed"] [data-movcues-checklist-item-role="state"] {
+    background:var(--movcues-primary,#2563eb);
+    border-color:var(--movcues-primary,#2563eb);
+    color:var(--movcues-primary-fg,#fff);
+  }
+  .movcues-checklist--minimal-layout .movcues-checklist__item[data-state="locked"] {
+    opacity:1;
+    color:var(--movcues-muted,#526174);
+  }
+  .movcues-checklist--minimal-layout [data-state="locked"] [data-movcues-checklist-item-role="state"] {
+    border-style:dashed;
+  }
+  .movcues-checklist--minimal-layout [data-movcues-checklist-role="collapse"],
+  .movcues-checklist--minimal-layout [data-movcues-checklist-role="dismiss"] {
+    width:var(--movcues-close-height,28px);
+    min-height:var(--movcues-close-height,28px);
+    padding:0;
+    border:0;
+    border-radius:var(--movcues-close-radius,6px);
+    background:var(--movcues-close-bg,transparent);
+    color:var(--movcues-close-fg,var(--movcues-muted,#526174));
+    text-align:center;
+  }
+  .movcues-checklist--minimal-layout :is([data-movcues-checklist-role="collapse"],[data-movcues-checklist-role="dismiss"]):hover {
+    background:var(--movcues-close-bg,var(--movcues-surface,#f1f5f9));
+  }
+  .movcues-checklist--minimal-layout .movcues-cell:has(> [hidden],> [data-movcues-checklist-role="description"]:empty,> [data-movcues-checklist-role="remaining-count"]:empty) {
+    display:none;
+  }
+  .movcues-checklist--minimal-layout:has([data-movcues-checklist-view="launcher"].is-active) {
+    padding:10px 12px;
+  }
+  .movcues-checklist--minimal-layout [data-movcues-checklist-role="launcher-label"] {
+    font-weight:650;
+  }
+  .movcues-checklist--minimal-layout [data-movcues-checklist-role="remaining-count"] {
+    min-width:22px;
+    padding:2px 5px;
+    border-radius:20px;
+    background:var(--movcues-surface,#eff4fc);
+    text-align:center;
+    font-weight:650;
+    font-variant-numeric:tabular-nums;
+  }
+  .movcues-checklist--minimal-layout .movcues-icon {
+    display:grid;
+    place-items:center;
+    width:26px;
+    height:26px;
+    border-radius:50%;
+    background:var(--movcues-primary,#2563eb);
+    color:var(--movcues-primary-fg,#fff);
+  }
+  .movcues-checklist--minimal-layout :is(button,[role="button"]):focus-visible {
+    outline:2px solid var(--movcues-focus,var(--movcues-primary,#2563eb));
+    outline-offset:1px;
+  }
+`;
+  function setChecklistProgress(checklist, completed, total) {
+    checklist.style.setProperty("--movcues-checklist-progress", `${total ? completed / total * 100 : 0}%`);
+    const text = checklist.querySelector('[data-movcues-checklist-role="progress"]');
+    if (text) text.textContent = `${completed} of ${total} complete`;
+    const track = checklist.querySelector(".movcues-checklist-progress-track");
+    if (track) {
+      track.setAttribute("role", "progressbar");
+      track.setAttribute("aria-label", "Checklist progress");
+      track.setAttribute("aria-valuemax", String(total));
+      track.setAttribute("aria-valuenow", String(completed));
+    }
+  }
   class ChecklistRenderer {
     constructor() {
       this.host = null;
     }
     render(checklist, callbacks, forceLauncher = false) {
+      var _a;
       this.destroy();
       const nodes = sanitizeBuilderHtml(checklist.definition.builder.html);
       const css = safeBuilderCss(checklist.definition.builder.css);
@@ -2072,7 +1919,7 @@ ${ISOLATION_CSS}`;
       this.host.style.cssText = `position:fixed;bottom:16px;${side};z-index:${zIndex};pointer-events:auto`;
       const root = this.host.attachShadow({ mode: "open" });
       const style = document.createElement("style");
-      style.textContent = `:host{all:initial}.surface{position:relative;pointer-events:auto}.surface>.movcues-widget{position:relative!important;inset:auto!important}${css}${THEME_RUNTIME_CSS}`;
+      style.textContent = `:host{all:initial}.surface{position:relative;pointer-events:auto}.surface>.movcues-widget{position:relative!important;inset:auto!important}${css}`;
       root.appendChild(style);
       const surface = document.createElement("div");
       surface.className = "surface";
@@ -2083,6 +1930,10 @@ ${ISOLATION_CSS}`;
         this.destroy();
         return false;
       }
+      const minimal = authoredRoot.classList.contains("movcues-checklist--minimal-layout");
+      const themeStyle = document.createElement("style");
+      themeStyle.textContent = THEME_RUNTIME_CSS + (minimal ? MINIMAL_CHECKLIST_CSS : "");
+      root.insertBefore(themeStyle, surface);
       const design = checklist.definition.design;
       if (design) applyThemeStyles(authoredRoot, design, true);
       const requiredRoles = ["title", "description", "progress", "items", "launcher-label", "remaining-count", "completion-title", "completion-description", "completion-acknowledge"];
@@ -2116,8 +1967,7 @@ ${ISOLATION_CSS}`;
       });
       const completed = new Set(checklist.progress.completedItemIds);
       const remaining = checklist.definition.items.length - completed.size;
-      authoredRoot.style.setProperty("--movcues-checklist-progress", `${checklist.definition.items.length ? completed.size / checklist.definition.items.length * 100 : 0}%`);
-      setText(authoredRoot, "progress", `${completed.size} of ${checklist.definition.items.length} complete`);
+      setChecklistProgress(authoredRoot, completed.size, checklist.definition.items.length);
       setText(authoredRoot, "remaining-count", checklist.definition.behavior.showRemainingCount ? String(remaining) : "");
       const container = authoredRoot.querySelector('[data-movcues-checklist-role="items"]');
       if (!container) {
@@ -2125,10 +1975,10 @@ ${ISOLATION_CSS}`;
         return false;
       }
       checklist.definition.items.forEach((item, index) => {
-        var _a;
+        var _a2;
         const element = itemElements.get(item.id);
         if (!cellDocument) container.appendChild(element);
-        const state = ((_a = checklist.progress.items[index]) == null ? void 0 : _a.state) ?? "locked";
+        const state = ((_a2 = checklist.progress.items[index]) == null ? void 0 : _a2.state) ?? "locked";
         element.dataset.state = state;
         element.setAttribute("aria-disabled", state === "locked" ? "true" : "false");
         setText(element, "title", item.title, true);
@@ -2136,8 +1986,19 @@ ${ISOLATION_CSS}`;
       });
       const view = checklist.progress.complete ? "completion" : forceLauncher || checklist.progress.collapsed ? "launcher" : "expanded";
       authoredRoot.querySelectorAll("[data-movcues-checklist-view]").forEach((element) => element.classList.toggle("is-active", element.dataset.movcuesChecklistView === view));
+      const launcher = authoredRoot.querySelector('[data-movcues-checklist-view="launcher"]');
+      if (minimal && launcher && launcher.tagName !== "BUTTON") {
+        launcher.setAttribute("role", "button");
+        launcher.tabIndex = 0;
+        (_a = launcher.querySelector(".movcues-icon")) == null ? void 0 : _a.setAttribute("aria-hidden", "true");
+        launcher.addEventListener("keydown", (event) => {
+          if (event.target !== launcher || event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          callbacks.onOpen();
+        });
+      }
       authoredRoot.addEventListener("click", (event) => {
-        var _a;
+        var _a2;
         const target = event.target instanceof Element ? event.target : null;
         if (!target) return;
         const item = target.closest("[data-movcues-checklist-item-id]");
@@ -2145,7 +2006,7 @@ ${ISOLATION_CSS}`;
           callbacks.onItemClick(item.dataset.movcuesChecklistItemId);
           return;
         }
-        const role = (_a = target.closest("[data-movcues-checklist-role]")) == null ? void 0 : _a.dataset.movcuesChecklistRole;
+        const role = (_a2 = target.closest("[data-movcues-checklist-role]")) == null ? void 0 : _a2.dataset.movcuesChecklistRole;
         if (role === "launcher-label" || target.closest('[data-movcues-checklist-view="launcher"]')) callbacks.onOpen();
         else if (role === "collapse") callbacks.onCollapse();
         else if (role === "completion-acknowledge") callbacks.onAcknowledge();
@@ -2301,14 +2162,13 @@ ${ISOLATION_CSS}`;
     }
   }
   class ExperienceLoader {
-    constructor(apiBase, siteId, session, trackEvent, geoOptions, loadGeoAgent) {
+    constructor(apiBase, siteId, session, trackEvent, geoOptions, loadGeoAgent, loadSurvey) {
       this.apiBase = apiBase;
       this.siteId = siteId;
       this.session = session;
       this.trackEvent = trackEvent;
       this.geoOptions = geoOptions;
       this.loadGeoAgent = loadGeoAgent;
-      this.renderer = new ExperienceRenderer();
       this.eligibility = new EligibilityEngine();
       this.state = new ExperienceStateStore();
       this.active = null;
@@ -2322,12 +2182,19 @@ ${ISOLATION_CSS}`;
       this.geoGeneration = 0;
       this.lastRoute = location.href;
       this.deliveryEpoch = 0;
+      this.surveyCheckpoints = /* @__PURE__ */ new Map();
       this.finishing = /* @__PURE__ */ new Set();
       this.requestGeneration = 0;
       this.manifestAbort = null;
       this.owner = "";
       this.context = "";
       this.triggerLeases = /* @__PURE__ */ new Map();
+      this.checkpointSurvey = () => {
+        var _a, _b, _c;
+        void ((_c = (_b = (_a = this.active) == null ? void 0 : _a.survey) == null ? void 0 : _b.checkpoint()) == null ? void 0 : _c.catch(() => {
+        }));
+      };
+      this.renderer = new ExperienceRenderer(loadSurvey);
       this.checklist = new ChecklistManager(apiBase, siteId, session, (id, context) => this.launch(id, context));
       this.owner = this.ownerKey();
       this.context = this.contextKey();
@@ -2434,6 +2301,7 @@ ${ISOLATION_CSS}`;
           this.renderActiveGuide();
         } else if (!this.active) return;
       } else if (this.active) {
+        this.leaveSurvey(this.active);
         this.renderer.destroy();
         this.active = null;
         this.checklist.setTransientActive(false);
@@ -2480,6 +2348,8 @@ ${ISOLATION_CSS}`;
       this.requestGeneration++;
       this.deliveryEpoch++;
       for (const runtime2 of [this.active, this.pausedGuide]) if (runtime2) runtime2.invalidated = true;
+      window.removeEventListener("pagehide", this.checkpointSurvey);
+      this.surveyCheckpoints.clear();
       this.renderer.destroy();
       this.active = null;
       this.pausedGuide = null;
@@ -2653,6 +2523,8 @@ ${ISOLATION_CSS}`;
     }
     destroy() {
       var _a, _b;
+      window.removeEventListener("pagehide", this.checkpointSurvey);
+      this.surveyCheckpoints.clear();
       this.destroyed = true;
       (_a = this.guidance) == null ? void 0 : _a.destroy();
       this.clearGeoAgent();
@@ -2691,7 +2563,7 @@ ${ISOLATION_CSS}`;
       const currentStepId = (definition == null ? void 0 : definition.steps.some((step) => step.id === requestedStepId)) ? requestedStepId : (_b = definition == null ? void 0 : definition.steps[0]) == null ? void 0 : _b.id;
       const impressionId = (progress == null ? void 0 : progress.impressionId) ?? experience.impressionId ?? null;
       const ids = (value) => new Set(Array.isArray(value) ? value.filter((id) => typeof id === "string").slice(0, 20) : []);
-      const runtime2 = { identity: { anonymousId: this.session.getAnonymousId(), trackedUserId: this.session.getIdentifiedUserId() ?? void 0, sessionId: this.session.getSessionId(), pageViewId: this.session.getPageViewId() }, owner: this.ownerKey(), invalidated: false, experience, currentStepId, impressionId, shownRequested: Boolean(impressionId || (progress == null ? void 0 : progress.shownRequested)), shownPromise: null, surveyResponseId: null, surveyResponsePromise: null, surveyResume: null, surveyAnswers: {}, stepStartedAt: null, visibleStepId: null, readyStepId: null, seenStepIds: ids(progress == null ? void 0 : progress.seenStepIds), completedStepIds: ids(progress == null ? void 0 : progress.completedStepIds), finished: false, stepEntryRoute: location.href, launchContext: (progress == null ? void 0 : progress.launchContext) ?? experience.launchContext };
+      const runtime2 = { identity: { anonymousId: this.session.getAnonymousId(), trackedUserId: this.session.getIdentifiedUserId() ?? void 0, sessionId: this.session.getSessionId(), pageViewId: this.session.getPageViewId() }, owner: this.ownerKey(), invalidated: false, experience, currentStepId, impressionId, shownRequested: Boolean(impressionId || (progress == null ? void 0 : progress.shownRequested)), shownPromise: null, stepStartedAt: null, visibleStepId: null, readyStepId: null, seenStepIds: ids(progress == null ? void 0 : progress.seenStepIds), completedStepIds: ids(progress == null ? void 0 : progress.completedStepIds), finished: false, stepEntryRoute: location.href, launchContext: (progress == null ? void 0 : progress.launchContext) ?? experience.launchContext };
       this.active = runtime2;
       this.checklist.setTransientActive(((_c = runtime2.launchContext) == null ? void 0 : _c.source) === "checklist");
       if (currentStepId) this.persistGuide(runtime2, "active");
@@ -2709,6 +2581,10 @@ ${ISOLATION_CSS}`;
         return this.owns(runtime2) && this.active === runtime2 && !runtime2.finished && runtime2.currentStepId === stepId;
       };
       return {
+        canMountSurvey: valid,
+        prepareSurvey: (factory) => {
+          runtime2.survey = this.createSurveySession(runtime2, factory);
+        },
         onVisible: () => {
           if (!valid()) return;
           runtime2.readyStepId = stepId ?? null;
@@ -2743,6 +2619,7 @@ ${ISOLATION_CSS}`;
             return;
           }
           this.active = null;
+          this.checklist.setTransientActive(false);
           if (runtime2.currentStepId && runtime2.launchContext) {
             this.state.clearGuideProgress(runtime2.experience.id);
             this.checklist.setTransientActive(false);
@@ -2753,27 +2630,25 @@ ${ISOLATION_CSS}`;
             this.checklist.setTransientActive(false);
           }
         },
-        onSurveyLoad: async () => {
-          const saved = await this.ensureSurveyResponse(runtime2);
-          if (saved.closed) await this.finish(runtime2, "completed", true);
+        onSurveyLoad: runtime2.experience.widgetType === "survey" ? async () => {
+          window.addEventListener("pagehide", this.checkpointSurvey);
+          const saved = await runtime2.survey.load();
+          if (saved.closed && valid()) await this.finish(runtime2, "completed", true);
           return saved;
-        },
+        } : void 0,
         onSurveyAnswersChange: (answers) => {
-          if (valid()) runtime2.surveyAnswers = answers;
+          var _a;
+          if (valid()) (_a = runtime2.survey) == null ? void 0 : _a.answer(answers);
         },
-        onSurveyProgress: async (answers, stepId2, direction, destinationStepId) => {
-          if (!valid()) return;
-          await this.persistSurvey(runtime2, answers, destinationStepId ?? stepId2);
-          if (!valid()) return;
-          if (direction === "next" && !runtime2.completedStepIds.has(stepId2)) {
-            runtime2.completedStepIds.add(stepId2);
-            await this.post(runtime2, "interaction", void 0, "survey_step_completed", { stepId: stepId2, stepIndex: this.surveyStepIndex(runtime2, stepId2) });
-          }
+        onSurveyProgress: async (answers, stepId2, _direction, destinationStepId) => {
+          var _a;
+          if (valid()) await ((_a = runtime2.survey) == null ? void 0 : _a.progress(answers, destinationStepId ?? stepId2));
         },
         onSurveySubmit: async (answers, stepId2) => {
+          var _a;
           if (!valid()) return;
-          await this.persistSurvey(runtime2, answers, stepId2, "submitted");
-          await this.finish(runtime2, "completed", true);
+          await ((_a = runtime2.survey) == null ? void 0 : _a.finish("submitted", answers, stepId2));
+          if (valid()) await this.finish(runtime2, "completed", true);
         }
       };
     }
@@ -2801,13 +2676,14 @@ ${ISOLATION_CSS}`;
     }
     async finish(runtime2, event, surveyAlreadyPersisted = false, suppressDelivery = false) {
       if (!this.owns(runtime2) || runtime2.finished) return;
-      if (runtime2.experience.widgetType === "survey" && event === "dismissed" && !surveyAlreadyPersisted) await this.persistSurvey(runtime2, runtime2.surveyAnswers, null, "abandoned");
+      if (runtime2.survey && event === "dismissed" && !surveyAlreadyPersisted) await runtime2.survey.finish("abandoned");
       if (!this.owns(runtime2) || runtime2.finished) return;
       runtime2.finished = true;
       this.deliveryEpoch++;
       this.finishing.add(runtime2.experience.id);
       this.justFinishedId = runtime2.experience.id;
       if (this.active === runtime2) {
+        if (runtime2.survey) window.removeEventListener("pagehide", this.checkpointSurvey);
         this.renderer.destroy();
         this.active = null;
       }
@@ -2817,8 +2693,8 @@ ${ISOLATION_CSS}`;
       await runtime2.shownPromise;
       if (!this.owns(runtime2)) return;
       const guide = isGuideDefinition(runtime2.experience.definition);
-      const eventType = guide ? event === "completed" ? "guide_completed" : "guide_dismissed" : runtime2.experience.widgetType === "survey" ? event === "completed" ? "survey_submitted" : "survey_abandoned" : event === "dismissed" ? "widget_dismissed" : "widget_interacted";
-      await this.post(runtime2, event, void 0, eventType, guide ? this.currentStepPayload(runtime2, event === "dismissed") : void 0);
+      const eventType = guide ? event === "completed" ? "guide_completed" : "guide_dismissed" : event === "dismissed" ? "widget_dismissed" : "widget_interacted";
+      if (!runtime2.survey) await this.post(runtime2, event, void 0, eventType, guide ? this.currentStepPayload(runtime2, event === "dismissed") : void 0);
       if (!this.owns(runtime2)) return;
       this.justFinishedId = runtime2.experience.id;
       this.finishing.delete(runtime2.experience.id);
@@ -2905,11 +2781,6 @@ ${ISOLATION_CSS}`;
       const durationMs = includeDuration && runtime2.stepStartedAt !== null ? Math.max(0, Math.round(performance.now() - runtime2.stepStartedAt)) : void 0;
       return { stepId: runtime2.currentStepId, stepIndex, ...durationMs !== void 0 ? { durationMs } : {} };
     }
-    surveyStepIndex(runtime2, stepId) {
-      var _a;
-      const definition = runtime2.experience.definition;
-      return !isGuideDefinition(definition) ? ((_a = definition.survey) == null ? void 0 : _a.steps.findIndex((step) => step.id === stepId)) ?? -1 : -1;
-    }
     currentGuideStepMatchesPage(runtime2) {
       const step = this.currentGuideStep(runtime2);
       return matchesGuideTargetPage(step && guideStepRequiresTarget(step) ? step.target : void 0, currentPagePath());
@@ -2950,6 +2821,7 @@ ${ISOLATION_CSS}`;
         if (this.active) {
           if (this.activeGuide()) this.pauseGuide();
           else {
+            this.leaveSurvey(this.active);
             this.renderer.destroy();
             this.active = null;
           }
@@ -3011,42 +2883,34 @@ ${ISOLATION_CSS}`;
         return null;
       }
     }
-    async ensureSurveyResponse(runtime2) {
-      if (!this.owns(runtime2)) throw new Error("Experience context changed.");
-      if (runtime2.surveyResponseId && runtime2.surveyResume) return runtime2.surveyResume;
-      if (runtime2.surveyResponsePromise) return runtime2.surveyResponsePromise;
-      runtime2.surveyResponsePromise = (async () => {
+    createSurveySession(runtime2, factory) {
+      const previousCheckpoint = this.surveyCheckpoints.get(this.surveyKey(runtime2));
+      const endpoint = `${this.apiBase}/public/sites/${encodeURIComponent(this.siteId)}/survey-responses`;
+      const identity = async () => {
+        await previousCheckpoint;
+        if (!this.owns(runtime2)) throw new Error("Survey context changed.");
         if (!runtime2.shownRequested) this.shown(runtime2);
         await runtime2.shownPromise;
-        if (!this.owns(runtime2)) throw new Error("Experience context changed.");
-        if (!runtime2.impressionId) throw new Error("Survey could not be started. Please retry.");
-        const response = await fetch(`${this.apiBase}/public/sites/${encodeURIComponent(this.siteId)}/survey-responses`, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit", keepalive: true, body: JSON.stringify(this.surveyIdentity(runtime2)) });
-        if (!response.ok) throw new Error("Survey could not be started. Please retry.");
-        const body = await response.json();
-        if (!this.owns(runtime2)) throw new Error("Experience context changed.");
-        if (!body.responseId) throw new Error("Survey response was not created. Please retry.");
-        runtime2.surveyResponseId = body.responseId;
-        runtime2.surveyAnswers = body.answers ?? {};
-        runtime2.surveyResume = { answers: runtime2.surveyAnswers, currentStepId: body.currentStepId, closed: Boolean(body.submittedAt) };
-        if (response.status === 201) await this.post(runtime2, "interaction", void 0, "survey_started");
-        return runtime2.surveyResume;
-      })();
-      try {
-        return await runtime2.surveyResponsePromise;
-      } finally {
-        runtime2.surveyResponsePromise = null;
-      }
+        if (!runtime2.impressionId) throw new Error("Survey could not be started.");
+        const { pageViewId: _pageViewId, ...visitor } = runtime2.identity;
+        return { ...visitor, impressionId: runtime2.impressionId, experienceId: runtime2.experience.id, versionId: runtime2.experience.versionId };
+      };
+      return factory(endpoint, identity, () => this.owns(runtime2));
     }
-    async persistSurvey(runtime2, answers, currentStepId, state) {
-      runtime2.surveyAnswers = { ...answers };
-      await this.ensureSurveyResponse(runtime2);
-      if (!this.owns(runtime2)) return;
-      const response = await fetch(`${this.apiBase}/public/sites/${encodeURIComponent(this.siteId)}/survey-responses/${encodeURIComponent(runtime2.surveyResponseId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, credentials: "omit", keepalive: true, body: JSON.stringify({ ...this.surveyIdentity(runtime2), currentStepId, answers, ...state === "submitted" ? { submitted: true } : {}, ...state === "abandoned" ? { abandoned: true } : {} }) });
-      if (!response.ok) throw new Error("Couldn't save your answers. Please retry.");
+    surveyKey(runtime2) {
+      return JSON.stringify([runtime2.owner, runtime2.identity.sessionId, runtime2.experience.id, runtime2.experience.versionId]);
     }
-    surveyIdentity(runtime2) {
-      const { pageViewId: _pageViewId, ...identity } = runtime2.identity;
-      return { experienceId: runtime2.experience.id, versionId: runtime2.experience.versionId, impressionId: runtime2.impressionId, ...identity };
+    leaveSurvey(runtime2) {
+      if (!runtime2.survey) return;
+      window.removeEventListener("pagehide", this.checkpointSurvey);
+      const pending = runtime2.survey.checkpoint();
+      if (!pending) return;
+      const key = this.surveyKey(runtime2);
+      const checkpoint = pending.catch(() => {
+      }).finally(() => {
+        if (this.surveyCheckpoints.get(key) === checkpoint) this.surveyCheckpoints.delete(key);
+      });
+      this.surveyCheckpoints.set(key, checkpoint);
     }
   }
   function currentPagePath() {

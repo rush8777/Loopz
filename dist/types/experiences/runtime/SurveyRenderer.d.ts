@@ -1,9 +1,6 @@
 import type { ExperienceBehavior, ExperienceContent, ExperienceDesign, SurveyAnswers, SurveyConfig } from "../types";
-export interface SurveyResume {
-    answers: SurveyAnswers;
-    currentStepId?: string;
-    closed?: boolean;
-}
+import type { ModalRenderer } from "./ModalRenderer";
+import type { SurveyResume } from "./SurveyRuntime";
 export interface SurveyCallbacks {
     onLoad?: () => Promise<SurveyResume>;
     onAnswersChange?: (answers: SurveyAnswers) => void;
@@ -13,7 +10,9 @@ export interface SurveyCallbacks {
     onStepChange?: (stepId: string) => void;
 }
 export declare class SurveyRenderer {
-    private modal;
+    private readonly modal;
+    private shell;
+    private styles;
     private stepIndex;
     private answers;
     private root;
@@ -26,10 +25,13 @@ export declare class SurveyRenderer {
     private completed;
     private generation;
     private retry;
+    constructor(modal: ModalRenderer);
     render(root: ShadowRoot, content: ExperienceContent, design: ExperienceDesign, behavior: ExperienceBehavior, survey: SurveyConfig, callbacks: SurveyCallbacks, requestedStepId?: string): HTMLElement | null;
     private renderStep;
     private syncQuestions;
     private bindQuestion;
+    private answerChanged;
+    private status;
     private syncNavigation;
     private dismiss;
     private run;

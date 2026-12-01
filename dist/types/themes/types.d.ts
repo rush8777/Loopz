@@ -5,7 +5,7 @@ export interface ThemeShadow {
     spread: number;
     color: string;
 }
-export type ThemeControl = "primaryButton" | "secondaryButton" | "input" | "selection" | "progress" | "closeButton" | "checklistItem" | "navigation";
+export type ThemeControl = "primaryButton" | "secondaryButton" | "input" | "selection" | "progress" | "closeButton" | "checklistItem" | "navigation" | "validation";
 export interface ThemeControlStyle {
     radius?: number;
     minHeight?: number;
@@ -59,6 +59,7 @@ export interface SiteThemeTokens {
     spacing?: number;
     width?: number;
     motion?: "system" | "off";
+    surfaceFinish?: "glass";
     focusColor?: string;
     shared?: Partial<Record<ThemeControl, ThemeControlStyle>>;
     components?: Partial<Record<ThemeComponent, ThemeComponentStyle>>;

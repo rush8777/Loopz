@@ -1,5 +1,5 @@
 import type { DeliveredExperience, ExperienceAction, SurveyAnswers } from "../types";
-import { type SurveyResume } from "./SurveyRenderer";
+import { type LoadSurveyRenderer, type SurveyResume, type SurveyRuntime } from "./SurveyRuntime";
 export interface ExperienceRendererCallbacks {
     onVisible: () => void;
     onDismiss: () => void;
@@ -9,12 +9,16 @@ export interface ExperienceRendererCallbacks {
     onGuideBack?: () => void;
     onUnavailable?: () => void;
     onGuideStatus?: (status: "delay" | "waiting" | "ready" | "unavailable") => void;
+    prepareSurvey?: (createResponse: SurveyRuntime["createResponse"]) => void;
+    onSurveyMounted?: () => void;
+    canMountSurvey?: () => boolean;
     onSurveyLoad?: () => Promise<SurveyResume>;
     onSurveyAnswersChange?: (answers: SurveyAnswers) => void;
     onSurveyProgress?: (answers: SurveyAnswers, currentStepId: string, direction: "next" | "back", destinationStepId?: string) => Promise<void> | void;
     onSurveySubmit?: (answers: SurveyAnswers, currentStepId: string) => Promise<void> | void;
 }
 export declare class ExperienceRenderer {
+    private readonly loadSurvey;
     private host;
     private renderer;
     private cancelPendingTarget;
@@ -24,12 +28,14 @@ export declare class ExperienceRenderer {
     private guideTimer;
     private visibleFrame;
     private renderGeneration;
+    constructor(loadSurvey?: LoadSurveyRenderer);
     render(experience: DeliveredExperience, callbacks: ExperienceRendererCallbacks, guideStepId?: string): boolean;
     private root;
     private bannerRoot;
     private createRoot;
     private applyLayer;
     private renderWidget;
+    private renderSurvey;
     private renderGuide;
     private listenForAdvance;
     private callbacks;

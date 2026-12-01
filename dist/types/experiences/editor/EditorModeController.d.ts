@@ -1,7 +1,9 @@
+import { type LoadLegacySurveyEditor } from "./LegacySurveyEditor";
 import type { EditorDraft } from "../types";
 import type { EditorContinuation, EditorSession } from "../runtimeInterfaces";
 export declare class EditorModeController {
     private apiBase;
+    private readonly loadLegacySurvey;
     private dock;
     private root;
     private picker;
@@ -26,6 +28,8 @@ export declare class EditorModeController {
     private definition;
     private guide;
     private survey;
+    private legacySurveyEditor;
+    private structuredSurveyPreview;
     private surveyEditor;
     private checklist;
     private checklistEditor;
@@ -74,7 +78,7 @@ export declare class EditorModeController {
     private persistBeforePageLeave;
     private restoreAfterBackNavigation;
     private protectUnsavedChanges;
-    constructor(apiBase: string);
+    constructor(apiBase: string, loadSurvey?: import("../runtime/SurveyRuntime").LoadSurveyRenderer, loadLegacySurvey?: LoadLegacySurveyEditor);
     start(rawToken: string): Promise<boolean>;
     /** The core SDK exchanges the one-time token while the editor bundle downloads. */
     startAuthenticatedSession(session: EditorSession, draft?: EditorDraft): Promise<boolean>;
@@ -84,6 +88,7 @@ export declare class EditorModeController {
     private activate;
     private validateSession;
     private mount;
+    private mountSurveyPreview;
     private panelMarkup;
     private stepButtons;
     private bindPanel;

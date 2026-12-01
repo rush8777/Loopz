@@ -152,6 +152,7 @@ export interface OnsiteDocument {
     schemaVersion: 2 | 3 | 4;
     id: string;
     root: OnsiteCell;
+    checklistPresentation?: "minimal";
 }
 export interface CompiledOnsiteDocument {
     html: string;

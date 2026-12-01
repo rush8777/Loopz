@@ -249,6 +249,8 @@ export interface SurveyStep {
     };
 }
 export interface SurveyConfig {
+    presentation?: "structured";
+    instructions?: string;
     steps: SurveyStep[];
     showProgress: boolean;
     allowBack: boolean;

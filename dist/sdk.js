@@ -1313,7 +1313,7 @@
   function sdkBundleUrl(bundle, overrideUrl) {
     return overrideUrl || deriveSiblingBundleUrl(currentScriptUrl, bundle);
   }
-  function loadSdkBundle(url, globalCheck, label) {
+  function loadSdkBundle(url, globalCheck, label, options) {
     const available = globalCheck();
     if (available) return Promise.resolve(available);
     if (!url || typeof document === "undefined") return Promise.resolve(null);
@@ -1324,16 +1324,22 @@
       const existing = document.querySelector(selector);
       const script = existing ?? document.createElement("script");
       let settled = false;
+      const timer = void 0;
       const finish = (value) => {
         if (settled) return;
         settled = true;
+        clearTimeout(timer);
+        script.removeEventListener("load", onLoad);
+        script.removeEventListener("error", onError);
         resolve(value);
       };
-      script.addEventListener("load", () => finish(globalCheck() ?? null), { once: true });
-      script.addEventListener("error", () => {
+      const onLoad = () => finish(globalCheck() ?? null);
+      const onError = () => {
         console.warn(`[Analytics] failed to load ${label} bundle from ${url}`);
         finish(null);
-      }, { once: true });
+      };
+      script.addEventListener("load", onLoad, { once: true });
+      script.addEventListener("error", onError, { once: true });
       if (!existing) {
         script.src = url;
         script.async = true;

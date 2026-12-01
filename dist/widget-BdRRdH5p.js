@@ -1,4 +1,4 @@
-import { i as isGuideDefinition, a as applyThemeStyles } from "./module-0YBHNrnC.js";
+import { i as isGuideDefinition, a as applyThemeStyles } from "./module-BTejPK_P.js";
 function completedActions(value) {
   if (!Array.isArray(value)) return [];
   return value.slice(0, 4).flatMap((action) => {
@@ -343,6 +343,7 @@ const styles = `
 :host([data-theme="dark"]){color-scheme:dark;--bg:#171c28;--ink:#f2f5ff;--muted:#b2bdd1;--border:#404a5b;--surface:#272f40}
 @media(prefers-color-scheme:dark){:host([data-theme="system"]){color-scheme:dark;--bg:#171c28;--ink:#f2f5ff;--muted:#b2bdd1;--border:#404a5b;--surface:#272f40}}
 :host([data-movcues-themed]) :where(section){width:min(var(--movcues-theme-width,344px),calc(100vw - 32px))}
+:host([data-movcues-surface-finish="glass"]) section{background-image:var(--movcues-surface-finish)}
 :host([data-movcues-themed]) h2{font-family:var(--movcues-font-heading);font-size:var(--movcues-font-heading-size);font-weight:var(--movcues-font-heading-weight);line-height:var(--movcues-font-heading-line-height)}
 *{box-sizing:border-box}
 [hidden]:not(section){display:none!important}
@@ -662,7 +663,7 @@ class GeoAgentWidget {
   }
   revokeGuidance() {
     const session = this.session;
-    if (!this.options.guidance || !(session == null ? void 0 : session.conversationId) || !session.token) return;
+    if (!(session == null ? void 0 : session.conversationId) || !session.token) return;
     void fetch(`${this.base}/conversations/${encodeURIComponent(session.conversationId)}/guidance/revoke?${new URLSearchParams({ url: location.href })}`, {
       method: "POST",
       credentials: "omit",
@@ -1057,4 +1058,4 @@ export {
   createGeoGuidance,
   mountGeoAgent
 };
-//# sourceMappingURL=widget-DsYSHGQU.js.map
+//# sourceMappingURL=widget-BdRRdH5p.js.map

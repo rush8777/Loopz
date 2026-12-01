@@ -11,4 +11,6 @@ export declare function sdkBundleUrl(bundle: SdkBundle, overrideUrl?: string): s
  * failures to escape into the host application. Concurrent callers and
  * duplicate SDK instances share an existing matching script element.
  */
-export declare function loadSdkBundle<T>(url: string | null, globalCheck: () => T | undefined, label: string): Promise<T | null>;
+export declare function loadSdkBundle<T>(url: string | null, globalCheck: () => T | undefined, label: string, options?: {
+    timeoutMs: number;
+}): Promise<T | null>;

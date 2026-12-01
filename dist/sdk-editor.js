@@ -1,513 +1,5 @@
 (function() {
   "use strict";
-  class EditorDock {
-    constructor() {
-      this.host = document.createElement("div");
-      this.root = this.host.attachShadow({ mode: "open" });
-      this.frame = null;
-      this.bar = null;
-      this.popup = null;
-      this.opener = null;
-      this.onClick = (event) => {
-        var _a;
-        if (!(event.target instanceof Element)) return;
-        const trigger = event.target.closest("[data-open-popup],[data-dismiss-popup]");
-        if (!trigger) return;
-        const id = trigger.dataset.openPopup;
-        const next = !id || this.popup === id ? null : id;
-        this.show(next, id ? trigger : void 0);
-        if (next && event instanceof MouseEvent && event.detail === 0) {
-          (_a = this.root.querySelector("[data-dock-popup][data-open] [data-dismiss-popup]")) == null ? void 0 : _a.focus({ preventScroll: true });
-        }
-      };
-      this.onKeyDown = (event) => {
-        if (event.key !== "Escape" || !this.popup) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        this.show(null);
-      };
-      this.onOutsidePress = (event) => {
-        const path = event.composedPath();
-        if (path.includes(this.host)) return;
-        if (this.popup === "settings" && path.some((node2) => node2 instanceof HTMLElement && node2.matches("[data-movcues-experience],[data-movcues-checklist]"))) return;
-        this.show(null);
-      };
-      this.fit = () => {
-        if (!this.frame) return;
-        const viewport = window.visualViewport;
-        const width = (viewport == null ? void 0 : viewport.width) ?? window.innerWidth;
-        const height = (viewport == null ? void 0 : viewport.height) ?? window.innerHeight;
-        const offset = (viewport == null ? void 0 : viewport.offsetTop) ?? 0;
-        this.frame.style.setProperty("--dock-center", `${((viewport == null ? void 0 : viewport.offsetLeft) ?? 0) + width / 2}px`);
-        this.frame.style.setProperty("--dock-offset", `${Math.max(0, window.innerHeight - offset - height)}px`);
-        this.frame.style.setProperty("--dock-width", `${Math.max(0, width - 16)}px`);
-        this.frame.style.setProperty("--dock-height", `${height}px`);
-        this.measure();
-      };
-      this.host.dataset.movcuesEditor = "";
-      this.host.style.cssText = "position:fixed;inset:0;z-index:2147483647;pointer-events:none";
-    }
-    mount(styles, controls, popups) {
-      var _a, _b, _c;
-      const existing = this.frame;
-      const start = existing == null ? void 0 : existing.getBoundingClientRect();
-      (_a = this.observer) == null ? void 0 : _a.disconnect();
-      this.popup = null;
-      this.opener = null;
-      if (!existing) {
-        this.root.innerHTML = '<style data-dock-styles></style><div class="dock-frame" data-editor-dock><div class="dock-bar" role="region" aria-label="Movcues Live Editor"></div><div data-dock-popups></div></div>';
-        this.frame = this.root.querySelector("[data-editor-dock]");
-        this.bar = this.root.querySelector(".dock-bar");
-        this.root.addEventListener("click", this.onClick);
-        this.root.addEventListener("keydown", this.onKeyDown);
-        document.addEventListener("pointerdown", this.onOutsidePress, true);
-        window.addEventListener("resize", this.fit);
-        (_b = window.visualViewport) == null ? void 0 : _b.addEventListener("resize", this.fit);
-        (_c = window.visualViewport) == null ? void 0 : _c.addEventListener("scroll", this.fit);
-      }
-      this.root.querySelector("style").textContent = styles + DOCK_CSS;
-      this.bar.innerHTML = controls;
-      this.root.querySelector("[data-dock-popups]").innerHTML = popups;
-      if (start && this.frame) {
-        this.frame.style.width = start.width + "px";
-        this.frame.style.height = start.height + "px";
-      }
-      if (!this.host.isConnected) (document.body ?? document.documentElement).append(this.host);
-      this.fit();
-      if (typeof ResizeObserver !== "undefined") {
-        this.observer = new ResizeObserver(() => this.measure());
-        this.observer.observe(this.bar);
-      }
-    }
-    get activePopup() {
-      return this.popup;
-    }
-    setMode(mode) {
-      var _a, _b;
-      if (!this.frame || this.frame.dataset.dockMode === mode) return;
-      const hadMode = Boolean(this.frame.dataset.dockMode);
-      this.frame.dataset.dockMode = mode;
-      (_a = this.modeMotion) == null ? void 0 : _a.cancel();
-      if (hadMode && ((_b = this.bar) == null ? void 0 : _b.animate) && !this.reducedMotion()) {
-        this.modeMotion = this.bar.animate([{ opacity: 0.72, translate: "0 2px" }, { opacity: 1, translate: "none" }], {
-          duration: 200,
-          easing: "cubic-bezier(.22,.75,.24,1)"
-        });
-      }
-    }
-    show(id, opener) {
-      var _a;
-      if (id === this.popup) return;
-      const previous = this.root.querySelector("[data-dock-popup][data-open]");
-      const focusedInside = (previous == null ? void 0 : previous.contains(this.root.activeElement)) ?? false;
-      if (focusedInside && id === null) (_a = this.opener) == null ? void 0 : _a.focus({ preventScroll: true });
-      this.popup = id;
-      this.opener = opener ?? (id ? this.root.querySelector(`[data-open-popup="${id}"]:not([hidden])`) : null);
-      this.root.querySelectorAll("[data-dock-popup]").forEach((panel) => {
-        const active = panel.dataset.dockPopup === id;
-        panel.toggleAttribute("data-open", active);
-        panel.inert = !active;
-        panel.setAttribute("aria-hidden", String(!active));
-      });
-      this.root.querySelectorAll("[data-open-popup]").forEach((button) => {
-        button.setAttribute("aria-expanded", String(button.dataset.openPopup === id));
-      });
-      if (this.opener && focusedInside) this.opener.focus({ preventScroll: true });
-    }
-    measure() {
-      if (!this.bar || !this.frame) return;
-      const { width, height } = this.bar.getBoundingClientRect();
-      if (!width || !height) return;
-      this.frame.style.width = width + "px";
-      this.frame.style.height = height + "px";
-    }
-    reducedMotion() {
-      return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    }
-    destroy(animate = false) {
-      var _a, _b, _c, _d, _e, _f;
-      (_a = this.observer) == null ? void 0 : _a.disconnect();
-      this.root.removeEventListener("click", this.onClick);
-      this.root.removeEventListener("keydown", this.onKeyDown);
-      document.removeEventListener("pointerdown", this.onOutsidePress, true);
-      window.removeEventListener("resize", this.fit);
-      (_b = window.visualViewport) == null ? void 0 : _b.removeEventListener("resize", this.fit);
-      (_c = window.visualViewport) == null ? void 0 : _c.removeEventListener("scroll", this.fit);
-      (_d = this.exit) == null ? void 0 : _d.cancel();
-      (_e = this.modeMotion) == null ? void 0 : _e.cancel();
-      if (animate && ((_f = this.frame) == null ? void 0 : _f.animate) && !this.reducedMotion()) {
-        this.frame.inert = true;
-        this.exit = this.frame.animate([{ opacity: 1 }, { opacity: 0, translate: "0 6px" }], { duration: 180, easing: "ease-in", fill: "forwards" });
-        this.exit.finished.then(() => this.host.remove(), () => this.host.remove());
-      } else this.host.remove();
-    }
-  }
-  function dockPopup(id, label, body, mark = "", role = "region") {
-    return `<section class="dock-popup" id="movcues-dock-${id}" data-dock-popup="${id}" role="${role}" aria-label="${label}" aria-hidden="true" inert>
-    <div class="dock-popup-heading"><strong>${mark}${label}</strong><button type="button" class="dock-button dock-icon" data-dismiss-popup aria-label="Close ${label}" title="Close">${dockIcon("close")}</button></div>
-    ${body}
-  </section>`;
-  }
-  function dockTrigger(id, label, content, attrs = "") {
-    return `<button type="button" class="dock-button" data-open-popup="${id}" aria-controls="movcues-dock-${id}" aria-expanded="false" aria-label="${label}" title="${label}" ${attrs}>${content}</button>`;
-  }
-  const glyphs = {
-    close: '<path d="m6 6 8 8m0-8-8 8"/>',
-    more: '<circle cx="4" cy="10" r=".9"/><circle cx="10" cy="10" r=".9"/><circle cx="16" cy="10" r=".9"/>',
-    left: '<path d="m12 5-5 5 5 5"/>',
-    right: '<path d="m8 5 5 5-5 5"/>',
-    plus: '<path d="M10 5v10m-5-5h10"/>',
-    edit: '<path d="m4 13-1 4 4-1L16 7l-3-3-9 9Zm7-7 3 3"/>',
-    select: '<path d="m4 3 11 7-5 1.5L8 16 4 3Z"/>',
-    navigate: '<path d="M6 10V5a1 1 0 0 1 2 0v4-6a1 1 0 1 1 2 0v6-5a1 1 0 0 1 2 0v5-3a1 1 0 0 1 2 0v6a5 5 0 0 1-5 5h-1c-2 0-3-2-5-5L2 10a1 1 0 0 1 1.5-1.2L6 11"/>',
-    play: '<path d="M7 4.5 15 10l-8 5.5z"/>',
-    undo: '<path d="M7 4 3 8l4 4M3 8h9a4 4 0 0 1 0 8"/>',
-    restart: '<path d="M3 4v5h5M3.4 9a6.5 6.5 0 1 1 .4 4.5"/>',
-    target: '<circle cx="10" cy="10" r="5.5"/><path d="M10 2v4m0 8v4M2 10h4m8 0h4"/>',
-    layers: '<path d="m3 7 7-4 7 4-7 4-7-4Zm0 4 7 4 7-4M3 15l7 4 7-4"/>',
-    check: '<path d="m4 10 4 4 8-8"/>',
-    spark: '<path d="M10 2a8 8 0 0 0 8 8 8 8 0 0 0-8 8 8 8 0 0 0-8-8 8 8 0 0 0 8-8Z"/>'
-  };
-  function dockIcon(name) {
-    return `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${glyphs[name]}</svg>`;
-  }
-  const geoDockMark = `<span class="dock-brand-mark" aria-hidden="true">
-  <svg class="dock-geo-cube" viewBox="0 0 64 64" focusable="false">
-    <path fill="#add8f5" d="M4.5 21c0-4 2-7 5.5-9l16.5-9.3a11 11 0 0 1 10.7 0L54 12c3.5 2 5.5 5 5.5 9v21.5c0 3.7-1.9 7-5.2 9l-16.9 9.7a11 11 0 0 1-10.8 0l-17-9.8a10.3 10.3 0 0 1-5.1-8.9Z"/>
-    <path fill="#f8fbff" d="M7 16.2c.8-1.6 2-2.9 3.7-3.8l15.8-9.7a11 11 0 0 1 10.7 0L54 12c1.8 1 3.2 2.3 4.1 4L33.6 30.2a3.2 3.2 0 0 1-3.2 0Z"/>
-    <path fill="#fff" d="M34.8 29.5 58 16.2c1 1.5 1.5 3 1.5 4.8v21.5c0 3.7-1.9 7-5.2 9l-16.9 9.7c-2.4 1.4-5.4-.3-5.4-3.1V34.4c0-2 1.1-3.9 2.8-4.9Z"/>
-    <path fill="none" stroke="#0b365f" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" d="M4.5 21c0-4 2-7 5.5-9l16.5-9.3a11 11 0 0 1 10.7 0L54 12c3.5 2 5.5 5 5.5 9v21.5c0 3.7-1.9 7-5.2 9l-16.9 9.7a11 11 0 0 1-10.8 0l-17-9.8a10.3 10.3 0 0 1-5.1-8.9ZM6.1 16l23.4 13.7c1.5.9 3.4.9 5 0L57.9 16M32 31v26.1c0 2.6 1.2 4.4 3.1 4.7"/>
-    <g class="dock-geo-gaze" fill="#0b365f">
-      <ellipse cx="40" cy="39.4" rx="2.1" ry="2.8" transform="rotate(23 40 39.4)"/>
-      <ellipse cx="50.8" cy="34.1" rx="2.1" ry="2.8" transform="rotate(23 50.8 34.1)"/>
-    </g>
-  </svg>
-</span>`;
-  const DOCK_CSS = `
-.dock-frame{--dock-ink:#172640;--dock-muted:#526480;--dock-accent:#275cdd;--dock-line:#e3eaf5;--dock-ease:cubic-bezier(.22,.75,.24,1);--dock-gap:10px;position:fixed;left:var(--dock-center,50%);bottom:calc(var(--dock-offset,0px) + max(16px,env(safe-area-inset-bottom)));transform:translateX(-50%);max-width:var(--dock-width,calc(100vw - 16px));border:1px solid #dce5f1;border-radius:15px;background:#fff;color:var(--dock-ink);box-shadow:0 12px 38px #13295120,0 2px 6px #13295114;box-sizing:content-box;pointer-events:none;font:500 12px/1.35 ui-sans-serif,system-ui,-apple-system,sans-serif;transition:width 230ms var(--dock-ease),height 230ms var(--dock-ease);animation:dock-enter 230ms var(--dock-ease)}
-.dock-frame *{box-sizing:border-box}
-.dock-bar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px;width:max-content;max-width:calc(var(--dock-width,100vw - 16px) - 2px);padding:6px;pointer-events:auto;border-radius:inherit}
-.dock-group{display:flex;align-items:center;gap:2px;min-width:0}
-.dock-group+.dock-group{border-inline-start:1px solid var(--dock-line);padding-inline-start:5px}
-.dock-bar .dock-modes{gap:2px;padding:2px;border-radius:10px;background:#f1f5fb}
-.dock-bar button,.dock-popup-heading button{display:inline-flex;justify-content:center;align-items:center;gap:5px;min-width:30px;height:33px;padding:0 7px;border:0;border-radius:8px;background:transparent;color:var(--dock-muted);font:inherit;font-weight:650;white-space:nowrap;cursor:pointer;transition:background 190ms ease,color 190ms ease,box-shadow 190ms ease,transform 100ms ease}
-.dock-bar button:hover:not(:disabled),.dock-popup-heading button:hover{background:#edf3fe;color:#1d51bc}
-.dock-bar button:active:not(:disabled),.dock-popup-heading button:active{transform:scale(.96)}
-.dock-bar button:is([aria-pressed=true],[aria-expanded=true]){background:#e8f0ff;color:#1d51bc}
-.dock-bar .dock-modes button{height:29px}
-.dock-bar .dock-modes button[aria-pressed=true]{background:#fff;color:#204eb8;box-shadow:0 1px 4px #182d5026}
-.dock-bar button[data-primary]{background:#2458d3;color:#fff;padding-inline:11px}
-.dock-bar button[data-primary]:hover:not(:disabled){background:#1948ba;color:#fff}
-.dock-bar button:disabled{opacity:.42;cursor:default}
-.dock-bar button:focus-visible,.dock-popup-heading button:focus-visible{outline:2px solid #3674ff;outline-offset:1px}
-.dock-frame svg{flex:none}
-.dock-bar svg,.dock-popup-heading svg{width:16px;height:16px}
-.dock-bar .dock-brand{color:#234caa;letter-spacing:-.02em;font-weight:750;gap:6px}
-.dock-brand-mark{display:inline-grid;place-items:center;width:24px;height:24px;border:1px solid #d4e3ff;border-radius:8px;background:linear-gradient(145deg,#f0f5ff,#dce9ff);color:#275cdd}
-.dock-frame[data-geo-thinking] .dock-geo-cube{animation:dock-geo-think 2.8s ease-in-out infinite}
-.dock-frame[data-geo-thinking] .dock-geo-gaze{animation:dock-geo-scan 2.8s ease-in-out infinite}
-.dock-chip{font-variant-numeric:tabular-nums}
-.dock-bar .dock-status{padding-inline:7px;font:600 11px/1.2 ui-sans-serif,system-ui}
-.dock-status::before,.dock-indicator::before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:#239166}
-.dock-status[data-tone=busy]::before{animation:dock-pulse 1s ease-in-out infinite}
-.dock-status[data-tone=busy]::before,.dock-indicator::before{background:#4076ed}
-.dock-status[data-tone=warn]::before{background:#bf720c}
-.dock-status[data-tone=error]::before{background:#c52d49}
-.dock-indicator{display:inline-flex;gap:6px;align-items:center;padding-inline:6px;font-weight:680}
-.dock-pop-body{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:10px 12px}
-.dock-popup{position:absolute;z-index:1;left:50%;bottom:calc(100% + var(--dock-gap));transform:translate(-50%,6px) scale(.985);transform-origin:bottom center;display:flex;flex-direction:column;width:min(360px,var(--dock-width,calc(100vw - 16px)));max-height:min(435px,calc(var(--dock-height,100dvh) - 100% - 46px));border:1px solid #dce5f1;border-radius:15px;background:#fff;overflow:hidden;box-shadow:0 14px 38px #13295124,0 2px 7px #13295110;opacity:0;visibility:hidden;pointer-events:none;transition:opacity 190ms ease,transform 220ms var(--dock-ease),visibility 0s linear 220ms}
-.dock-popup[data-open]{opacity:1;visibility:visible;transform:translate(-50%,0) scale(1);pointer-events:auto;transition-delay:0s}
-.dock-popup-heading{display:flex;flex:none;align-items:center;justify-content:space-between;gap:8px;min-height:42px;padding:4px 8px 4px 13px;border-bottom:1px solid var(--dock-line)}
-.dock-popup-heading strong{display:flex;align-items:center;gap:7px;font-size:13px;letter-spacing:-.015em}
-.dock-popup-heading button{height:28px;min-width:28px;padding:0}
-.dock-pop-body>p:first-child{margin-top:0}
-.dock-frame [hidden]{display:none!important}
-@keyframes dock-enter{from{opacity:0;translate:0 8px}}
-@keyframes dock-pulse{50%{opacity:.48}}
-@keyframes dock-geo-think{0%,100%{transform:none}24%{transform:perspective(90px) translateY(-1px) rotate(-8deg) rotateY(-13deg)}50%{transform:translateY(-2px) rotate(-2deg)}76%{transform:perspective(90px) translateY(-1px) rotate(6deg) rotateY(12deg)}}
-@keyframes dock-geo-scan{0%,100%{transform:none}24%,34%{transform:translate(-2px,0)}65%,76%{transform:translate(1.5px,-1px)}}
-@media(max-width:550px){.dock-frame{bottom:calc(var(--dock-offset,0px) + max(8px,env(safe-area-inset-bottom)));--dock-gap:7px}.dock-bar{gap:3px;padding:5px}.dock-bar button{min-width:29px;padding-inline:5px}.dock-wide-label{display:none}.dock-status-text{max-width:80px;overflow:hidden;text-overflow:ellipsis}.dock-bar .dock-brand{gap:3px}}
-@media(prefers-reduced-motion:reduce){.dock-frame,.dock-frame *{animation:none!important;transition:none!important}}
-`;
-  function panelIcon(name) {
-    const paths = {
-      properties: '<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
-      ai: '<path d="m12 3 2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4L12 3Zm7-1 .8 2.2L22 5l-2.2.8L19 8l-.8-2.2L16 5l2.2-.8L19 2Z"/>',
-      send: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
-      zap: '<path d="m13 2-9 12h8l-1 8 9-12h-8z"/>'
-    };
-    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
-  }
-  const EDITOR_PANEL_DESIGN = `
-:host{--ep-ink:#202e44;--ep-muted:#62718a;--ep-line:rgba(111,135,174,.18);--ep-blue:#3269ee;--ep-surface:rgba(249,251,255,.93)}
-.editor-properties .section{gap:6px;padding:12px 12px;border-color:var(--ep-line);background:transparent}
-.editor-properties .content-heading{align-items:center;gap:8px;margin-bottom:9px}
-.editor-properties .content-heading strong{display:block;margin-top:3px;font-size:16px;font-weight:650;letter-spacing:-.45px;color:var(--ep-ink);line-height:1.25}
-.editor-properties .eyebrow{font-size:9px;font-weight:700;letter-spacing:1.65px;text-transform:uppercase;color:#7a89a2}
-.editor-properties label{grid-template-columns:88px minmax(0,1fr);gap:8px;margin:0;padding:5px 0;font-size:11px;color:#596981;align-items:center}
-.editor-properties input,.editor-properties select{min-width:0;min-height:32px;border:1px solid #dbe3f0;border-radius:8px;padding:6px 8px;background:rgba(255,255,255,.86);color:var(--ep-ink);font:11px/1.4 ui-sans-serif,system-ui,sans-serif;box-shadow:0 1px 2px #20386004}
-.editor-properties input:hover,.editor-properties select:hover{border-color:#b4c6e6}
-.editor-properties input[type=color]{width:100%;height:32px;padding:4px;cursor:pointer}
-.editor-properties input[type=color]::-webkit-color-swatch-wrapper{padding:0}
-.editor-properties input[type=color]::-webkit-color-swatch{border:0;border-radius:5px}
-.editor-properties .secondary-button{min-height:29px;padding:5px 9px;border:1px solid #d8e2f1;border-radius:8px;background:rgba(255,255,255,.75);color:#50627e;font-size:10px;box-shadow:0 1px 2px #263a5c05}
-.editor-properties .secondary-button:hover{border-color:#abc0e6;background:#fff;color:#245bd0}
-.editor-properties .secondary-button:disabled{opacity:.4;cursor:not-allowed}
-.editor-properties .muted,.editor-properties .hint{font-size:10px;line-height:1.5;color:var(--ep-muted)}
-.editor-properties .hint{padding:8px 12px;margin:0}
-.editor-properties .history-row{gap:6px;flex-wrap:wrap}
-.editor-properties .number{gap:7px}
-.theme-group-title{margin:14px 0 6px;padding-top:12px;border-top:1px solid var(--ep-line);font-size:9px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;color:#7a89a2}
-.appearance-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.appearance-heading a{color:var(--ep-blue);font-size:11px;text-decoration:underline;text-underline-offset:2px}
-.theme-swatches{display:flex;gap:4px}
-.theme-swatches i{display:block;width:15px;height:15px;border:1px solid var(--ep-line);border-radius:50%}
-.appearance-template{display:grid;gap:5px}
-.appearance-template p:empty{display:none}
-.visual-overrides{margin-top:5px;font-size:11px;color:var(--ep-muted)}
-.visual-overrides summary{cursor:pointer;padding:5px 0}
-.visual-overrides label{margin-top:4px}
-.editor-properties .live summary{font-size:11px;color:#71809a}
-[data-dock-popup=geo]{max-height:min(460px,calc(var(--dock-height,100dvh) - 100% - 46px))}
-[data-dock-popup=geo] .ai-panel{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:0;padding:10px 11px;background:linear-gradient(#f7faff,#fff);border:0}
-.ai-panel .content-heading{margin:0 4px 10px}
-.ai-panel .content-heading strong{font-size:21px}
-.ai-panel [data-ai-context]{flex:none;max-width:100%;margin:0 4px 10px;padding:7px 10px;border:1px solid #dce5f2;border-radius:8px;background:#ffffff70;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ai-chat-history{display:flex;flex-direction:column;gap:9px;min-height:0;max-height:245px;padding:3px 3px 10px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#c4d1e6 transparent}
-.ai-empty-state{display:grid;place-items:center;gap:13px;flex:none;margin:3px auto 1px;text-align:center}
-.ai-empty-state p{max-width:220px;margin:0;font-size:12px;line-height:1.6;color:#7a89a1}
-.ai-chat-history:has([data-ai-message-id]) .ai-empty-state{display:none}
-.ai-chat-message{display:block;flex:none;max-width:100%;padding:0 2px;border:0;border-radius:0;background:transparent;color:var(--ep-ink)}
-.ai-chat-message--user{align-self:stretch;max-width:100%;padding:0;border:0;border-radius:0;background:transparent;color:#26384f;box-shadow:none}
-.ai-chat-message__role{display:block;margin-bottom:5px;font-size:9px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;color:#7a89a1}
-.ai-chat-message--user .ai-chat-message__role{color:#76849b}
-.ai-chat-message p{font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;letter-spacing:-.1px}
-.ai-composer{position:relative;flex:none;display:flex;flex-direction:column;align-items:stretch;gap:0;padding:11px;border:1px solid #ffffffd9;border-radius:15px;background:linear-gradient(140deg,#fff9,#e8edf8d9);box-shadow:0 3px 12px #3c5b8d0a,inset 0 1px 0 #fff}
-.ai-composer:focus-within{border-color:#a8bff3;box-shadow:0 0 0 3px #3269ee0d}
-.ai-panel textarea{display:block;flex:none;min-height:35px;max-height:125px;margin:0;width:100%;padding:3px 2px 10px;resize:vertical;border:0;border-radius:0;background:transparent;box-shadow:none;font:13px/1.7 ui-sans-serif,system-ui,sans-serif;color:#26384f}
-.ai-panel textarea:focus-visible{outline:none}
-.ai-panel textarea::placeholder{color:#8a97ac}
-.ai-composer-footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.ai-composer-note{display:flex;align-items:center;gap:6px;color:#7b89a1;font-size:10px}
-.ai-composer-note svg{width:13px;height:13px}
-.ai-proposal-actions{display:flex;flex-wrap:wrap;gap:6px;padding:9px 0 2px;border-top:1px solid #dbe5f5}
-.ai-proposal-actions .secondary-button{min-height:29px;padding:5px 9px;border-radius:8px;background:#fff;color:#5c6f8d;font-size:10px;box-shadow:none}
-.ai-proposal-actions [data-ai-apply]{border-color:#3269ee;background:#3269ee;color:#fff}
-.ai-proposal-actions [data-ai-apply]:hover{background:#245bd0;color:#fff}
-.ai-composer [data-ai-send]{display:grid;place-items:center;min-width:35px;min-height:34px;width:35px;height:34px;padding:0;border:1px solid #2d5fdd;border-radius:10px;background:linear-gradient(150deg,#4d7dfa,#2f63e6);color:#fff;box-shadow:0 3px 7px #3269ee24}
-.ai-composer [data-ai-send]:hover{background:#2658d7;color:#fff}
-.ai-composer [data-ai-send] svg{width:20px;height:20px}
-.ai-composer [data-ai-send]:disabled{opacity:.4}
-.ai-status{flex:none;min-height:0;margin:0;padding:0 4px;font-size:11px;line-height:1.5;color:#647690}
-.ai-status:not(:empty){padding:8px 4px}
-.ai-proposal{display:grid;gap:6px;flex:none;max-height:190px;overflow:auto;margin:2px 2px 0;padding:0 0 1px;border:0;background:transparent;box-shadow:none}
-.ai-proposal .ai-chat-message__role{margin:0}
-.ai-proposal strong{font-size:12px;line-height:1.55;color:#314562}
-.ai-proposal ul{display:grid;gap:3px;margin:0;padding-left:16px;font-size:10px;line-height:1.55;color:#617493}
-.ai-proposal .muted{margin:0;font-size:10px;line-height:1.5}
-.ai-chat-message .ai-progress[data-ai-progress]{display:flex;align-items:center;gap:8px;margin-top:8px;padding:0;border:0;background:transparent;box-shadow:none}
-.ai-progress-current{min-width:0;font-size:11px;line-height:1.45;color:#526b98}
-.ai-progress[data-status=active] .ai-progress-current{background:linear-gradient(105deg,#526b98 0%,#526b98 35%,#d8e5ff 50%,#526b98 65%,#526b98 100%);background-size:240% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ep-status-shine 3s ease-in-out infinite}
-.ai-progress-elapsed{margin-left:auto;font-size:10px;color:#8a97ad;font-variant-numeric:tabular-nums}
-.ai-progress details{display:none}
-@keyframes ep-status-shine{to{background-position:-240% 0}}
-.editor-toolbar{border-radius:15px;background:rgba(249,251,255,.95);border-color:#fff;box-shadow:0 8px 30px #243d701c;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
-.editor-toolbar .modebar{gap:3px;padding:6px;background:#edf2fa75}
-.editor-toolbar .modebar button{border-radius:8px;border-color:transparent;background:transparent;color:#697a95}
-.editor-toolbar .modebar button.active{background:#fff;border-color:#d9e3f4;color:#3269ee}
-.editor-properties :is(button,input,select,summary):focus-visible{outline:2px solid #3269ee;outline-offset:3px}
-[data-dock-popup=geo] .ai-chat-message{padding:7px 8px;border-radius:8px;background:#fff;border:1px solid #e7edf7}
-[data-dock-popup=geo] .ai-chat-message--user{align-self:flex-end;background:#ebf2ff;border-color:#e2ecff}
-[data-dock-popup=geo] .ai-composer{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:4px 8px;padding:7px 8px}
-[data-dock-popup=geo] .ai-composer textarea{min-height:44px;padding:2px 1px;line-height:1.42}
-[data-dock-popup=geo] .ai-composer-footer{grid-column:2;grid-row:1;justify-content:flex-end;align-self:end;gap:4px}
-[data-dock-popup=geo] .ai-proposal-actions{grid-column:1/-1}
-[data-dock-popup=geo] .ai-composer [data-ai-cancel],[data-dock-popup=geo] .ai-composer [data-ai-retry]{min-width:auto;min-height:28px;padding:4px 8px;color:#325483;background:#fff}
-`;
-  class EditorHistory {
-    constructor(keyOf = JSON.stringify) {
-      this.keyOf = keyOf;
-      this.entries = [];
-      this.index = -1;
-      this.coalescing = false;
-    }
-    endGroup() {
-      this.coalescing = false;
-    }
-    reset(value) {
-      this.coalescing = false;
-      this.entries = [];
-      this.index = -1;
-      this.record(value);
-    }
-    record(value, coalesce = false) {
-      var _a;
-      const key = this.keyOf(value);
-      if (((_a = this.entries[this.index]) == null ? void 0 : _a.key) === key) {
-        this.entries[this.index].value = structuredClone(value);
-        if (!coalesce) this.coalescing = false;
-        return;
-      }
-      if (coalesce && this.coalescing && this.index > 0 && this.index === this.entries.length - 1) {
-        this.entries[this.index] = { value: structuredClone(value), key };
-        return;
-      }
-      this.coalescing = coalesce;
-      this.entries.splice(this.index + 1);
-      this.entries.push({ value: structuredClone(value), key });
-      while (this.entries.length > 50 || this.entries.length > 1 && this.entries.reduce((bytes, entry) => bytes + entry.key.length * 2, 0) > 8e6) this.entries.shift();
-      this.index = this.entries.length - 1;
-    }
-    canUndo() {
-      return this.index > 0;
-    }
-    canRedo() {
-      return this.index >= 0 && this.index < this.entries.length - 1;
-    }
-    undo() {
-      this.coalescing = false;
-      return this.canUndo() ? structuredClone(this.entries[--this.index].value) : void 0;
-    }
-    redo() {
-      this.coalescing = false;
-      return this.canRedo() ? structuredClone(this.entries[++this.index].value) : void 0;
-    }
-  }
-  const BUILDER_ALLOWED_TAGS = /* @__PURE__ */ new Set(["DIV", "SECTION", "HEADER", "H1", "H2", "H3", "H4", "P", "SPAN", "BR", "BUTTON", "IMG", "HR", "LABEL", "STRONG", "EM", "U", "A", "UL", "OL", "LI"]);
-  const BUILDER_SURVEY_INPUT_TAGS = /* @__PURE__ */ new Set(["INPUT", "TEXTAREA"]);
-  const BUILDER_ALLOWED_ATTRIBUTES = /* @__PURE__ */ new Set(["class", "id", "title", "role", "aria-label", "aria-live", "aria-hidden", "aria-pressed", "aria-required", "alt", "src", "href", "target", "rel", "width", "height", "type", "placeholder", "maxlength", "data-movcues-action-id", "data-movcues-content", "data-movcues-widget-type", "data-movcues-document-version", "data-movcues-node-id", "data-movcues-block-id", "data-movcues-sizing", "data-movcues-responsive-stack", "data-movcues-question-id", "data-movcues-question-type", "data-movcues-question-input", "data-movcues-option-id", "data-movcues-survey-action", "data-movcues-survey-controls", "data-movcues-survey-progress", "data-movcues-survey-progress-bar", "data-movcues-survey-step-id", "data-movcues-checklist-role", "data-movcues-checklist-item-id", "data-movcues-checklist-item-role", "data-movcues-checklist-view"]);
-  const BUILDER_BLOCKED_TAGS = /^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|FORM|INPUT|TEXTAREA|SELECT|VIDEO|AUDIO|SOURCE)$/i;
-  const BUILDER_UNSAFE_CSS = /@(?:import|charset|namespace|layer|supports|keyframes)\b|expression\s*\(|javascript\s*:|behavior\s*:|-moz-binding|(?:^|[;{}])\s*(?:animation|transition)\s*:|url\s*\(/i;
-  function builderImageUrlIsSafe(value) {
-    return !value || !/[\u0000-\u0020\u007f]/.test(value) && /^(https?:\/\/|data:image\/(?:png|gif|jpeg|webp);base64,|\/)/i.test(value);
-  }
-  function builderLinkUrlIsSafe(value) {
-    return !/[\u0000-\u001f\u007f]/.test(value) && /^(https?:\/\/|mailto:|tel:|\/|#|\?|\.\.?\/)/i.test(value.trim());
-  }
-  function builderInputTypeIsSafe(value) {
-    return ["text", "radio", "checkbox", "number"].includes(value.toLowerCase());
-  }
-  function safeScopedBuilderCss(input2) {
-    const css = input2.replace(/\/\*[\s\S]*?\*\//g, "").trim();
-    if (BUILDER_UNSAFE_CSS.test(css)) return null;
-    const rule2 = /([^{}]+)\{/g;
-    let match;
-    while ((match = rule2.exec(css)) !== null) {
-      const prelude = match[1].trim();
-      if (!prelude || prelude.startsWith("@")) continue;
-      if (prelude.split(",").some((selector2) => !selector2.trim().includes(".movcues-widget"))) return null;
-    }
-    return css;
-  }
-  const SOURCE_EDITABILITY = {
-    version: 1,
-    maxDepth: 8,
-    maxNodes: 120,
-    containers: ["div", "section", "header"],
-    components: ["h1", "h2", "h3", "h4", "p", "span", "label", "a", "ul", "ol", "button", "img", "hr"],
-    inline: ["span", "strong", "em", "u", "a", "br", "ul", "ol", "li"]
-  };
-  const idPattern = /^[A-Za-z][A-Za-z0-9_-]{2,63}$/;
-  const layouts = new Set(SOURCE_EDITABILITY.containers);
-  const components = new Set(SOURCE_EDITABILITY.components);
-  const inline = new Set(SOURCE_EDITABILITY.inline);
-  function sourceComponentKind(element) {
-    const a = element.attrs, role = a["data-movcues-checklist-role"];
-    if (a["data-movcues-block-id"] && element.children.some((child) => child.attrs["data-movcues-checklist-role"] || child.attrs["data-movcues-survey-controls"])) return "protected";
-    if (a["data-movcues-question-id"] || "data-movcues-survey-controls" in a || a["data-movcues-checklist-item-id"] || role && !["root", "items"].includes(role)) return "protected";
-    if (a["data-movcues-block-id"] || !layouts.has(element.tag)) return "component";
-    return "layout";
-  }
-  function sourceEditabilityErrors(root2, previous, questions) {
-    var _a;
-    const errors = [], ids = /* @__PURE__ */ new Set();
-    let count = 0;
-    const visit = (element, depth, parent) => {
-      if (++count > SOURCE_EDITABILITY.maxNodes || depth > SOURCE_EDITABILITY.maxDepth) {
-        errors.push("Editable source exceeds 120 components or 8 layout levels.");
-        return;
-      }
-      const kind = sourceComponentKind(element), a = element.attrs;
-      for (const key of ["data-movcues-node-id", "data-movcues-block-id"]) {
-        if (!(key in a)) continue;
-        if (!idPattern.test(a[key]) || ids.has(a[key])) errors.push(`Invalid or duplicate visual ID: ${a[key] || "(empty)"}.`);
-        ids.add(a[key]);
-      }
-      const required = kind === "layout" ? "data-movcues-node-id" : "data-movcues-block-id";
-      if (!a[required]) errors.push(`${element.tag} needs ${required} for live editing.`);
-      if (kind !== "layout" && !a["data-movcues-node-id"] && !((parent == null ? void 0 : parent.attrs["data-movcues-node-id"]) && parent.children.length === 1 && sourceComponentKind(parent) === "layout")) errors.push(`Component ${a[required] ?? element.tag} needs a node ID or a dedicated layout wrapper.`);
-      if (kind === "layout") {
-        if (!layouts.has(element.tag) || element.text.trim()) errors.push(`Layout ${a[required] ?? element.tag} has ambiguous mixed text; wrap text in a component.`);
-        element.children.forEach((child) => visit(child, depth + 1, element));
-      } else if (kind === "component") {
-        if (!components.has(element.tag) && !layouts.has(element.tag)) errors.push(`Unsupported editable component: ${element.tag}.`);
-        const checkInline = (child) => {
-          if (!inline.has(child.tag) || child.attrs["data-movcues-node-id"] || child.attrs["data-movcues-block-id"] || child.attrs["data-movcues-action-id"]) errors.push(`Component ${a[required]} contains a nested component; use a layout container.`);
-          child.children.forEach(checkInline);
-        };
-        element.children.forEach(checkInline);
-      }
-    };
-    if (!root2.attrs["data-movcues-node-id"] || sourceComponentKind(root2) !== "layout") errors.push("The widget root needs a layout node ID, without a block ID.");
-    visit(root2, 0);
-    if ((previous == null ? void 0 : previous.attrs["data-movcues-node-id"]) && root2.attrs["data-movcues-node-id"] !== previous.attrs["data-movcues-node-id"]) errors.push("The surviving widget root must preserve its node ID.");
-    const all = (element) => {
-      const result2 = [], pending = [element];
-      while (pending.length) {
-        const next = pending.pop();
-        result2.push(next);
-        pending.push(...next.children.slice().reverse());
-      }
-      return result2;
-    };
-    const visual = all(root2).flatMap((element) => [element.attrs["data-movcues-node-id"], element.attrs["data-movcues-block-id"]].filter(Boolean));
-    const functionalIds = all(root2).flatMap((element) => [element.attrs["data-movcues-action-id"], element.attrs["data-movcues-question-id"], element.attrs["data-movcues-checklist-item-id"]].filter(Boolean));
-    if (visual.some((id) => !idPattern.test(id) || functionalIds.includes(id))) errors.push("Visual IDs must be valid and distinct from functional action/question/task IDs.");
-    for (const element of all(root2)) {
-      const a = element.attrs, widgetType = root2.attrs["data-movcues-widget-type"];
-      if (Object.keys(a).some((key) => key.startsWith("data-movcues-checklist")) && widgetType !== "checklist") errors.push("Checklist markers are only valid in a Checklist.");
-      if (Object.keys(a).some((key) => key.startsWith("data-movcues-question") || key.startsWith("data-movcues-survey") || key === "data-movcues-option-id") && widgetType !== "survey") errors.push("Survey markers are only valid in a Survey.");
-      if (a["data-movcues-checklist-role"] && !["root", "title", "description", "items", "item", "progress", "launcher-label", "remaining-count", "completion-title", "completion-description", "completion-acknowledge", "collapse", "dismiss"].includes(a["data-movcues-checklist-role"])) errors.push("Unknown protected Checklist role.");
-    }
-    if (new Set(visual).size !== visual.length) errors.push("Source contains duplicate visual IDs, including protected components.");
-    if (questions) {
-      const elements = all(root2), groups = elements.filter((element) => element.attrs["data-movcues-question-id"]);
-      if (groups.length !== questions.length) errors.push("Survey questions must match the canonical question identities exactly.");
-      for (const question of questions) {
-        const group = groups.find((element) => element.attrs["data-movcues-question-id"] === question.id);
-        if (!group) continue;
-        const descendants = all(group);
-        if (question.type === "short_text" || question.type === "long_text") {
-          const inputs = descendants.filter((element) => "data-movcues-question-input" in element.attrs);
-          if (inputs.length !== 1 || inputs[0].tag !== (question.type === "short_text" ? "input" : "textarea") || inputs[0].attrs.maxlength !== String(question.maxLength ?? 1e4) || Boolean(inputs[0].attrs["aria-required"] === "true") !== Boolean(question.required)) errors.push(`Question ${question.id} must preserve its canonical text input, limit and required state.`);
-        } else {
-          const expected = question.type === "nps" ? Array.from({ length: 11 }, (_, index) => String(index)) : question.type === "rating" && question.min !== void 0 && question.max !== void 0 ? Array.from({ length: question.max - question.min + 1 }, (_, index) => String(index + question.min)) : (_a = question.options) == null ? void 0 : _a.map((option) => option.id);
-          const options = descendants.filter((element) => element.attrs["data-movcues-option-id"]);
-          if (expected && (options.length !== expected.length || expected.some((id) => options.filter((option) => option.tag === "button" && option.attrs["data-movcues-option-id"] === id).length !== 1))) errors.push(`Question ${question.id} must preserve its canonical answer options.`);
-        }
-      }
-      for (const option of elements.filter((element) => element.attrs["data-movcues-option-id"])) if (!groups.some((group) => all(group).includes(option))) errors.push("Survey options must remain inside a canonical question.");
-    }
-    if (previous) {
-      const next = all(root2), before = all(previous);
-      const functionalKeys = ["data-movcues-question-id", "data-movcues-question-type", "data-movcues-question-input", "data-movcues-option-id", "data-movcues-survey-action", "data-movcues-survey-controls", "data-movcues-checklist-item-id", "data-movcues-checklist-role", "data-movcues-checklist-item-role", "data-movcues-checklist-view", "type", "maxlength"];
-      const signature = (element) => ({ tag: element.tag, attrs: Object.fromEntries(functionalKeys.filter((key) => key in element.attrs).map((key) => [key, element.attrs[key]])), children: element.children.map(signature) });
-      for (const element of before) {
-        const a = element.attrs;
-        const marker = ["data-movcues-question-id", "data-movcues-checklist-item-id", "data-movcues-survey-controls"].find((key) => key in a);
-        if (marker) {
-          const matches22 = next.filter((value) => value.attrs[marker] === a[marker]);
-          if (matches22.length !== 1 || JSON.stringify(signature(matches22[0])) !== JSON.stringify(signature(element))) errors.push(`Protected ${marker} ${a[marker]} changed its functional structure.`);
-        }
-        const identity = a.id ? "id" : a["data-movcues-content"] ? "data-movcues-content" : marker;
-        if (!identity) continue;
-        const matches2 = next.filter((value) => value.attrs[identity] === a[identity]);
-        if (matches2.length !== 1) continue;
-        for (const key of ["data-movcues-node-id", "data-movcues-block-id"]) if (a[key] && matches2[0].attrs[key] !== a[key]) errors.push(`Surviving ${identity} ${a[identity]} must preserve ${key}=${a[key]}.`);
-      }
-    }
-    return [...new Set(errors)];
-  }
   function getDefaultExportFromCjs(x2) {
     return x2 && x2.__esModule && Object.prototype.hasOwnProperty.call(x2, "default") ? x2["default"] : x2;
   }
@@ -593,15 +85,15 @@
       if (!this.source) return "";
       let css = this.source;
       if (color == null) color = pico.isColorSupported;
-      let aside = (text2) => text2;
-      let mark = (text2) => text2;
-      let highlight = (text2) => text2;
+      let aside = (text) => text;
+      let mark = (text) => text;
+      let highlight = (text) => text;
       if (color) {
         let { bold, gray, red } = pico.createColors(true);
-        mark = (text2) => bold(red(text2));
-        aside = (text2) => gray(text2);
+        mark = (text) => bold(red(text));
+        aside = (text) => gray(text);
         if (terminalHighlight$1) {
-          highlight = (text2) => terminalHighlight$1(text2);
+          highlight = (text) => terminalHighlight$1(text);
         }
       }
       let lines = css.split(/\r?\n/);
@@ -1487,10 +979,10 @@
       });
       return result2;
     }
-    warn(result2, text2, opts = {}) {
+    warn(result2, text, opts = {}) {
       let data = { node: this };
       for (let i in opts) data[i] = opts[i];
-      return result2.warn(text2, data);
+      return result2.warn(text, data);
     }
   };
   var node = Node$5;
@@ -2005,12 +1497,12 @@
       this.loadAnnotation(css);
       this.inline = this.startWith(this.annotation, "data:");
       let prev = opts.map ? opts.map.prev : void 0;
-      let text2 = this.loadMap(opts.from, prev);
+      let text = this.loadMap(opts.from, prev);
       if (!this.mapFile && opts.from) {
         this.mapFile = opts.from;
       }
       if (this.mapFile) this.root = dirname$1(this.mapFile);
-      if (text2) this.text = text2;
+      if (text) this.text = text;
     }
     consumer() {
       if (!this.consumerCache) {
@@ -2018,20 +1510,20 @@
       }
       return this.consumerCache;
     }
-    decodeInline(text2) {
+    decodeInline(text) {
       let baseCharsetUri = /^data:application\/json;charset=utf-?8;base64,/;
       let baseUri = /^data:application\/json;base64,/;
       let charsetUri = /^data:application\/json;charset=utf-?8,/;
       let uri = /^data:application\/json,/;
-      let uriMatch = text2.match(charsetUri) || text2.match(uri);
+      let uriMatch = text.match(charsetUri) || text.match(uri);
       if (uriMatch) {
-        return decodeURIComponent(text2.substr(uriMatch[0].length));
+        return decodeURIComponent(text.substr(uriMatch[0].length));
       }
-      let baseUriMatch = text2.match(baseCharsetUri) || text2.match(baseUri);
+      let baseUriMatch = text.match(baseCharsetUri) || text.match(baseUri);
       if (baseUriMatch) {
-        return fromBase64(text2.substr(baseUriMatch[0].length));
+        return fromBase64(text.substr(baseUriMatch[0].length));
       }
-      let encoding = text2.slice("data:application/json;".length);
+      let encoding = text.slice("data:application/json;".length);
       encoding = encoding.slice(0, encoding.indexOf(","));
       throw new Error("Unsupported source map encoding " + encoding);
     }
@@ -3267,13 +2759,13 @@
       this.init(node2, token[2]);
       node2.source.end = this.getPosition(token[3] || token[2]);
       node2.source.end.offset++;
-      let text2 = token[1].slice(2, -2);
-      if (!text2.trim()) {
+      let text = token[1].slice(2, -2);
+      if (!text.trim()) {
         node2.text = "";
-        node2.raws.left = text2;
+        node2.raws.left = text;
         node2.raws.right = "";
       } else {
-        let match = text2.match(/^(\s*)([^]*\S)(\s*)$/);
+        let match = text.match(/^(\s*)([^]*\S)(\s*)$/);
         node2.text = match[2];
         node2.raws.left = match[1];
         node2.raws.right = match[3];
@@ -3676,18 +3168,18 @@
   let Container$2 = container;
   let { my: my$1 } = symbols;
   let Warning$2 = class Warning {
-    constructor(text2, opts = {}) {
+    constructor(text, opts = {}) {
       this.type = "warning";
-      this.text = text2;
+      this.text = text;
       if (opts.node && opts.node.source) {
         if (!opts.node[my$1]) {
           Container$2.rebuild(opts.node);
         }
-        let range2 = opts.node.rangeBy(opts);
-        this.line = range2.start.line;
-        this.column = range2.start.column;
-        this.endLine = range2.end.line;
-        this.endColumn = range2.end.column;
+        let range = opts.node.rangeBy(opts);
+        this.line = range.start.line;
+        this.column = range.start.column;
+        this.endLine = range.end.line;
+        this.endColumn = range.end.column;
       }
       for (let opt in opts) this[opt] = opts[opt];
     }
@@ -3724,13 +3216,13 @@
     toString() {
       return this.css;
     }
-    warn(text2, opts = {}) {
+    warn(text, opts = {}) {
       if (!opts.plugin) {
         if (this.lastPlugin && this.lastPlugin.postcssPlugin) {
           opts.plugin = this.lastPlugin.postcssPlugin;
         }
       }
-      let warning2 = new Warning$1(text2, opts);
+      let warning2 = new Warning$1(text, opts);
       this.messages.push(warning2);
       return warning2;
     }
@@ -4533,1031 +4025,27 @@
   postcss$1.Rule;
   postcss$1.Root;
   postcss$1.Node;
-  function sourceEditingCssErrors(css) {
-    let root2;
-    try {
-      root2 = postcss$1.parse(css);
-    } catch {
-      return ["Source CSS is not valid CSS."];
-    }
-    const errors = [];
-    root2.walkAtRules((rule2) => {
-      if (rule2.name.toLowerCase() !== "media") errors.push(`CSS @${rule2.name} is not supported.`);
-    });
-    root2.walkRules((rule2) => {
-      var _a;
-      if (((_a = rule2.parent) == null ? void 0 : _a.type) === "rule") errors.push("Nested CSS rules are not supported by live editing.");
-      for (const selector2 of rule2.selectors) {
-        if (!/^\.movcues-widget(?:\b|[.#:[>+~\s])/.test(selector2.trim())) errors.push(`Unscoped selector: ${selector2}`);
-        if (selector2.includes("::") || /#[A-Za-z_-]/.test(selector2) || selector2.length > 512) errors.push(`Editable selectors must use classes/attributes, without IDs or pseudo-elements: ${selector2}`);
-      }
-    });
-    root2.walkDecls((decl) => {
-      const property2 = decl.prop.toLowerCase(), value = decl.value.trim().toLowerCase();
-      if (/^(?:animation|transition)(?:-|$)/.test(property2) || ["behavior", "-moz-binding"].includes(property2) || /expression\s*\(|javascript\s*:|url\s*\(/i.test(value)) errors.push(`Unsafe or unsupported CSS declaration: ${property2}`);
-      if (property2 === "position" && /^(absolute|fixed)$/.test(value) || property2 === "order" && value !== "0" || property2 === "flex-direction" && value.includes("reverse") || property2 === "grid-auto-flow" && value.includes("dense") || property2 === "content" && !["normal", "none"].includes(value)) errors.push(`Visual ordering/layout is not supported for live editing: ${property2}: ${value}`);
-    });
-    return [...new Set(errors)];
-  }
-  class SourceStyles {
-    constructor(css, widget) {
-      this.widget = widget;
-      this.root = postcss$1.parse(css);
-    }
-    toString() {
-      return this.root.toString();
-    }
-    append(node2) {
-      this.root.append(node2);
-    }
-    responsiveStack(element, enabled) {
-      var _a;
-      if (!enabled) {
-        element.removeAttribute("data-movcues-responsive-stack");
-        return;
-      }
-      element.dataset.movcuesResponsiveStack = "true";
-      const identity = element.dataset.movcuesNodeId ? `data-movcues-node-id="${element.dataset.movcuesNodeId}"` : `data-movcues-block-id="${element.dataset.movcuesBlockId}"`;
-      const marker = `[${identity}][data-movcues-responsive-stack="true"]`;
-      const selector2 = element === this.widget ? `.movcues-widget${marker}` : `.movcues-widget ${marker}`;
-      let media = this.root.nodes.find((node2) => node2.type === "atrule" && node2.name === "media" && node2.params === "(max-width:480px)");
-      if (!media) {
-        media = postcss$1.atRule({ name: "media", params: "(max-width:480px)" });
-        this.root.append(media);
-      }
-      if ((_a = media.nodes) == null ? void 0 : _a.some((node2) => node2.type === "rule" && node2.selector === selector2)) return;
-      const rule2 = postcss$1.rule({ selector: selector2 });
-      rule2.append(postcss$1.decl({ prop: "display", value: "flex", important: true }), postcss$1.decl({ prop: "flex-direction", value: "column", important: true }));
-      media.append(rule2);
-    }
-    removeIdentities(ids) {
-      if (!ids.length) return;
-      this.root.walkRules((rule2) => {
-        const selectors = rule2.selectors.filter((selector2) => !ids.some((id) => ["node", "block"].some((key) => {
-          const marker = `[data-movcues-${key}-id="${id}"]`, count = selector2.split(marker).length - 1;
-          return count > 0 && (selector2 === `.movcues-widget ${marker.repeat(count)}` || selector2 === `.movcues-widget${marker.repeat(count)}`);
-        })));
-        if (!selectors.length) rule2.remove();
-        else if (selectors.length !== rule2.selectors.length) rule2.selectors = selectors;
-      });
-    }
-    active(rule2) {
-      let parent = rule2.parent;
-      while (parent && parent.type !== "root") {
-        if (parent.type === "atrule" && parent.name === "media" && typeof matchMedia === "function" && !matchMedia(parent.params).matches) return false;
-        if (parent.type === "atrule" && parent.name === "media" && typeof matchMedia !== "function") return false;
-        parent = parent.parent;
-      }
-      return true;
-    }
-    matches(rule2, element) {
-      try {
-        return rule2.selectors.some((selector2) => element.matches(selector2));
-      } catch {
-        throw new Error(`Cannot safely inspect CSS selector: ${rule2.selector}`);
-      }
-    }
-    value(element, property2) {
-      let value;
-      this.root.walkRules((rule2) => {
-        if (!this.active(rule2) || !this.matches(rule2, element)) return;
-        const declaration2 = document.createElement("span").style;
-        rule2.walkDecls((decl) => declaration2.setProperty(decl.prop, decl.value, decl.important ? "important" : ""));
-        value = declaration2.getPropertyValue(property2) || value;
-      });
-      if (!value && element.parentElement && ["color", "font-size", "font-weight", "line-height", "text-align"].includes(property2)) return this.value(element.parentElement, property2);
-      return value;
-    }
-    set(element, property2, value) {
-      var _a;
-      const rules = [];
-      this.root.walkRules((rule2) => {
-        if (this.matches(rule2, element)) rules.push(rule2);
-      });
-      const declares = (rule2) => rule2.nodes.some((node2) => node2.type === "decl" && (node2.prop === property2 || isShorthandFor(node2.prop, property2)));
-      const active = rules.filter((rule2) => this.active(rule2));
-      const responsive = active.filter((rule2) => {
-        var _a2;
-        return ((_a2 = rule2.parent) == null ? void 0 : _a2.type) === "atrule" && declares(rule2);
-      });
-      const scope = ((_a = responsive[responsive.length - 1]) == null ? void 0 : _a.parent) ?? this.root;
-      const scoped = active.filter((rule2) => rule2.parent === scope);
-      const key = element.dataset.movcuesBlockId ? "data-movcues-block-id" : "data-movcues-node-id", id = element.getAttribute(key);
-      const marker = `[${key}="${id}"]`;
-      const all = [this.widget, ...Array.from(this.widget.querySelectorAll("*"))];
-      const isolated = scoped.filter((rule2) => all.filter((candidate) => this.matches(rule2, candidate)).length === 1);
-      const declaring = active.filter(declares);
-      let target = declaring.length === 1 && isolated.includes(declaring[0]) ? declaring[0] : declaring.length === 0 ? isolated[isolated.length - 1] : void 0;
-      if (!target) {
-        const isDedicated = (rule2) => {
-          const count = rule2.selector.split(marker).length - 1;
-          return count > 0 && rule2.selector === (element === this.widget ? ".movcues-widget" : ".movcues-widget ") + marker.repeat(count);
-        };
-        target = scoped.find(isDedicated);
-        const specificityBound = Math.max(1, ...active.filter((rule2) => rule2 !== target).map((rule2) => (rule2.selector.match(/[.[:]/g) ?? []).length + 1));
-        const selector2 = (element === this.widget ? ".movcues-widget" : ".movcues-widget ") + marker.repeat(specificityBound);
-        if (target) target.selector = selector2;
-        else {
-          target = postcss$1.rule({ selector: selector2 });
-          scope.append(target);
-        }
-      }
-      let declaration2;
-      target.walkDecls(property2, (decl) => {
-        declaration2 = decl;
-      });
-      const important = active.some((rule2) => rule2.nodes.some((node2) => node2.type === "decl" && node2.important && (node2.prop === property2 || isShorthandFor(node2.prop, property2))));
-      if (declaration2) {
-        declaration2.value = value;
-        declaration2.important || (declaration2.important = important);
-      } else target.append(postcss$1.decl({ prop: property2, value, important }));
-    }
-  }
-  function isShorthandFor(shorthand, property2) {
-    return shorthand === "font" && (property2.startsWith("font-") || property2 === "line-height") || ["padding", "margin", "border", "background", "flex"].some((group) => shorthand === group && property2.startsWith(`${group}-`));
-  }
-  function remapSourceSelector(selector2, attribute, ids) {
-    for (const [before, after] of ids) for (const quote of ['"', "'", ""]) selector2 = selector2.split(`[${attribute}=${quote}${before}${quote}]`).join(`[${attribute}=${quote}${after}${quote}]`);
-    return selector2;
-  }
-  const ORDINARY_BUTTON_ACTIONS = [
-    { type: "dismiss", label: "Dismiss", contexts: ["widget", "guide"], requiredConfiguration: [], runtimeRequirement: "dismiss" },
-    { type: "next_step", label: "Next step", contexts: ["guide"], requiredConfiguration: [], runtimeRequirement: "guide_advance" },
-    { type: "previous_step", label: "Previous step", contexts: ["guide"], requiredConfiguration: [], runtimeRequirement: "guide_back" },
-    { type: "open_url", label: "Open URL", contexts: ["widget", "guide"], requiredConfiguration: ["url"], runtimeRequirement: "navigation" },
-    { type: "track_event", label: "Track event", contexts: ["widget", "guide"], requiredConfiguration: ["eventName"], runtimeRequirement: "analytics" }
-  ];
-  const ORDINARY_ACTION_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{2,63}$/;
-  function ordinaryButtonActionsFor(context) {
-    return ORDINARY_BUTTON_ACTIONS.filter((action) => action.contexts.includes(context));
-  }
-  function ordinaryButtonActionErrors(value, context) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return ["Action configuration is missing."];
-    const action = value;
-    const definition = ORDINARY_BUTTON_ACTIONS.find((candidate) => candidate.type === action.type);
-    if (!definition) return ["Action type is unsupported."];
-    if (!definition.contexts.includes(context)) return [`${definition.label} is only supported by Guides.`];
-    if (definition.type === "open_url" && (typeof action.url !== "string" || action.url.length > 2e3 || !/^https?:\/\//i.test(action.url))) return ["Open URL actions must use a complete HTTP(S) URL."];
-    if (definition.type === "track_event" && (typeof action.eventName !== "string" || !action.eventName.trim() || action.eventName.length > 200 || /[\u0000-\u001f\u007f]/.test(action.eventName))) return ["Track event actions require an event name of 1-200 characters."];
-    return [];
-  }
-  function resolveOrdinaryButtonAction(id, value, context) {
-    if (!ORDINARY_ACTION_ID_PATTERN.test(id) || ordinaryButtonActionErrors(value, context).length) return null;
-    const candidate = value;
-    if (candidate.id !== void 0 && candidate.id !== id) return null;
-    if (candidate.type === "open_url") return { id, type: "open_url", url: candidate.url };
-    if (candidate.type === "track_event") return { id, type: "track_event", eventName: candidate.eventName };
-    return { id, type: candidate.type };
-  }
-  function parse$1(html) {
-    const template = document.createElement("template");
-    template.innerHTML = html;
-    return template;
-  }
-  function validateSourceMarkup(operation, options) {
-    var _a, _b;
-    const errors = [];
-    if (operation.widthPx !== void 0 && (options.widgetType !== "modal" || !Number.isInteger(operation.widthPx) || operation.widthPx < 320 || operation.widthPx > 960)) errors.push("Modal width must be a whole number from 320 to 960px.");
-    if (operation.html.length > 1e5 || operation.css.length > 1e5) errors.push("Source proposal is too large.");
-    if (safeScopedBuilderCss(operation.css) === null) errors.push("Source CSS is unsafe or contains an unscoped selector.");
-    const template = parse$1(operation.html), elements = Array.from(template.content.querySelectorAll("*"));
-    for (const element of elements) {
-      if (!BUILDER_ALLOWED_TAGS.has(element.tagName) && !(options.survey && BUILDER_SURVEY_INPUT_TAGS.has(element.tagName))) errors.push(`Unsupported element: ${element.tagName.toLowerCase()}`);
-      for (const attribute of Array.from(element.attributes)) if (!BUILDER_ALLOWED_ATTRIBUTES.has(attribute.name) || /^on/i.test(attribute.name)) errors.push(`Unsupported attribute: ${attribute.name}`);
-      if (element instanceof HTMLImageElement && !builderImageUrlIsSafe(element.getAttribute("src") ?? "")) errors.push("Unsafe image URL.");
-      if (element instanceof HTMLAnchorElement && !builderLinkUrlIsSafe(element.getAttribute("href") ?? "")) errors.push("Unsafe link URL.");
-      if (element instanceof HTMLInputElement && !builderInputTypeIsSafe(element.type)) errors.push("Unsafe input type.");
-    }
-    const roots = elements.filter((element) => element.classList.contains("movcues-widget"));
-    if (roots.length !== 1) errors.push("Source HTML must contain exactly one .movcues-widget root.");
-    const topLevelElements = Array.from(template.content.children);
-    if (topLevelElements.length !== 1 || topLevelElements[0] !== roots[0] || Array.from(template.content.childNodes).some((node2) => {
-      var _a2;
-      return node2.nodeType === Node.TEXT_NODE && ((_a2 = node2.textContent) == null ? void 0 : _a2.trim());
-    })) errors.push("The .movcues-widget root must be the sole top-level element.");
-    if (((_a = roots[0]) == null ? void 0 : _a.dataset.movcuesWidgetType) !== options.widgetType) errors.push("The widget root type cannot be changed.");
-    if (roots[0] && !roots[0].dataset.movcuesDocumentVersion) errors.push("The widget root document version must be preserved.");
-    const ids = elements.map((element) => element.id).filter(Boolean);
-    if (new Set(ids).size !== ids.length) errors.push("Source HTML contains duplicate IDs.");
-    const buttons = elements.filter((element) => element instanceof HTMLButtonElement && !element.dataset.movcuesSurveyAction && !element.dataset.movcuesOptionId && !element.dataset.movcuesChecklistRole && !element.dataset.movcuesChecklistItemRole);
-    const actionIds = buttons.map((button) => button.dataset.movcuesActionId ?? "");
-    if (actionIds.some((value) => !ORDINARY_ACTION_ID_PATTERN.test(value)) || new Set(actionIds).size !== actionIds.length) errors.push("Every ordinary button needs one unique valid action ID.");
-    const bindings = Object.keys(operation.actionBindings);
-    if (bindings.length !== actionIds.length || actionIds.some((value) => !(value in operation.actionBindings))) errors.push("Button actions and action bindings must match exactly.");
-    if (buttons.some((button) => isRuntimeOwnedCloseControl(button, operation.actionBindings[button.dataset.movcuesActionId ?? ""]))) errors.push("Do not include an icon-only close button in authored HTML; the runtime supplies the dismiss control.");
-    for (const action of Object.values(operation.actionBindings)) errors.push(...ordinaryButtonActionErrors(action, options.guide ? "guide" : "widget"));
-    if (options.survey) {
-      for (const question of options.survey.questions) {
-        const matches2 = elements.filter((element) => element.dataset.movcuesQuestionId === question.id);
-        if (matches2.length !== 1 || matches2[0].dataset.movcuesQuestionType !== question.type) errors.push(`Survey question ${question.id} was changed or removed.`);
-      }
-      if (elements.filter((element) => element.hasAttribute("data-movcues-survey-controls")).length !== 1 || elements.filter((element) => element.dataset.movcuesSurveyAction === "submit").length !== 1) errors.push("Survey controls and submission must be preserved.");
-    }
-    if (options.checklist) {
-      const taskElements = elements.filter((element) => element.hasAttribute("data-movcues-checklist-item-id") || element.dataset.movcuesChecklistRole === "item");
-      const taskIds = taskElements.map((element) => element.dataset.movcuesChecklistItemId ?? "");
-      if (taskElements.some((element) => element.tagName !== "BUTTON" || element.dataset.movcuesChecklistRole !== "item")) errors.push("Checklist task components must use canonical button/item semantics.");
-      if (taskIds.length !== options.checklist.items.length || taskIds.some((id) => !options.checklist.items.some((item) => item.id === id))) errors.push("Checklist source task identities must match the canonical items exactly.");
-      for (const role of ["root", "title", "items", "progress", "launcher-label", "remaining-count", "completion-title", "completion-description", "completion-acknowledge"]) if (elements.filter((element) => element.dataset.movcuesChecklistRole === role).length !== 1) errors.push(`Checklist role ${role} must be preserved.`);
-      for (const item of options.checklist.items) if (elements.filter((element) => element.dataset.movcuesChecklistItemId === item.id).length !== 1) errors.push(`Checklist item ${item.id} must be preserved.`);
-    }
-    if (options.editable && roots[0]) errors.push(...sourceEditabilityErrors(sourceElement(roots[0]), options.previousHtml && parse$1(options.previousHtml).content.firstElementChild ? sourceElement(parse$1(options.previousHtml).content.firstElementChild) : void 0, (_b = options.survey) == null ? void 0 : _b.questions), ...sourceEditingCssErrors(operation.css));
-    return [...new Set(errors)];
-  }
-  function applySourceMarkup(builder, content, operation, options) {
-    const errors = validateSourceMarkup(operation, { ...options, editable: true, previousHtml: options.previousHtml ?? builder.html });
-    if (errors.length) throw new Error(errors.join(" "));
-    const previous = builder.projectData.movcues && typeof builder.projectData.movcues === "object" ? builder.projectData.movcues : {};
-    builder.html = operation.html;
-    builder.css = operation.css;
-    builder.projectData = { ...builder.projectData, movcues: { ...previous, authoringSurface: "source", sourceVersion: 1, sourceEditabilityVersion: SOURCE_EDITABILITY.version, actionBindings: structuredClone(operation.actionBindings) } };
-    const template = parse$1(operation.html), heading = template.content.querySelector('[data-movcues-content="heading"]'), body = template.content.querySelector('[data-movcues-content="body"]');
-    if (heading) content.heading = (heading.textContent ?? "").trim().slice(0, 500);
-    if (body) content.body = (body.textContent ?? "").trim().slice(0, 1e4);
-  }
-  function sourceContext(builder, guide) {
-    const movcues = builder.projectData.movcues && typeof builder.projectData.movcues === "object" ? builder.projectData.movcues : {};
-    return { html: builder.html, css: builder.css, authoringSurface: movcues.authoringSurface === "source" ? "source" : "onsite", actionBindings: structuredClone(movcues.actionBindings ?? {}), supportedActions: ordinaryButtonActionsFor(guide ? "guide" : "widget").map((action) => action.type) };
-  }
-  function isRuntimeOwnedCloseControl(button, binding) {
-    const icon = (button.textContent ?? "").replace(/\s+/g, "");
-    if (!/^(?:x|\u00d7|\u2715|\u2716)$/i.test(icon)) return false;
-    const accessibleName = `${button.getAttribute("aria-label") ?? ""} ${button.title}`;
-    return (binding == null ? void 0 : binding.type) === "dismiss" || /\b(?:close|dismiss)\b/i.test(accessibleName);
-  }
-  function aiDocumentContext(value) {
-    const clone = structuredClone(value);
-    const visit = (node2) => {
-      if (Array.isArray(node2)) {
-        node2.forEach(visit);
-        return;
-      }
-      if (!node2 || typeof node2 !== "object") return;
-      for (const [key, item] of Object.entries(node2)) {
-        if (key === "src" && typeof item === "string" && /^data:image\//i.test(item)) {
-          node2[key] = `[inline image data omitted from structured context; ${item.length} characters; preserve the image from source HTML]`;
-        } else visit(item);
-      }
-    };
-    visit(clone);
-    return clone;
-  }
-  function isSourceAuthored(builder) {
-    const movcues = builder == null ? void 0 : builder.projectData.movcues;
-    return Boolean(movcues && typeof movcues === "object" && movcues.authoringSurface === "source");
-  }
-  function sourceElement(element) {
-    return { tag: element.tagName.toLowerCase(), attrs: Object.fromEntries(Array.from(element.attributes, (attr) => [attr.name, attr.value])), text: Array.from(element.childNodes).filter((node2) => node2.nodeType === Node.TEXT_NODE).map((node2) => node2.textContent ?? "").join(""), children: Array.from(element.children, sourceElement) };
-  }
-  const controlNames = {
-    primaryButton: "primary",
-    secondaryButton: "secondary",
-    input: "input",
-    selection: "selection",
-    progress: "progress",
-    closeButton: "close",
-    checklistItem: "checklist-item",
-    navigation: "navigation"
-  };
-  function setVariable(element, name, value, unit = "") {
-    if (value !== void 0) element.style.setProperty(`--movcues-${name}`, `${value}${unit}`);
-  }
-  function applyThemeStyles(element, design, checklist = false) {
-    var _a;
-    const { background, foreground, primary, spacing, siteTheme } = design.theme;
-    setVariable(element, "bg", background);
-    setVariable(element, "fg", foreground);
-    setVariable(element, "primary", primary);
-    setVariable(element, "theme-spacing", spacing, "px");
-    if (!siteTheme) return;
-    const { colors, typography, radii, shadows } = siteTheme;
-    setVariable(element, "surface", colors.surface);
-    setVariable(element, "muted", colors.mutedText);
-    setVariable(element, "border", colors.border);
-    setVariable(element, "primary-fg", colors.primaryForeground);
-    setVariable(element, "font-body", typography.bodyFontFamily);
-    setVariable(element, "font-heading", typography.headingFontFamily);
-    setVariable(element, "theme-radius", radii.lg, "px");
-    setVariable(element, "button-radius", radii.md, "px");
-    const { x: x2, y, blur, spread, color } = shadows.md;
-    setVariable(element, "theme-shadow", `${x2}px ${y}px ${blur}px ${spread}px ${color}`);
-    if (!checklist || siteTheme.version === 2) {
-      setVariable(element, "font-body-size", typography.bodyFontSize, "px");
-      setVariable(element, "font-heading-size", typography.headingFontSize, "px");
-      setVariable(element, "font-body-weight", typography.bodyFontWeight);
-      setVariable(element, "font-heading-weight", typography.headingFontWeight);
-      setVariable(element, "font-body-line-height", typography.bodyLineHeight);
-      setVariable(element, "font-heading-line-height", typography.headingLineHeight);
-    }
-    if (siteTheme.version !== 2) return;
-    element.dataset.movcuesTheme = "2";
-    setVariable(element, "survey-body-size", typography.bodyFontSize, "px");
-    if (siteTheme.motion === "off") element.dataset.movcuesMotion = "off";
-    setVariable(element, "focus", siteTheme.focusColor ?? colors.primary);
-    if (siteTheme.width !== void 0) {
-      element.dataset.movcuesThemedWidth = "";
-      setVariable(element, "theme-width", siteTheme.width, "px");
-    }
-    for (const control of Object.keys(controlNames)) {
-      const settings = (_a = siteTheme.shared) == null ? void 0 : _a[control];
-      if (!settings) continue;
-      const name = controlNames[control];
-      setVariable(element, `${name}-radius`, settings.radius, "px");
-      setVariable(element, `${name}-height`, settings.minHeight, "px");
-      setVariable(element, `${name}-bg`, settings.background);
-      setVariable(element, name === "primary" ? "primary-fg" : `${name}-fg`, settings.foreground);
-    }
-  }
-  function styleRuntimeClose(button, theme) {
-    var _a;
-    const control = (theme == null ? void 0 : theme.version) === 2 ? (_a = theme.shared) == null ? void 0 : _a.closeButton : void 0;
-    if ((theme == null ? void 0 : theme.version) !== 2) return;
-    button.style.minHeight = `${(control == null ? void 0 : control.minHeight) ?? 24}px`;
-    button.style.minWidth = button.style.minHeight;
-    button.style.borderRadius = `${(control == null ? void 0 : control.radius) ?? 7}px`;
-    button.style.background = (control == null ? void 0 : control.background) ?? "transparent";
-    button.style.color = (control == null ? void 0 : control.foreground) ?? theme.colors.text;
-  }
-  const THEME_RUNTIME_CSS = `
-  .card[data-movcues-theme="2"]:not(.builder-card) {
-    padding:var(--movcues-theme-spacing,18px);border-radius:var(--movcues-theme-radius);border-color:var(--movcues-border);
-    box-shadow:var(--movcues-theme-shadow);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
-  }
-  [data-movcues-theme="2"] .legacy-content h2,
-  .movcues-widget[data-movcues-theme="2"] :is([data-movcues-checklist-role="title"],[data-movcues-checklist-role="completion-title"]){
-    font:var(--movcues-font-heading-weight) var(--movcues-font-heading-size)/var(--movcues-font-heading-line-height) var(--movcues-font-heading);
-  }
-  .movcues-widget[data-movcues-theme="2"] :is([data-movcues-checklist-role="description"],[data-movcues-checklist-role="completion-description"]){
-    font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
-  }
-  .card[data-movcues-theme="2"] :is(.legacy-content,.builder-content) {overflow-wrap:anywhere}
-  .card[data-movcues-theme="2"]:not(.banner) .builder-content > .movcues-widget {max-height:calc(100dvh - 32px);overflow:auto;scrollbar-width:thin}
-  :where([data-movcues-theme="2"]) :is(button,input,textarea,select,[tabindex]):focus-visible {
-    outline:2px solid var(--movcues-focus);outline-offset:2px;
-  }
-  :where([data-movcues-theme="2"]) .legacy-content .primary {min-height:var(--movcues-primary-height,32px);border-radius:var(--movcues-primary-radius,var(--movcues-button-radius));background:var(--movcues-primary-bg,var(--movcues-primary));color:var(--movcues-primary-fg)}
-  :where([data-movcues-theme="2"]) .legacy-content .secondary {min-height:var(--movcues-secondary-height,32px);border-radius:var(--movcues-secondary-radius,var(--movcues-button-radius));background:var(--movcues-secondary-bg,transparent);color:var(--movcues-secondary-fg,inherit)}
-  [data-movcues-theme="2"] .movcues-widget .movcues-survey-input {
-    min-height:var(--movcues-input-height,36px);border-color:var(--movcues-border);border-radius:var(--movcues-input-radius,6px);
-    background:var(--movcues-input-bg,var(--movcues-surface));color:var(--movcues-input-fg,var(--movcues-fg));
-  }
-  [data-movcues-theme="2"] .movcues-widget textarea.movcues-survey-input {min-height:max(68px,var(--movcues-input-height,36px))}
-  [data-movcues-theme="2"] .movcues-widget .movcues-survey-option {
-    min-height:var(--movcues-selection-height,36px);border-color:var(--movcues-border);border-radius:var(--movcues-selection-radius,6px);
-    background:var(--movcues-selection-bg,var(--movcues-surface));color:var(--movcues-selection-fg,var(--movcues-fg));
-  }
-  [data-movcues-theme="2"] .movcues-widget .movcues-survey-option.is-selected {
-    border-color:var(--movcues-primary);background:var(--movcues-primary);color:var(--movcues-primary-fg);
-  }
-  [data-movcues-theme="2"] .movcues-widget [data-movcues-survey-action],.card[data-movcues-theme="2"] > footer .secondary {
-    min-height:var(--movcues-navigation-height,36px);border-radius:var(--movcues-navigation-radius,var(--movcues-button-radius));border-color:var(--movcues-border);
-    background:var(--movcues-navigation-bg,var(--movcues-surface));color:var(--movcues-navigation-fg,var(--movcues-fg));
-  }
-  [data-movcues-theme="2"] .movcues-widget [data-movcues-survey-progress-bar],
-  .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-track {
-    height:var(--movcues-progress-height,4px);border-radius:var(--movcues-progress-radius,4px);background:var(--movcues-progress-bg,var(--movcues-border));
-  }
-  [data-movcues-theme="2"] .movcues-widget [data-movcues-survey-progress-bar],
-  .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-fill {
-    background:var(--movcues-progress-fg,var(--movcues-primary));
-  }
-  .movcues-widget[data-movcues-theme="2"] .movcues-checklist__item {
-    min-height:var(--movcues-checklist-item-height,36px);border-radius:var(--movcues-checklist-item-radius,var(--movcues-button-radius));
-    background:var(--movcues-checklist-item-bg,var(--movcues-surface));color:var(--movcues-checklist-item-fg,var(--movcues-fg));
-  }
-  .movcues-widget[data-movcues-themed-width]:where(:not(:has([data-movcues-checklist-view="launcher"].is-active))) {
-    min-width:0;width:var(--movcues-theme-width,360px);
-  }
-  .movcues-widget[data-movcues-theme="2"] [data-movcues-checklist-role="dismiss"] {
-    min-height:var(--movcues-close-height,24px);border-radius:var(--movcues-close-radius,var(--movcues-button-radius));
-    background:var(--movcues-close-bg,transparent);color:var(--movcues-close-fg,var(--movcues-fg));
-  }
-  [data-movcues-motion="off"] *,[data-movcues-motion="off"]::after {animation:none!important;transition:none!important}
-  @media(prefers-reduced-motion:reduce){[data-movcues-theme="2"] *,[data-movcues-theme="2"]::after{animation:none!important;transition:none!important}}
-`;
-  function mountBuilderContent(root2, card, builder, callbacks, allowSurveyInputs = false, actionContext = "widget") {
-    const html = sanitizeBuilderHtml(builder.html, allowSurveyInputs);
-    const css = safeBuilderCss(builder.css);
-    if (!html || css === null) return false;
-    let style = root2.querySelector("style[data-movcues-builder-style]");
-    if (!style) {
-      style = document.createElement("style");
-      style.dataset.movcuesBuilderStyle = "";
-      root2.appendChild(style);
-    }
-    style.textContent = `${css}
-${ISOLATION_CSS}`;
-    const content = document.createElement("div");
-    content.className = "builder-content";
-    content.dataset.movcuesBuilderSurface = "";
-    content.append(...html);
-    card.appendChild(content);
-    card.classList.add("builder-card");
-    card.addEventListener("click", (event) => {
-      var _a, _b;
-      const target = event.target instanceof Element ? event.target.closest("[data-movcues-action-id]") : null;
-      if (!target || !card.contains(target)) return;
-      const actionId = target.dataset.movcuesActionId;
-      if (actionId === "primary") callbacks.onPrimary();
-      else if (actionId === "secondary") callbacks.onSecondary();
-      else {
-        const action = findOnsiteAction(builder, actionId ?? "", actionContext);
-        if (action) (_b = callbacks.onActionId) == null ? void 0 : _b.call(callbacks, action, ((_a = target.textContent) == null ? void 0 : _a.trim()) ?? "");
-      }
-    });
-    return true;
-  }
-  const ISOLATION_CSS = `[data-movcues-builder-surface]{position:relative;overflow:visible;contain:layout style}[data-movcues-builder-surface]>.movcues-widget{position:relative!important;inset:auto!important}`;
-  function sanitizeBuilderHtml(input2, allowSurveyInputs = false) {
-    const template = document.createElement("template");
-    template.innerHTML = input2;
-    for (const element of Array.from(template.content.querySelectorAll("*"))) {
-      const allowedTag = BUILDER_ALLOWED_TAGS.has(element.tagName) || allowSurveyInputs && BUILDER_SURVEY_INPUT_TAGS.has(element.tagName);
-      if (!allowedTag) {
-        if (BUILDER_BLOCKED_TAGS.test(element.tagName)) element.remove();
-        else element.replaceWith(...Array.from(element.childNodes));
-        continue;
-      }
-      for (const attribute of Array.from(element.attributes)) {
-        const name = attribute.name.toLowerCase();
-        if (!BUILDER_ALLOWED_ATTRIBUTES.has(name) || name.startsWith("on") || /javascript\s*:/i.test(attribute.value)) element.removeAttribute(attribute.name);
-      }
-      const action = element.getAttribute("data-movcues-action-id");
-      if (action && action !== "primary" && action !== "secondary" && !/^[A-Za-z][A-Za-z0-9_-]{2,63}$/.test(action)) element.removeAttribute("data-movcues-action-id");
-      const surveyAction = element.getAttribute("data-movcues-survey-action");
-      if (surveyAction && surveyAction !== "back" && surveyAction !== "next" && surveyAction !== "submit") element.removeAttribute("data-movcues-survey-action");
-      if (element.tagName === "IMG") {
-        const source = element.getAttribute("src") ?? "";
-        if (!builderImageUrlIsSafe(source)) element.removeAttribute("src");
-      }
-      if (element.hasAttribute("src") && element.tagName !== "IMG") element.removeAttribute("src");
-      if (element.tagName === "A") {
-        const href = element.getAttribute("href") ?? "";
-        if (!builderLinkUrlIsSafe(href)) element.removeAttribute("href");
-        const target = element.getAttribute("target");
-        if (target && target !== "_blank" && target !== "_self") element.removeAttribute("target");
-        if (target === "_blank") element.setAttribute("rel", "noopener noreferrer");
-      } else {
-        element.removeAttribute("href");
-        element.removeAttribute("target");
-        element.removeAttribute("rel");
-      }
-      if (element.tagName === "INPUT") {
-        const type = (element.getAttribute("type") ?? "text").toLowerCase();
-        if (!builderInputTypeIsSafe(type)) element.setAttribute("type", "text");
-      }
-    }
-    const root2 = template.content.querySelector(".movcues-widget");
-    if (!root2) return null;
-    for (const slot of ["primary", "secondary"]) {
-      const actions = Array.from(template.content.querySelectorAll(`[data-movcues-action-id="${slot}"]`));
-      actions.slice(1).forEach((action) => action.remove());
-    }
-    return Array.from(template.content.childNodes);
-  }
-  function findOnsiteAction(builder, id, context) {
-    const movcues = builder.projectData.movcues;
-    const bindings = movcues && typeof movcues === "object" ? movcues.actionBindings : null;
-    const candidate = bindings && typeof bindings === "object" ? bindings[id] : null;
-    const action = resolveOrdinaryButtonAction(id, candidate, context);
-    if ((action == null ? void 0 : action.type) === "open_url" && !builderLinkUrlIsSafe(action.url)) return null;
-    return action;
-  }
-  function safeBuilderCss(input2) {
-    return safeScopedBuilderCss(input2);
-  }
-  class StackingContextResolver {
-    resolve(element) {
-      if (!element) return { element: null, zIndex: 0, chain: [] };
-      const chain = [];
-      let current = element;
-      while (current && current !== document.documentElement) {
-        const style = getComputedStyle(current);
-        chain.push({ element: current, zIndex: numericZIndex(style.zIndex), createsStackingContext: createsStackingContext(style) });
-        current = current.parentElement;
-      }
-      const outermost = [...chain].reverse().find((entry) => entry.createsStackingContext);
-      return { element: (outermost == null ? void 0 : outermost.element) ?? null, zIndex: (outermost == null ? void 0 : outermost.zIndex) ?? 0, chain };
-    }
-  }
-  function numericZIndex(value) {
-    if (!value || value === "auto") return null;
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? Math.trunc(parsed) : null;
-  }
-  function createsStackingContext(style) {
-    const position = style.position;
-    if ((position === "absolute" || position === "relative") && numericZIndex(style.zIndex) !== null || position === "fixed" || position === "sticky") return true;
-    if (Number.parseFloat(style.opacity || "1") < 1) return true;
-    if (property(style, "transform") !== "none" || property(style, "filter") !== "none" || property(style, "perspective") !== "none") return true;
-    if (style.isolation === "isolate" || !!style.mixBlendMode && style.mixBlendMode !== "normal") return true;
-    const contain = property(style, "contain");
-    if (/(^|\s)(layout|paint|strict|content)(\s|$)/.test(contain)) return true;
-    const willChange = property(style, "willChange").split(",").map((value) => value.trim());
-    return willChange.some((value) => ["transform", "opacity", "filter", "perspective", "contain"].includes(value));
-  }
-  function property(style, name) {
-    return (style[name] || "none").trim();
-  }
-  const ALWAYS_ON_TOP_Z_INDEX = 2147483e3;
-  const SAFE_DEFAULT_Z_INDEX = 1;
-  class LayerManager {
-    constructor(resolver = new StackingContextResolver(), findTarget2 = findUniqueTarget) {
-      this.resolver = resolver;
-      this.findTarget = findTarget2;
-    }
-    resolve(options) {
-      if (!options.layer) {
-        if (options.legacyZIndex !== void 0) return { zIndex: options.legacyZIndex, mode: "legacy", context: null };
-        return { zIndex: ALWAYS_ON_TOP_Z_INDEX, mode: "legacy", context: null };
-      }
-      const layer = options.layer;
-      if (layer.mode === "always_on_top") return { zIndex: ALWAYS_ON_TOP_Z_INDEX, mode: layer.mode, context: null };
-      if (layer.mode === "custom") return { zIndex: layer.zIndex, mode: layer.mode, context: null };
-      if (layer.mode === "relative") {
-        const reference = this.findTarget(layer.target);
-        if (!reference) {
-          const automatic = this.auto(options.targetElement);
-          return { ...automatic, mode: layer.mode, fallback: "relative_target_missing" };
-        }
-        const context = this.resolver.resolve(reference);
-        return { zIndex: bounded(context.zIndex + (layer.relation === "above" ? 1 : -1)), mode: layer.mode, context };
-      }
-      return this.auto(options.targetElement);
-    }
-    auto(targetElement) {
-      const context = this.resolver.resolve(targetElement ?? null);
-      return { zIndex: targetElement ? bounded(context.zIndex + 1) : SAFE_DEFAULT_Z_INDEX, mode: "auto", context };
-    }
-    apply(host, options) {
-      let observers = [];
-      let active = true;
-      let frameId = null;
-      let last;
-      const disconnect = () => {
-        observers.forEach((observer) => observer.disconnect());
-        observers = [];
-      };
-      const refresh = () => {
-        var _a, _b, _c;
-        if (!active) return last;
-        if (frameId !== null) {
-          cancelAnimationFrame(frameId);
-          frameId = null;
-        }
-        disconnect();
-        const resolution = this.resolve(options);
-        last = resolution;
-        const zIndex = String(resolution.zIndex);
-        if (host.style.zIndex !== zIndex) host.style.zIndex = zIndex;
-        if (resolution.fallback) {
-          if (host.dataset.movcuesLayerFallback !== resolution.fallback) host.dataset.movcuesLayerFallback = resolution.fallback;
-        } else if (host.dataset.movcuesLayerFallback) delete host.dataset.movcuesLayerFallback;
-        const dynamicLayer = ((_a = options.layer) == null ? void 0 : _a.mode) === "auto" || ((_b = options.layer) == null ? void 0 : _b.mode) === "relative";
-        const watched = dynamicLayer ? ((_c = options.layer) == null ? void 0 : _c.mode) === "relative" ? this.findTarget(options.layer.target) : options.targetElement : null;
-        if (watched && typeof MutationObserver !== "undefined") {
-          const observer = new MutationObserver(() => scheduleRefresh());
-          for (let element = watched; element; element = element.parentElement) {
-            observer.observe(element, { attributes: true, attributeFilter: ["class", "style", "hidden"] });
-            if (element.parentElement) observer.observe(element.parentElement, { childList: true });
-          }
-          observers.push(observer);
-        }
-        return resolution;
-      };
-      const scheduleRefresh = () => {
-        if (!active || frameId !== null) return;
-        frameId = requestAnimationFrame(() => {
-          frameId = null;
-          refresh();
-        });
-      };
-      refresh();
-      return {
-        refresh,
-        destroy: () => {
-          active = false;
-          disconnect();
-          if (frameId !== null) cancelAnimationFrame(frameId);
-          frameId = null;
-        }
-      };
-    }
-  }
-  function findUniqueTarget(target) {
-    for (const selector2 of [target.primarySelector, ...target.fallbackSelectors]) {
-      try {
-        const matches2 = document.querySelectorAll(selector2);
-        if (matches2.length === 1) return matches2[0];
-      } catch {
-      }
-    }
-    return null;
-  }
-  function bounded(value) {
-    return Math.max(-2147483648, Math.min(2147483647, value));
-  }
-  class ChecklistRenderer {
-    constructor() {
-      this.host = null;
-    }
-    render(checklist, callbacks, forceLauncher = false) {
-      this.destroy();
-      const nodes = sanitizeBuilderHtml(checklist.definition.builder.html);
-      const css = safeBuilderCss(checklist.definition.builder.css);
-      if (!nodes || css === null) return false;
-      this.host = document.createElement("div");
-      this.host.dataset.movcuesChecklist = checklist.id;
-      const side = checklist.definition.behavior.position === "bottom-left" ? "left:16px" : "right:16px";
-      const zIndex = forceLauncher ? ALWAYS_ON_TOP_Z_INDEX - 1 : ALWAYS_ON_TOP_Z_INDEX + 1;
-      this.host.style.cssText = `position:fixed;bottom:16px;${side};z-index:${zIndex};pointer-events:auto`;
-      const root2 = this.host.attachShadow({ mode: "open" });
-      const style = document.createElement("style");
-      style.textContent = `:host{all:initial}.surface{position:relative;pointer-events:auto}.surface>.movcues-widget{position:relative!important;inset:auto!important}${css}${THEME_RUNTIME_CSS}`;
-      root2.appendChild(style);
-      const surface = document.createElement("div");
-      surface.className = "surface";
-      surface.append(...nodes);
-      root2.appendChild(surface);
-      const authoredRoot = surface.querySelector('[data-movcues-checklist-role="root"]');
-      if (!authoredRoot || surface.querySelectorAll('[data-movcues-checklist-role="root"]').length !== 1) {
-        this.destroy();
-        return false;
-      }
-      const design = checklist.definition.design;
-      if (design) applyThemeStyles(authoredRoot, design, true);
-      const requiredRoles = ["title", "description", "progress", "items", "launcher-label", "remaining-count", "completion-title", "completion-description", "completion-acknowledge"];
-      const requiredViews = ["expanded", "launcher", "completion"];
-      if (requiredRoles.some((role) => authoredRoot.querySelectorAll(`[data-movcues-checklist-role="${role}"]`).length !== 1) || requiredViews.some((view2) => authoredRoot.querySelectorAll(`[data-movcues-checklist-view="${view2}"]`).length !== 1)) {
-        this.destroy();
-        return false;
-      }
-      const itemElements = /* @__PURE__ */ new Map();
-      for (const element of Array.from(authoredRoot.querySelectorAll("[data-movcues-checklist-item-id]"))) {
-        const id = element.dataset.movcuesChecklistItemId;
-        if (!id || itemElements.has(id) || element.querySelectorAll('[data-movcues-checklist-item-role="state"]').length !== 1 || element.querySelectorAll('[data-movcues-checklist-item-role="title"]').length !== 1 || element.querySelectorAll('[data-movcues-checklist-item-role="description"]').length !== 1) {
-          this.destroy();
-          return false;
-        }
-        itemElements.set(id, element);
-      }
-      if (checklist.definition.items.some((item) => !itemElements.has(item.id)) || itemElements.size !== checklist.definition.items.length) {
-        this.destroy();
-        return false;
-      }
-      const cellDocument = authoredRoot.dataset.movcuesDocumentVersion === "4";
-      setText(authoredRoot, "title", checklist.definition.title);
-      setText(authoredRoot, "description", checklist.definition.description ?? "");
-      if (!cellDocument) setText(authoredRoot, "launcher-label", checklist.definition.title);
-      setText(authoredRoot, "completion-title", checklist.definition.completionMessage.title);
-      setText(authoredRoot, "completion-description", checklist.definition.completionMessage.description ?? "");
-      setText(authoredRoot, "completion-acknowledge", checklist.definition.completionMessage.acknowledgeLabel);
-      authoredRoot.querySelectorAll('[data-movcues-checklist-role="dismiss"]').forEach((element) => {
-        element.hidden = !checklist.definition.behavior.dismissible;
-      });
-      const completed = new Set(checklist.progress.completedItemIds);
-      const remaining = checklist.definition.items.length - completed.size;
-      authoredRoot.style.setProperty("--movcues-checklist-progress", `${checklist.definition.items.length ? completed.size / checklist.definition.items.length * 100 : 0}%`);
-      setText(authoredRoot, "progress", `${completed.size} of ${checklist.definition.items.length} complete`);
-      setText(authoredRoot, "remaining-count", checklist.definition.behavior.showRemainingCount ? String(remaining) : "");
-      const container2 = authoredRoot.querySelector('[data-movcues-checklist-role="items"]');
-      if (!container2) {
-        this.destroy();
-        return false;
-      }
-      checklist.definition.items.forEach((item, index) => {
-        var _a;
-        const element = itemElements.get(item.id);
-        if (!cellDocument) container2.appendChild(element);
-        const state = ((_a = checklist.progress.items[index]) == null ? void 0 : _a.state) ?? "locked";
-        element.dataset.state = state;
-        element.setAttribute("aria-disabled", state === "locked" ? "true" : "false");
-        setText(element, "title", item.title, true);
-        setText(element, "description", item.description ?? "", true);
-      });
-      const view = checklist.progress.complete ? "completion" : forceLauncher || checklist.progress.collapsed ? "launcher" : "expanded";
-      authoredRoot.querySelectorAll("[data-movcues-checklist-view]").forEach((element) => element.classList.toggle("is-active", element.dataset.movcuesChecklistView === view));
-      authoredRoot.addEventListener("click", (event) => {
-        var _a;
-        const target = event.target instanceof Element ? event.target : null;
-        if (!target) return;
-        const item = target.closest("[data-movcues-checklist-item-id]");
-        if (item && item.dataset.state !== "locked") {
-          callbacks.onItemClick(item.dataset.movcuesChecklistItemId);
-          return;
-        }
-        const role = (_a = target.closest("[data-movcues-checklist-role]")) == null ? void 0 : _a.dataset.movcuesChecklistRole;
-        if (role === "launcher-label" || target.closest('[data-movcues-checklist-view="launcher"]')) callbacks.onOpen();
-        else if (role === "collapse") callbacks.onCollapse();
-        else if (role === "completion-acknowledge") callbacks.onAcknowledge();
-        else if (role === "dismiss") callbacks.onDismiss();
-      });
-      document.documentElement.appendChild(this.host);
-      return true;
-    }
-    destroy() {
-      var _a;
-      (_a = this.host) == null ? void 0 : _a.remove();
-      this.host = null;
-    }
-  }
-  function setText(root2, role, value, itemRole = false) {
-    const attribute = itemRole ? "data-movcues-checklist-item-role" : "data-movcues-checklist-role";
-    const element = root2.querySelector(`[${attribute}="${role}"]`);
-    if (element) element.textContent = value;
-  }
-  const esc = (value) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  class ChecklistEditor {
-    constructor(root2, definition, references, options) {
-      var _a, _b, _c;
-      this.root = root2;
-      this.definition = definition;
-      this.references = references;
-      this.options = options;
-      this.renderer = new ChecklistRenderer();
-      this.step = document.createElement("div");
-      this.task = document.createElement("div");
-      this.tools = document.createElement("div");
-      this.style = document.createElement("style");
-      this.view = "expanded";
-      this.preview = false;
-      this.completed = /* @__PURE__ */ new Set();
-      this.sample = /* @__PURE__ */ new Map();
-      this.onChange = (event) => {
-        var _a2, _b2, _c2, _d;
-        const input2 = event.target;
-        if (!input2.matches("[data-checklist-view]") && !this.options.canEdit()) return;
-        if (input2.matches("[data-checklist-view]")) {
-          if (this.options.flush()) {
-            this.view = input2.value;
-            this.options.render();
-          }
-          return;
-        }
-        const c = this.options.composer();
-        if (!c) return;
-        const item = c.getSelectedTask();
-        if (input2.matches("[data-checklist-sample]") && item) {
-          this.sample.set(item.id, input2.value);
-          (_a2 = this.options.composer()) == null ? void 0 : _a2.refreshChecklist();
-          return;
-        }
-        if (input2.matches("[data-checklist-view-width]")) {
-          c.updateChecklistViewWidth(Number(input2.value));
-          return;
-        }
-        if (input2.matches("[data-checklist-font]")) {
-          c.updateBlock({ fontSize: Number(input2.value) });
-          return;
-        }
-        if (input2.matches("[data-checklist-color]")) {
-          c.updateBlock({ color: input2.value });
-          return;
-        }
-        if (input2.matches("[data-checklist-indicator]")) {
-          c.updateBlock({ indicator: input2.value });
-          return;
-        }
-        if (input2.matches("[data-checklist-launcher-label]")) {
-          c.updateBlock({ text: input2.value });
-          return;
-        }
-        if (this.step.contains(input2)) {
-          c.updateChecklist((next2) => {
-            if (input2.matches("[data-checklist-title]")) next2.title = input2.value;
-            if (input2.matches("[data-checklist-description]")) next2.description = input2.value;
-            if (input2.matches("[data-checklist-completion-title]")) next2.completionMessage.title = input2.value;
-            if (input2.matches("[data-checklist-completion-description]")) next2.completionMessage.description = input2.value;
-            if (input2.matches("[data-checklist-ack]")) next2.completionMessage.acknowledgeLabel = input2.value;
-            if (input2.matches("[data-checklist-position]")) next2.behavior.position = input2.value;
-            if (input2.matches("[data-checklist-order]")) next2.behavior.order = input2.value;
-            if (input2.matches("[data-checklist-initial]")) next2.behavior.initialState = input2.value;
-            if (input2.matches("[data-checklist-dismissible]")) next2.behavior.dismissible = input2.checked;
-            if (input2.matches("[data-checklist-remaining]")) next2.behavior.showRemainingCount = input2.checked;
-          });
-          return;
-        }
-        if (!item || !this.task.contains(input2)) return;
-        const next = structuredClone(item);
-        if (input2.matches("[data-checklist-task-title]")) next.title = input2.value;
-        if (input2.matches("[data-checklist-task-description]")) next.description = input2.value;
-        if (input2.matches("[data-checklist-action]")) next.action = input2.value === "none" ? { type: "none" } : input2.value === "launch_guide" ? { type: "launch_guide", experienceId: ((_b2 = this.references.guides[0]) == null ? void 0 : _b2.id) ?? "" } : { type: input2.value, url: input2.value === "navigate" ? "/" : location.origin };
-        if (input2.matches("[data-checklist-action-guide]")) next.action = { type: "launch_guide", experienceId: input2.value };
-        if (input2.matches("[data-checklist-url]") && "url" in next.action) next.action.url = input2.value;
-        if (input2.matches("[data-checklist-condition]")) next.completion = input2.value === "item_clicked" ? { type: "item_clicked" } : input2.value === "segment" ? { type: "segment", segmentId: ((_c2 = this.references.segments[0]) == null ? void 0 : _c2.id) ?? "" } : { type: "guide_completed", experienceId: ((_d = this.references.guides[0]) == null ? void 0 : _d.id) ?? "" };
-        if (input2.matches("[data-checklist-segment]")) next.completion = { type: "segment", segmentId: input2.value };
-        if (input2.matches("[data-checklist-completion-guide]")) next.completion = { type: "guide_completed", experienceId: input2.value };
-        if (next.action.type === "launch_guide" && !next.action.experienceId || next.completion.type === "segment" && !next.completion.segmentId || next.completion.type === "guide_completed" && !next.completion.experienceId) {
-          this.options.error(["Select a Guide or Segment from this site."]);
-          return;
-        }
-        c.updateChecklist((value) => {
-          value.items = value.items.map((task) => task.id === next.id ? next : task);
-        });
-        this.sync();
-      };
-      this.onClick = (event) => {
-        var _a2, _b2, _c2;
-        const button = (_b2 = (_a2 = event.target) == null ? void 0 : _a2.closest) == null ? void 0 : _b2.call(_a2, "button");
-        if (!button) return;
-        if (button.matches("[data-checklist-reset]")) {
-          this.completed.clear();
-          this.sample.clear();
-          this.view = "expanded";
-          this.options.render();
-          return;
-        }
-        if (!this.options.canEdit()) return;
-        if (button.matches("[data-checklist-add]")) {
-          this.view = "expanded";
-          const c = this.options.composer();
-          if (c == null ? void 0 : c.insertTask()) this.sync();
-        }
-        if (button.matches("[data-checklist-task-move]")) (_c2 = this.options.composer()) == null ? void 0 : _c2.move(Number(button.dataset.checklistTaskMove));
-      };
-      this.step.dataset.checklistInspector = "";
-      this.step.innerHTML = '<label>View width<input type="number" data-checklist-view-width min="120" max="720"></label><small>Width for the selected visual state. It automatically fits small screens.</small><label>Checklist title<input data-checklist-title maxlength="160"></label><label>Description<textarea data-checklist-description rows="3" maxlength="2000"></textarea></label><label>Position<select data-checklist-position><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option></select></label><label>Task order<select data-checklist-order><option value="any">Any order</option><option value="sequential">In order</option></select></label><small>In order unlocks each task after the previous task is completed.</small><label>Start as<select data-checklist-initial><option value="expanded">Expanded</option><option value="collapsed">Collapsed</option></select></label><label class="check"><input type="checkbox" data-checklist-dismissible> Allow dismissal</label><label class="check"><input type="checkbox" data-checklist-remaining> Show remaining count</label><label>Completion title<input data-checklist-completion-title maxlength="160"></label><label>Completion message<textarea data-checklist-completion-description rows="3" maxlength="2000"></textarea></label><label>Done button<input data-checklist-ack maxlength="80"></label><button type="button" class="secondary-button" data-checklist-add>Add task</button>';
-      this.task.dataset.block = "checklist_task,checklist_text,checklist_control,checklist_progress";
-      this.task.innerHTML = '<div data-checklist-task-fields><label>Task title<input data-checklist-task-title maxlength="200"></label><label>Description<textarea data-checklist-task-description rows="3" maxlength="1000"></textarea></label><label>Action<select data-checklist-action><option value="none">No action</option><option value="launch_guide">Launch Guide</option><option value="navigate">Go to a page</option><option value="open_url">Open external URL</option></select></label><label data-checklist-guide-field>Guide<select data-checklist-action-guide></select></label><label data-checklist-url-field>Page URL<input data-checklist-url type="url" maxlength="2000" placeholder="/getting-started"></label><label>Complete when<select data-checklist-condition><option value="item_clicked">Task clicked</option><option value="segment">Matches saved Segment</option><option value="guide_completed">Guide completed</option></select></label><label data-checklist-segment-field>Segment<select data-checklist-segment></select></label><label data-checklist-completion-guide-field>Guide<select data-checklist-completion-guide></select></label><small data-checklist-action-note></small><label>Sample status<select data-checklist-sample><option value="available">Available</option><option value="completed">Completed</option><option value="locked">Locked</option></select></label><label>Status icon<select data-checklist-indicator><option value="check">Check</option><option value="star">Star</option><option value="rocket">Rocket</option><option value="heart">Heart</option><option value="info">Info</option><option value="warning">Warning</option><option value="sparkles">Sparkles</option><option value="arrow">Arrow</option></select></label><div class="history-row"><button type="button" class="secondary-button compact" data-checklist-task-move="-1">Move earlier</button><button type="button" class="secondary-button compact" data-checklist-task-move="1">Move later</button></div></div><label data-checklist-launcher-field>Launcher label<input data-checklist-launcher-label maxlength="200"></label><label>Font size<input type="number" data-checklist-font min="10" max="48"></label><label>Color<input type="color" data-checklist-color></label>';
-      this.tools.dataset.checklistTools = "";
-      this.tools.innerHTML = '<select aria-label="Checklist visual state" data-checklist-view><option value="expanded">Expanded</option><option value="launcher">Collapsed</option><option value="completion">Completed</option></select><button type="button" class="secondary-button compact" data-checklist-add aria-label="Add Checklist task">＋ Task</button><button type="button" class="secondary-button compact" data-checklist-reset>Reset simulation</button><span data-checklist-preview-note hidden>Simulated progress</span>';
-      (_a = this.root.querySelector("[data-inspector=step]")) == null ? void 0 : _a.append(this.step);
-      (_b = this.root.querySelector("[data-inspector=block]")) == null ? void 0 : _b.append(this.task);
-      (_c = this.root.querySelector("[data-checklist-settings]") ?? this.root.querySelector("[data-editor-toolbar]")) == null ? void 0 : _c.append(this.tools);
-      const guideOptions = '<option value="">Select Guide</option>' + references.guides.map((g) => `<option value="${esc(g.id)}">${esc(g.name)}${g.status === "published" ? "" : " (not published)"}</option>`).join("");
-      this.task.querySelectorAll("[data-checklist-action-guide],[data-checklist-completion-guide]").forEach((select) => select.innerHTML = guideOptions);
-      this.task.querySelector("[data-checklist-segment]").innerHTML = '<option value="">Select Segment</option>' + references.segments.map((segment) => `<option value="${esc(segment.id)}">${esc(segment.name)}</option>`).join("");
-      this.style.textContent = "[data-checklist-inspector],[data-block^=checklist_task]{display:grid;gap:8px}[data-checklist-inspector] small,[data-checklist-action-note]{font-size:11px;color:#64748b}[data-checklist-inspector] textarea,[data-block^=checklist_task] textarea{width:100%;min-width:0;box-sizing:border-box;border:1px solid #d7dce3;border-radius:6px;font:12px ui-sans-serif,system-ui;padding:7px}[data-checklist-tools]{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;max-width:100%;padding:0 6px 6px}[data-checklist-tools] select{width:auto;max-width:100%;font-size:11px}[data-checklist-tools] span{font-size:10px;color:#64748b}[data-checklist-task-fields]{display:grid;gap:8px}";
-      this.root.append(this.style);
-      root2.addEventListener("change", this.onChange);
-      root2.addEventListener("click", this.onClick);
-    }
-    sync() {
-      var _a, _b, _c;
-      const source = isSourceAuthored(this.definition.builder);
-      this.root.querySelectorAll("[data-checklist-add],[data-checklist-task-move],[data-checklist-view-width],[data-checklist-indicator],[data-checklist-launcher-label]").forEach((control) => {
-        control.disabled = source;
-        control.title = source ? "Protected source task structure is preserved. Use the element inspector for visual styles." : "";
-      });
-      const c = this.options.composer(), task = c == null ? void 0 : c.getSelectedTask(), block = c == null ? void 0 : c.getSelectedBlock();
-      this.task.querySelector("[data-checklist-task-fields]").hidden = !task;
-      this.value("[data-checklist-view]", this.view);
-      this.root.querySelector("[data-checklist-preview-note]").hidden = !this.preview;
-      this.root.querySelectorAll("[data-checklist-add]").forEach((button) => {
-        button.disabled = !this.options.canEdit() || this.definition.items.length >= 20;
-      });
-      const d = this.definition;
-      this.value("[data-checklist-view-width]", String(((_b = (_a = c == null ? void 0 : c.getDocument().root.children) == null ? void 0 : _a.find((cell) => cell.checklistRole === this.view)) == null ? void 0 : _b.checklistWidth) ?? (this.view === "launcher" ? 220 : 360)));
-      this.value("[data-checklist-title]", d.title);
-      this.value("[data-checklist-description]", d.description ?? "");
-      this.value("[data-checklist-position]", d.behavior.position);
-      this.value("[data-checklist-order]", d.behavior.order);
-      this.value("[data-checklist-initial]", d.behavior.initialState);
-      this.check("[data-checklist-dismissible]", d.behavior.dismissible);
-      this.check("[data-checklist-remaining]", d.behavior.showRemainingCount);
-      this.value("[data-checklist-completion-title]", d.completionMessage.title);
-      this.value("[data-checklist-completion-description]", d.completionMessage.description ?? "");
-      this.value("[data-checklist-ack]", d.completionMessage.acknowledgeLabel);
-      if (task) {
-        this.value("[data-checklist-task-title]", task.title);
-        this.value("[data-checklist-task-description]", task.description ?? "");
-        this.value("[data-checklist-action]", task.action.type);
-        this.value("[data-checklist-action-guide]", task.action.type === "launch_guide" ? task.action.experienceId : "");
-        this.value("[data-checklist-url]", "url" in task.action ? task.action.url : "");
-        this.value("[data-checklist-condition]", task.completion.type);
-        this.value("[data-checklist-segment]", task.completion.type === "segment" ? task.completion.segmentId : "");
-        this.value("[data-checklist-completion-guide]", task.completion.type === "guide_completed" ? task.completion.experienceId : "");
-        this.value("[data-checklist-sample]", this.sample.get(task.id) ?? "available");
-        this.hide("[data-checklist-guide-field]", task.action.type !== "launch_guide");
-        this.hide("[data-checklist-url-field]", !["navigate", "open_url"].includes(task.action.type));
-        this.hide("[data-checklist-segment-field]", task.completion.type !== "segment");
-        this.hide("[data-checklist-completion-guide-field]", task.completion.type !== "guide_completed");
-        const note = this.task.querySelector("[data-checklist-action-note]");
-        note.textContent = task.action.type === "launch_guide" && ((_c = this.references.guides.find((g) => g.id === ("experienceId" in task.action ? task.action.experienceId : ""))) == null ? void 0 : _c.status) !== "published" ? "Publish the selected Guide before publishing this Checklist." : "Completion is verified by the server. Sample status changes only this editor.";
-      }
-      this.hide("[data-checklist-launcher-field]", (block == null ? void 0 : block.type) !== "checklist_text" || block.role !== "launcher-label");
-      if (block == null ? void 0 : block.type.startsWith("checklist_")) {
-        const visual = block;
-        this.value("[data-checklist-font]", String(visual.fontSize));
-        this.value("[data-checklist-color]", visual.color ?? "#111827");
-        if (block.type === "checklist_task") this.value("[data-checklist-indicator]", block.indicator);
-        if (block.type === "checklist_text" && block.role === "launcher-label") this.value("[data-checklist-launcher-label]", block.text ?? d.title);
-      }
-    }
-    render(id, versionId, preview) {
-      var _a, _b;
-      this.preview = preview;
-      const completed = this.view === "completion" ? this.definition.items.map((item) => item.id) : this.definition.items.filter((item) => this.completed.has(item.id)).map((item) => item.id);
-      const ids = new Set(completed);
-      let unlocked = true;
-      const progress = { stateId: "editor-only", collapsed: this.view === "launcher", dismissed: false, complete: this.view === "completion", completionAcknowledged: false, completedItemIds: completed, items: this.definition.items.map((item) => {
-        const state = ids.has(item.id) ? "completed" : this.definition.behavior.order === "sequential" && !unlocked ? "locked" : "available";
-        if (!ids.has(item.id)) unlocked = false;
-        return { id: item.id, state };
-      }) };
-      const mounted = this.renderer.render({ id, versionId, kind: "checklist", priority: 0, definition: this.definition, progress }, { onOpen: () => this.transition("expanded"), onCollapse: () => this.transition("launcher"), onDismiss: () => this.renderer.destroy(), onAcknowledge: () => this.renderer.destroy(), onItemClick: (itemId) => {
-        this.completed.add(itemId);
-        if (this.definition.items.every((item) => this.completed.has(item.id))) this.view = "completion";
-        this.options.render();
-      } });
-      const host = this.host(id);
-      if (host && document.body && !document.body.contains(host)) document.body.append(host);
-      const surface = (_a = host == null ? void 0 : host.shadowRoot) == null ? void 0 : _a.querySelector(".surface"), style = (_b = host == null ? void 0 : host.shadowRoot) == null ? void 0 : _b.querySelector("style");
-      if (surface) surface.dataset.movcuesBuilderSurface = "";
-      if (style) style.dataset.movcuesBuilderStyle = "";
-      this.sync();
-      return mounted;
-    }
-    applyDesign(id) {
-      var _a;
-      const host = this.host(id), root2 = host == null ? void 0 : host.shadowRoot;
-      if (!host || !root2) return;
-      host.style.left = this.definition.behavior.position === "bottom-left" ? "16px" : "auto";
-      host.style.right = this.definition.behavior.position === "bottom-right" ? "16px" : "auto";
-      root2.querySelectorAll("[data-movcues-checklist-view]").forEach((view) => view.classList.toggle("is-active", view.dataset.movcuesChecklistView === this.view));
-      let available = true;
-      root2.querySelectorAll("[data-movcues-checklist-item-id]").forEach((node2) => {
-        const explicit = this.sample.get(node2.dataset.movcuesChecklistItemId);
-        node2.dataset.state = explicit ?? (this.definition.behavior.order === "sequential" && !available ? "locked" : "available");
-        if (node2.dataset.state !== "completed") available = false;
-      });
-      root2.querySelector("[data-movcues-checklist-role=progress]").textContent = `${this.definition.items.filter((item) => this.sample.get(item.id) === "completed").length} of ${this.definition.items.length} complete`;
-      root2.querySelectorAll("[data-movcues-checklist-role=dismiss]").forEach((node2) => node2.hidden = !this.definition.behavior.dismissible);
-      const count = root2.querySelector("[data-movcues-checklist-role=remaining-count]");
-      if (count) count.textContent = this.definition.behavior.showRemainingCount ? String(this.definition.items.length) : "";
-      (_a = this.options.composer()) == null ? void 0 : _a.setChecklistView(this.view);
-    }
-    host(id) {
-      return Array.from(document.querySelectorAll("[data-movcues-checklist]")).find((host) => host.dataset.movcuesChecklist === id) ?? null;
-    }
-    transition(view) {
-      this.view = view;
-      this.options.render();
-    }
-    getView() {
-      return this.view;
-    }
-    setDefinition(value) {
-      this.definition = value;
-    }
-    value(selector2, value) {
-      const input2 = this.root.querySelector(selector2);
-      if (input2 && this.root.activeElement !== input2) input2.value = value;
-    }
-    check(selector2, value) {
-      const input2 = this.root.querySelector(selector2);
-      if (input2) input2.checked = value;
-    }
-    hide(selector2, value) {
-      const element = this.task.querySelector(selector2);
-      if (element) element.hidden = value;
-    }
-    destroyView() {
-      this.renderer.destroy();
-    }
-    destroy() {
-      this.renderer.destroy();
-      this.root.removeEventListener("change", this.onChange);
-      this.root.removeEventListener("click", this.onClick);
-      this.step.remove();
-      this.task.remove();
-      this.tools.remove();
-      this.style.remove();
-    }
-  }
-  function getGuideStepPattern(step) {
-    return step.pattern ?? "anchored_card";
-  }
-  function guideStepRequiresTarget(step) {
-    return getGuideStepPattern(step) === "anchored_card";
-  }
-  function isGuideDefinition(value) {
-    return "steps" in value;
-  }
-  function isChecklistDefinition(value) {
-    return "items" in value;
-  }
   const checklistCopy = (value) => ({ title: value.title, description: value.description ?? "", "launcher-label": value.title, "remaining-count": "", "completion-title": value.completionMessage.title, "completion-description": value.completionMessage.description ?? "" });
   const escapeChecklist = (value) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const CHECKLIST_CELL_CSS = '.movcues-widget--checklist{width:360px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);overflow:auto;background:var(--movcues-bg,#fff);color:var(--movcues-fg,#111827);border:1px solid var(--movcues-border,#e2e8f0);border-radius:var(--movcues-theme-radius,12px);box-shadow:var(--movcues-theme-shadow,0 12px 40px #0f172a24);font:14px/1.4 var(--movcues-font-body,ui-sans-serif,system-ui)}.movcues-widget [data-movcues-checklist-view]:not(.is-active){display:none!important}.movcues-widget--checklist:has([data-movcues-checklist-view="launcher"].is-active){width:220px}.movcues-widget .movcues-checklist__item{display:flex;align-items:flex-start;gap:10px;width:100%;padding:10px;border:1px solid var(--movcues-border,#e2e8f0);border-radius:var(--movcues-button-radius,8px);background:var(--movcues-surface,#f8fafc);color:inherit;text-align:left;cursor:pointer;font:inherit}.movcues-widget .movcues-checklist__copy{display:grid;gap:3px}.movcues-widget [data-movcues-checklist-item-role="title"]{font-weight:600}.movcues-widget [data-movcues-checklist-item-role="description"]{font-size:.9em;color:var(--movcues-muted,#64748b)}.movcues-widget [data-movcues-checklist-item-role="state"]{display:grid;place-items:center;flex:none;width:22px;height:22px;border:1px solid #94a3b8;border-radius:50%;color:transparent}.movcues-widget [data-state="completed"] [data-movcues-checklist-item-role="state"]{background:#16a34a;border-color:#16a34a;color:#fff}.movcues-widget [data-state="locked"]{opacity:.5;cursor:not-allowed}.movcues-widget .movcues-checklist-progress-track{height:4px;border-radius:4px;background:#e2e8f0;overflow:hidden}.movcues-widget .movcues-checklist-progress-fill{display:block;height:100%;width:var(--movcues-checklist-progress,0%);background:var(--movcues-primary,#2563eb)}.movcues-widget .movcues-checklist-control{border:1px solid var(--movcues-border,#cbd5e1);border-radius:var(--movcues-button-radius,6px);padding:6px 10px;background:var(--movcues-surface,#fff);color:inherit;cursor:pointer;font:inherit}.movcues-widget [data-movcues-checklist-role="completion-acknowledge"]{background:var(--movcues-primary,#2563eb);border-color:var(--movcues-primary,#2563eb);color:var(--movcues-primary-fg,#fff)}.movcues-widget [data-movcues-checklist-view="launcher"]{cursor:pointer}.movcues-widget [hidden]{display:none!important}';
   const QUESTION_TYPES = ["single_choice", "multiple_choice", "short_text", "long_text", "rating", "nps"];
   function surveyQuestionMarkup(question, blockId) {
-    const label = escape$1(question.label);
+    const label = escape(question.label);
     let controls;
     if (question.type === "short_text" || question.type === "long_text") {
-      const attrs = `class="movcues-survey-input" data-movcues-question-input aria-label="${label}" placeholder="${escape$1(question.placeholder ?? "")}" maxlength="${question.maxLength ?? 1e4}"${question.required ? ' aria-required="true"' : ""}`;
+      const attrs = `class="movcues-survey-input" data-movcues-question-input aria-label="${label}" placeholder="${escape(question.placeholder ?? "")}" maxlength="${question.maxLength ?? 1e4}"${question.required ? ' aria-required="true"' : ""}`;
       controls = question.type === "short_text" ? `<input type="text" ${attrs}>` : `<textarea ${attrs}></textarea>`;
     } else {
       const options = question.type === "rating" || question.type === "nps" ? Array.from({ length: question.type === "nps" ? 11 : question.max - question.min + 1 }, (_, index) => {
         const value = String(index + (question.type === "nps" ? 0 : question.min));
         return { id: value, label: value };
       }) : question.options;
-      controls = `<div class="movcues-survey-options">${options.map((option) => `<button type="button" class="movcues-survey-option" data-movcues-option-id="${escape$1(option.id)}" aria-pressed="false">${escape$1(option.label)}</button>`).join("")}</div>`;
+      controls = `<div class="movcues-survey-options">${options.map((option) => `<button type="button" class="movcues-survey-option" data-movcues-option-id="${escape(option.id)}" aria-pressed="false">${escape(option.label)}</button>`).join("")}</div>`;
     }
-    return `<div class="movcues-block movcues-survey-question" data-movcues-block-id="${escape$1(blockId)}" data-movcues-question-id="${escape$1(question.id)}" data-movcues-question-type="${question.type}"><p class="movcues-survey-question__label">${label}${question.required ? " *" : ""}</p>${controls}</div>`;
+    return `<div class="movcues-block movcues-survey-question" data-movcues-block-id="${escape(blockId)}" data-movcues-question-id="${escape(question.id)}" data-movcues-question-type="${question.type}"><p class="movcues-survey-question__label">${label}${question.required ? " *" : ""}</p>${controls}</div>`;
   }
   function surveyControlsMarkup(blockId, label) {
-    return `<div class="movcues-block movcues-survey-footer" data-movcues-block-id="${escape$1(blockId)}" data-movcues-survey-controls="onsite"><div data-movcues-survey-progress><span>Progress</span><span data-movcues-survey-progress-bar></span></div><p class="movcues-survey-validation" role="alert"></p><div class="movcues-survey-actions"><button type="button" data-movcues-survey-action="back">Back</button><button type="button" data-movcues-survey-action="next">Next</button><button type="button" data-movcues-survey-action="submit">${escape$1(label)}</button></div></div>`;
+    return `<div class="movcues-block movcues-survey-footer" data-movcues-block-id="${escape(blockId)}" data-movcues-survey-controls="onsite"><div data-movcues-survey-progress><span>Progress</span><span data-movcues-survey-progress-bar></span></div><p class="movcues-survey-validation" role="alert"></p><div class="movcues-survey-actions"><button type="button" data-movcues-survey-action="back">Back</button><button type="button" data-movcues-survey-action="next">Next</button><button type="button" data-movcues-survey-action="submit">${escape(label)}</button></div></div>`;
   }
   const SURVEY_CELL_CSS = ".movcues-widget .movcues-survey-question__label{margin:0 0 8px;font-weight:600}.movcues-widget .movcues-survey-options{display:flex;flex-wrap:wrap;gap:6px}.movcues-widget .movcues-survey-option,.movcues-widget [data-movcues-survey-action]{min-height:36px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:inherit;padding:8px 12px;font:inherit;cursor:pointer}.movcues-widget .movcues-survey-option.is-selected{border-color:var(--movcues-primary);background:color-mix(in srgb,var(--movcues-primary) 12%,white)}.movcues-widget .movcues-survey-input{box-sizing:border-box;width:100%;min-width:0;min-height:36px;border:1px solid #cbd5e1;border-radius:6px;padding:8px;font:inherit}.movcues-widget textarea.movcues-survey-input{min-height:84px;resize:vertical}.movcues-widget .movcues-survey-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}.movcues-widget .movcues-survey-footer{width:100%}.movcues-widget [data-movcues-survey-progress]{font-size:12px;margin-bottom:8px}.movcues-widget [data-movcues-survey-progress-bar]{display:block;height:3px;background:var(--movcues-primary);margin-top:5px}.movcues-widget .movcues-survey-validation{color:#b91c1c;font-size:12px}.movcues-widget .movcues-survey-question.has-error{outline:2px solid #dc2626;outline-offset:4px}";
   function surveyQuestionErrors(questions) {
@@ -5587,8 +4075,63 @@ ${ISOLATION_CSS}`;
     }
     return errors;
   }
-  function escape$1(value) {
+  function escape(value) {
     return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  const BUILDER_ALLOWED_TAGS = /* @__PURE__ */ new Set(["DIV", "SECTION", "HEADER", "H1", "H2", "H3", "H4", "P", "SPAN", "BR", "BUTTON", "IMG", "HR", "LABEL", "STRONG", "EM", "U", "A", "UL", "OL", "LI"]);
+  const BUILDER_SURVEY_INPUT_TAGS = /* @__PURE__ */ new Set(["INPUT", "TEXTAREA"]);
+  const BUILDER_ALLOWED_ATTRIBUTES = /* @__PURE__ */ new Set(["class", "id", "title", "role", "aria-label", "aria-live", "aria-hidden", "aria-pressed", "aria-required", "alt", "src", "href", "target", "rel", "width", "height", "type", "placeholder", "maxlength", "data-movcues-action-id", "data-movcues-content", "data-movcues-widget-type", "data-movcues-document-version", "data-movcues-node-id", "data-movcues-block-id", "data-movcues-sizing", "data-movcues-responsive-stack", "data-movcues-question-id", "data-movcues-question-type", "data-movcues-question-input", "data-movcues-option-id", "data-movcues-survey-action", "data-movcues-survey-controls", "data-movcues-survey-progress", "data-movcues-survey-progress-bar", "data-movcues-survey-step-id", "data-movcues-checklist-role", "data-movcues-checklist-item-id", "data-movcues-checklist-item-role", "data-movcues-checklist-view"]);
+  const BUILDER_BLOCKED_TAGS = /^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|FORM|INPUT|TEXTAREA|SELECT|VIDEO|AUDIO|SOURCE)$/i;
+  const BUILDER_UNSAFE_CSS = /@(?:import|charset|namespace|layer|supports|keyframes)\b|expression\s*\(|javascript\s*:|behavior\s*:|-moz-binding|(?:^|[;{}])\s*(?:animation|transition)\s*:|url\s*\(/i;
+  function builderImageUrlIsSafe(value) {
+    return !value || !/[\u0000-\u0020\u007f]/.test(value) && /^(https?:\/\/|data:image\/(?:png|gif|jpeg|webp);base64,|\/)/i.test(value);
+  }
+  function builderLinkUrlIsSafe(value) {
+    return !/[\u0000-\u001f\u007f]/.test(value) && /^(https?:\/\/|mailto:|tel:|\/|#|\?|\.\.?\/)/i.test(value.trim());
+  }
+  function builderInputTypeIsSafe(value) {
+    return ["text", "radio", "checkbox", "number"].includes(value.toLowerCase());
+  }
+  function safeScopedBuilderCss(input2) {
+    const css = input2.replace(/\/\*[\s\S]*?\*\//g, "").trim();
+    if (BUILDER_UNSAFE_CSS.test(css)) return null;
+    const rule2 = /([^{}]+)\{/g;
+    let match;
+    while ((match = rule2.exec(css)) !== null) {
+      const prelude = match[1].trim();
+      if (!prelude || prelude.startsWith("@")) continue;
+      if (prelude.split(",").some((selector2) => !selector2.trim().includes(".movcues-widget"))) return null;
+    }
+    return css;
+  }
+  const ORDINARY_BUTTON_ACTIONS = [
+    { type: "dismiss", label: "Dismiss", contexts: ["widget", "guide"], requiredConfiguration: [], runtimeRequirement: "dismiss" },
+    { type: "next_step", label: "Next step", contexts: ["guide"], requiredConfiguration: [], runtimeRequirement: "guide_advance" },
+    { type: "previous_step", label: "Previous step", contexts: ["guide"], requiredConfiguration: [], runtimeRequirement: "guide_back" },
+    { type: "open_url", label: "Open URL", contexts: ["widget", "guide"], requiredConfiguration: ["url"], runtimeRequirement: "navigation" },
+    { type: "track_event", label: "Track event", contexts: ["widget", "guide"], requiredConfiguration: ["eventName"], runtimeRequirement: "analytics" }
+  ];
+  const ORDINARY_ACTION_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{2,63}$/;
+  function ordinaryButtonActionsFor(context) {
+    return ORDINARY_BUTTON_ACTIONS.filter((action) => action.contexts.includes(context));
+  }
+  function ordinaryButtonActionErrors(value, context) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return ["Action configuration is missing."];
+    const action = value;
+    const definition = ORDINARY_BUTTON_ACTIONS.find((candidate) => candidate.type === action.type);
+    if (!definition) return ["Action type is unsupported."];
+    if (!definition.contexts.includes(context)) return [`${definition.label} is only supported by Guides.`];
+    if (definition.type === "open_url" && (typeof action.url !== "string" || action.url.length > 2e3 || !/^https?:\/\//i.test(action.url))) return ["Open URL actions must use a complete HTTP(S) URL."];
+    if (definition.type === "track_event" && (typeof action.eventName !== "string" || !action.eventName.trim() || action.eventName.length > 200 || /[\u0000-\u001f\u007f]/.test(action.eventName))) return ["Track event actions require an event name of 1-200 characters."];
+    return [];
+  }
+  function resolveOrdinaryButtonAction(id, value, context) {
+    if (!ORDINARY_ACTION_ID_PATTERN.test(id) || ordinaryButtonActionErrors(value, context).length) return null;
+    const candidate = value;
+    if (candidate.id !== void 0 && candidate.id !== id) return null;
+    if (candidate.type === "open_url") return { id, type: "open_url", url: candidate.url };
+    if (candidate.type === "track_event") return { id, type: "track_event", eventName: candidate.eventName };
+    return { id, type: candidate.type };
   }
   const ONSITE_LIMITS = {
     maxDepth: 8,
@@ -5628,9 +4171,9 @@ ${ISOLATION_CSS}`;
   }
   function createOnsiteDocument(guide = false) {
     const heading = emptyCell(createBlock("heading", guide));
-    const text2 = emptyCell(createBlock("text", guide));
+    const text = emptyCell(createBlock("text", guide));
     const button = emptyCell(createBlock("button", guide));
-    return { schemaVersion: 2, id: onsiteId("document"), root: { ...emptyCell(), direction: "column", gap: 12, padding: { top: 20, right: 20, bottom: 20, left: 20 }, children: [heading, text2, button] } };
+    return { schemaVersion: 2, id: onsiteId("document"), root: { ...emptyCell(), direction: "column", gap: 12, padding: { top: 20, right: 20, bottom: 20, left: 20 }, children: [heading, text, button] } };
   }
   function createOnsiteSurveyDocument(questions, content) {
     const document2 = createOnsiteDocument();
@@ -5777,17 +4320,18 @@ ${ISOLATION_CSS}`;
     css.push('@media(max-width:480px){.movcues-widget [data-movcues-responsive-stack="true"]{flex-direction:column!important}.movcues-widget [data-movcues-sizing="fixed"]{max-width:100%!important}.movcues-widget .movcues-button{min-height:40px}.movcues-widget img{height:auto!important}}');
     const blocks = listBlocks(document2.root);
     const firstHeading = blocks.find((block) => block.type === "heading");
-    const text2 = blocks.filter((block) => block.type === "text").map((block) => richTextToPlain(block.html)).join("\n").slice(0, 2e3);
+    const text = blocks.filter((block) => block.type === "text").map((block) => richTextToPlain(block.html)).join("\n").slice(0, 2e3);
     const actions = blocks.filter((block) => block.type === "button");
     const actionBindings = Object.fromEntries(actions.map((block) => [block.action.id, block.action]));
     const legacy = actions.slice(0, 2).map((block) => ({ label: block.label, type: block.action.type === "previous_step" ? "dismiss" : block.action.type, ..."url" in block.action ? { url: block.action.url } : {}, ..."eventName" in block.action ? { eventName: block.action.eventName } : {} }));
     const content = {
       heading: checklist ? checklist.title : firstHeading ? richTextToPlain(firstHeading.html).slice(0, 160) : "",
-      body: checklist ? checklist.description ?? "" : text2,
+      body: checklist ? checklist.description ?? "" : text,
       ...legacy[0] ? { primaryAction: legacy[0] } : {},
       ...((_a = legacy[1]) == null ? void 0 : _a.type) === "dismiss" ? { secondaryAction: { label: legacy[1].label, type: "dismiss" } } : {}
     };
-    return { html: `<section class="movcues-widget movcues-widget--${escapeAttribute(widgetType)}" data-movcues-widget-type="${escapeAttribute(widgetType)}" data-movcues-document-version="${document2.schemaVersion}"${checklist ? ' data-movcues-checklist-role="root"' : ""}>${html}</section>`, css: css.join(""), content, actionBindings };
+    const presentationClass = document2.checklistPresentation === "minimal" ? " movcues-checklist--minimal-layout" : "";
+    return { html: `<section class="movcues-widget movcues-widget--${escapeAttribute$1(widgetType)}${presentationClass}" data-movcues-widget-type="${escapeAttribute$1(widgetType)}" data-movcues-document-version="${document2.schemaVersion}"${checklist ? ' data-movcues-checklist-role="root"' : ""}>${html}</section>`, css: css.join(""), content, actionBindings };
   }
   function renderCell(cell, css, depth, survey, checklist) {
     var _a;
@@ -5834,7 +4378,7 @@ ${ISOLATION_CSS}`;
     }
     if (block.type === "image") {
       css.push(`${selector2}{align-self:${align === "left" ? "flex-start" : align === "right" ? "flex-end" : "center"};width:${block.width}%;${block.height ? `height:${block.height}px;` : "height:auto;"}object-fit:${block.fit};border-radius:${block.radius}px}`);
-      return `<img class="movcues-block movcues-image" data-movcues-block-id="${block.id}" src="${escapeAttribute(block.src)}" alt="${escapeAttribute(block.alt)}">`;
+      return `<img class="movcues-block movcues-image" data-movcues-block-id="${block.id}" src="${escapeAttribute$1(block.src)}" alt="${escapeAttribute$1(block.alt)}">`;
     }
     if (block.type === "divider") {
       css.push(`${selector2}{align-self:stretch;${block.orientation === "horizontal" ? `width:100%;height:${block.thickness}px` : `width:${block.thickness}px;min-height:24px`};border:0;background:${block.color}}`);
@@ -5850,7 +4394,10 @@ ${ISOLATION_CSS}`;
   function validateOnsiteDocument(value) {
     const errors = [];
     if (!isOnsiteDocumentShape(value)) return { valid: false, errors: ["On-site document must use schemaVersion 2, 3 or 4 and contain one root cell."] };
-    unexpectedKeys(value, ["schemaVersion", "id", "root"], "Document", errors);
+    unexpectedKeys(value, ["schemaVersion", "id", "root", "checklistPresentation"], "Document", errors);
+    if (value.checklistPresentation !== void 0 && (value.schemaVersion !== 4 || value.checklistPresentation !== "minimal")) {
+      errors.push("The minimal Checklist presentation requires a version 4 document.");
+    }
     const ids = /* @__PURE__ */ new Set();
     const seen = /* @__PURE__ */ new Set();
     let count = 0;
@@ -6263,34 +4810,669 @@ ${ISOLATION_CSS}`;
   function escapeText$2(value) {
     return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
-  function escapeAttribute(value) {
+  function escapeAttribute$1(value) {
     return escapeText$2(value).replace(/"/g, "&quot;");
   }
   function round(value) {
     return String(Math.round(value * 100) / 100);
   }
-  function nextSurveyStep(survey, index, answers) {
+  function getGuideStepPattern(step) {
+    return step.pattern ?? "anchored_card";
+  }
+  function guideStepRequiresTarget(step) {
+    return getGuideStepPattern(step) === "anchored_card";
+  }
+  function isGuideDefinition(value) {
+    return "steps" in value;
+  }
+  function isChecklistDefinition(value) {
+    return "items" in value;
+  }
+  function guideInteractionTarget(step) {
     var _a, _b;
-    const step = survey.steps[index];
-    if (!step) return null;
-    const rule2 = (_a = step.branching) == null ? void 0 : _a.rules.find((rule22) => matches(rule22, answers[rule22.questionId]));
-    const destination = (rule2 == null ? void 0 : rule2.nextStepId) ?? ((_b = step.branching) == null ? void 0 : _b.defaultNextStepId);
-    if (destination === "submit") return null;
-    const next = destination ? survey.steps.findIndex((step2) => step2.id === destination) : index + 1;
-    return next > index && next < survey.steps.length ? next : null;
+    return ((_a = step.advance) == null ? void 0 : _a.type) === "element_click" || ((_b = step.advance) == null ? void 0 : _b.type) === "element_hover" ? step.advance.target ?? step.target : void 0;
   }
-  function surveyPath(survey, answers) {
-    const path = [];
-    let index = survey.steps.length ? 0 : null;
-    while (index !== null && path.length < survey.steps.length) {
-      path.push(index);
-      index = nextSurveyStep(survey, index, answers);
+  function matchesGuideTargetPage(target, path) {
+    const context = target == null ? void 0 : target.targetContext;
+    if (!context) return true;
+    if (context.match !== "path") return context.pagePath === path;
+    const [page, hash] = path.split("#", 2);
+    const route = (hash == null ? void 0 : hash.startsWith("/")) ? `#${hash.split("?", 1)[0]}` : "";
+    return context.pagePath === page.split("?", 1)[0] + route;
+  }
+  function matchesGuideRoute(path, rules) {
+    const match = (rule2) => {
+      if (rule2.operator === "equals") return path === rule2.value;
+      if (rule2.operator === "starts_with") return path.startsWith(rule2.value);
+      if (rule2.operator === "ends_with") return path.endsWith(rule2.value);
+      if (rule2.operator === "contains") return path.includes(rule2.value);
+      const escaped = rule2.value.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+      try {
+        return new RegExp(`^${escaped}$`).test(path);
+      } catch {
+        return false;
+      }
+    };
+    return rules.some((rule2) => rule2.kind === "include" && match(rule2)) && !rules.some((rule2) => rule2.kind === "exclude" && match(rule2));
+  }
+  function guideStepConfigurationErrors(step, index) {
+    var _a, _b, _c;
+    const errors = [];
+    const add = (message) => errors.push(`Step ${index + 1}: ${message}`);
+    const bounded2 = (value, min, max) => value === void 0 || Number.isInteger(value) && value >= min && value <= max;
+    if (!bounded2((_a = step.presentation) == null ? void 0 : _a.delayMs, 0, 3e4)) add("Presentation delay must be 0–30,000 ms.");
+    if (((_b = step.presentation) == null ? void 0 : _b.missingTarget) && (!bounded2(step.presentation.missingTarget.timeoutMs, 100, 6e4) || !["wait", "skip", "dismiss"].includes(step.presentation.missingTarget.action))) add("Choose a missing-target action and a timeout of 100–60,000 ms.");
+    if (((_c = step.presentation) == null ? void 0 : _c.missingTarget) && !guideStepRequiresTarget(step)) add("Missing-target behavior requires an Anchored Card step.");
+    const advance = step.advance;
+    if (!advance) return errors;
+    if ((advance.type === "element_click" || advance.type === "element_hover") && !guideStepRequiresTarget(step)) add("Website click and hover triggers require an Anchored Card step.");
+    if (advance.type === "element_hover" && !bounded2(advance.durationMs, 100, 6e4)) add("Hover duration must be 100–60,000 ms.");
+    if (advance.type === "custom_event" && (!advance.eventName.trim() || advance.eventName.length > 200 || /[\u0000-\u001f\u007f]/.test(advance.eventName))) add("Enter an event name of 1–200 characters without control characters.");
+    if (advance.type === "route" && (!advance.pageRules.length || !advance.pageRules.some((rule2) => rule2.kind === "include") || advance.pageRules.some((rule2) => !rule2.value.trim() || rule2.value.length > 500))) add("Enter at least one valid matching page rule.");
+    return errors;
+  }
+  const SOURCE_EDITABILITY = {
+    version: 1,
+    maxDepth: 8,
+    maxNodes: 120,
+    containers: ["div", "section", "header"],
+    components: ["h1", "h2", "h3", "h4", "p", "span", "label", "a", "ul", "ol", "button", "img", "hr"],
+    inline: ["span", "strong", "em", "u", "a", "br", "ul", "ol", "li"]
+  };
+  const idPattern = /^[A-Za-z][A-Za-z0-9_-]{2,63}$/;
+  const layouts = new Set(SOURCE_EDITABILITY.containers);
+  const components = new Set(SOURCE_EDITABILITY.components);
+  const inline = new Set(SOURCE_EDITABILITY.inline);
+  function sourceComponentKind(element) {
+    const a = element.attrs, role = a["data-movcues-checklist-role"];
+    if (a["data-movcues-block-id"] && element.children.some((child) => child.attrs["data-movcues-checklist-role"] || child.attrs["data-movcues-survey-controls"])) return "protected";
+    if (a["data-movcues-question-id"] || "data-movcues-survey-controls" in a || a["data-movcues-checklist-item-id"] || role && !["root", "items"].includes(role)) return "protected";
+    if (a["data-movcues-block-id"] || !layouts.has(element.tag)) return "component";
+    return "layout";
+  }
+  function sourceEditabilityErrors(root2, previous, questions) {
+    var _a;
+    const errors = [], ids = /* @__PURE__ */ new Set();
+    let count = 0;
+    const visit = (element, depth, parent) => {
+      if (++count > SOURCE_EDITABILITY.maxNodes || depth > SOURCE_EDITABILITY.maxDepth) {
+        errors.push("Editable source exceeds 120 components or 8 layout levels.");
+        return;
+      }
+      const kind = sourceComponentKind(element), a = element.attrs;
+      for (const key of ["data-movcues-node-id", "data-movcues-block-id"]) {
+        if (!(key in a)) continue;
+        if (!idPattern.test(a[key]) || ids.has(a[key])) errors.push(`Invalid or duplicate visual ID: ${a[key] || "(empty)"}.`);
+        ids.add(a[key]);
+      }
+      const required = kind === "layout" ? "data-movcues-node-id" : "data-movcues-block-id";
+      if (!a[required]) errors.push(`${element.tag} needs ${required} for live editing.`);
+      if (kind !== "layout" && !a["data-movcues-node-id"] && !((parent == null ? void 0 : parent.attrs["data-movcues-node-id"]) && parent.children.length === 1 && sourceComponentKind(parent) === "layout")) errors.push(`Component ${a[required] ?? element.tag} needs a node ID or a dedicated layout wrapper.`);
+      if (kind === "layout") {
+        if (!layouts.has(element.tag) || element.text.trim()) errors.push(`Layout ${a[required] ?? element.tag} has ambiguous mixed text; wrap text in a component.`);
+        element.children.forEach((child) => visit(child, depth + 1, element));
+      } else if (kind === "component") {
+        if (!components.has(element.tag) && !layouts.has(element.tag)) errors.push(`Unsupported editable component: ${element.tag}.`);
+        const checkInline = (child) => {
+          if (!inline.has(child.tag) || child.attrs["data-movcues-node-id"] || child.attrs["data-movcues-block-id"] || child.attrs["data-movcues-action-id"]) errors.push(`Component ${a[required]} contains a nested component; use a layout container.`);
+          child.children.forEach(checkInline);
+        };
+        element.children.forEach(checkInline);
+      }
+    };
+    if (!root2.attrs["data-movcues-node-id"] || sourceComponentKind(root2) !== "layout") errors.push("The widget root needs a layout node ID, without a block ID.");
+    visit(root2, 0);
+    if ((previous == null ? void 0 : previous.attrs["data-movcues-node-id"]) && root2.attrs["data-movcues-node-id"] !== previous.attrs["data-movcues-node-id"]) errors.push("The surviving widget root must preserve its node ID.");
+    const all = (element) => {
+      const result2 = [], pending = [element];
+      while (pending.length) {
+        const next = pending.pop();
+        result2.push(next);
+        pending.push(...next.children.slice().reverse());
+      }
+      return result2;
+    };
+    const visual = all(root2).flatMap((element) => [element.attrs["data-movcues-node-id"], element.attrs["data-movcues-block-id"]].filter(Boolean));
+    const functionalIds = all(root2).flatMap((element) => [element.attrs["data-movcues-action-id"], element.attrs["data-movcues-question-id"], element.attrs["data-movcues-checklist-item-id"]].filter(Boolean));
+    if (visual.some((id) => !idPattern.test(id) || functionalIds.includes(id))) errors.push("Visual IDs must be valid and distinct from functional action/question/task IDs.");
+    for (const element of all(root2)) {
+      const a = element.attrs, widgetType = root2.attrs["data-movcues-widget-type"];
+      if (Object.keys(a).some((key) => key.startsWith("data-movcues-checklist")) && widgetType !== "checklist") errors.push("Checklist markers are only valid in a Checklist.");
+      if (Object.keys(a).some((key) => key.startsWith("data-movcues-question") || key.startsWith("data-movcues-survey") || key === "data-movcues-option-id") && widgetType !== "survey") errors.push("Survey markers are only valid in a Survey.");
+      if (a["data-movcues-checklist-role"] && !["root", "title", "description", "items", "item", "progress", "launcher-label", "remaining-count", "completion-title", "completion-description", "completion-acknowledge", "collapse", "dismiss"].includes(a["data-movcues-checklist-role"])) errors.push("Unknown protected Checklist role.");
     }
-    return path;
+    if (new Set(visual).size !== visual.length) errors.push("Source contains duplicate visual IDs, including protected components.");
+    if (questions) {
+      const elements = all(root2), groups = elements.filter((element) => element.attrs["data-movcues-question-id"]);
+      if (groups.length !== questions.length) errors.push("Survey questions must match the canonical question identities exactly.");
+      for (const question of questions) {
+        const group = groups.find((element) => element.attrs["data-movcues-question-id"] === question.id);
+        if (!group) continue;
+        const descendants = all(group);
+        if (question.type === "short_text" || question.type === "long_text") {
+          const inputs = descendants.filter((element) => "data-movcues-question-input" in element.attrs);
+          if (inputs.length !== 1 || inputs[0].tag !== (question.type === "short_text" ? "input" : "textarea") || inputs[0].attrs.maxlength !== String(question.maxLength ?? 1e4) || Boolean(inputs[0].attrs["aria-required"] === "true") !== Boolean(question.required)) errors.push(`Question ${question.id} must preserve its canonical text input, limit and required state.`);
+        } else {
+          const expected = question.type === "nps" ? Array.from({ length: 11 }, (_, index) => String(index)) : question.type === "rating" && question.min !== void 0 && question.max !== void 0 ? Array.from({ length: question.max - question.min + 1 }, (_, index) => String(index + question.min)) : (_a = question.options) == null ? void 0 : _a.map((option) => option.id);
+          const options = descendants.filter((element) => element.attrs["data-movcues-option-id"]);
+          if (expected && (options.length !== expected.length || expected.some((id) => options.filter((option) => option.tag === "button" && option.attrs["data-movcues-option-id"] === id).length !== 1))) errors.push(`Question ${question.id} must preserve its canonical answer options.`);
+        }
+      }
+      for (const option of elements.filter((element) => element.attrs["data-movcues-option-id"])) if (!groups.some((group) => all(group).includes(option))) errors.push("Survey options must remain inside a canonical question.");
+    }
+    if (previous) {
+      const next = all(root2), before = all(previous);
+      const functionalKeys = ["data-movcues-question-id", "data-movcues-question-type", "data-movcues-question-input", "data-movcues-option-id", "data-movcues-survey-action", "data-movcues-survey-controls", "data-movcues-checklist-item-id", "data-movcues-checklist-role", "data-movcues-checklist-item-role", "data-movcues-checklist-view", "type", "maxlength"];
+      const signature = (element) => ({ tag: element.tag, attrs: Object.fromEntries(functionalKeys.filter((key) => key in element.attrs).map((key) => [key, element.attrs[key]])), children: element.children.map(signature) });
+      for (const element of before) {
+        const a = element.attrs;
+        const marker = ["data-movcues-question-id", "data-movcues-checklist-item-id", "data-movcues-survey-controls"].find((key) => key in a);
+        if (marker) {
+          const matches2 = next.filter((value) => value.attrs[marker] === a[marker]);
+          if (matches2.length !== 1 || JSON.stringify(signature(matches2[0])) !== JSON.stringify(signature(element))) errors.push(`Protected ${marker} ${a[marker]} changed its functional structure.`);
+        }
+        const identity = a.id ? "id" : a["data-movcues-content"] ? "data-movcues-content" : marker;
+        if (!identity) continue;
+        const matches = next.filter((value) => value.attrs[identity] === a[identity]);
+        if (matches.length !== 1) continue;
+        for (const key of ["data-movcues-node-id", "data-movcues-block-id"]) if (a[key] && matches[0].attrs[key] !== a[key]) errors.push(`Surviving ${identity} ${a[identity]} must preserve ${key}=${a[key]}.`);
+      }
+    }
+    return [...new Set(errors)];
   }
-  function answersOnSurveyPath(survey, answers) {
-    const ids = new Set(surveyPath(survey, answers).flatMap((index) => survey.steps[index].questions.map((question) => question.id)));
-    return Object.fromEntries(Object.entries(answers).filter(([id]) => ids.has(id)));
+  function sourceEditingCssErrors(css) {
+    let root2;
+    try {
+      root2 = postcss$1.parse(css);
+    } catch {
+      return ["Source CSS is not valid CSS."];
+    }
+    const errors = [];
+    root2.walkAtRules((rule2) => {
+      if (rule2.name.toLowerCase() !== "media") errors.push(`CSS @${rule2.name} is not supported.`);
+    });
+    root2.walkRules((rule2) => {
+      var _a;
+      if (((_a = rule2.parent) == null ? void 0 : _a.type) === "rule") errors.push("Nested CSS rules are not supported by live editing.");
+      for (const selector2 of rule2.selectors) {
+        if (!/^\.movcues-widget(?:\b|[.#:[>+~\s])/.test(selector2.trim())) errors.push(`Unscoped selector: ${selector2}`);
+        if (selector2.includes("::") || /#[A-Za-z_-]/.test(selector2) || selector2.length > 512) errors.push(`Editable selectors must use classes/attributes, without IDs or pseudo-elements: ${selector2}`);
+      }
+    });
+    root2.walkDecls((decl) => {
+      const property2 = decl.prop.toLowerCase(), value = decl.value.trim().toLowerCase();
+      if (/^(?:animation|transition)(?:-|$)/.test(property2) || ["behavior", "-moz-binding"].includes(property2) || /expression\s*\(|javascript\s*:|url\s*\(/i.test(value)) errors.push(`Unsafe or unsupported CSS declaration: ${property2}`);
+      if (property2 === "position" && /^(absolute|fixed)$/.test(value) || property2 === "order" && value !== "0" || property2 === "flex-direction" && value.includes("reverse") || property2 === "grid-auto-flow" && value.includes("dense") || property2 === "content" && !["normal", "none"].includes(value)) errors.push(`Visual ordering/layout is not supported for live editing: ${property2}: ${value}`);
+    });
+    return [...new Set(errors)];
+  }
+  class SourceStyles {
+    constructor(css, widget) {
+      this.widget = widget;
+      this.root = postcss$1.parse(css);
+    }
+    toString() {
+      return this.root.toString();
+    }
+    append(node2) {
+      this.root.append(node2);
+    }
+    responsiveStack(element, enabled) {
+      var _a;
+      if (!enabled) {
+        element.removeAttribute("data-movcues-responsive-stack");
+        return;
+      }
+      element.dataset.movcuesResponsiveStack = "true";
+      const identity = element.dataset.movcuesNodeId ? `data-movcues-node-id="${element.dataset.movcuesNodeId}"` : `data-movcues-block-id="${element.dataset.movcuesBlockId}"`;
+      const marker = `[${identity}][data-movcues-responsive-stack="true"]`;
+      const selector2 = element === this.widget ? `.movcues-widget${marker}` : `.movcues-widget ${marker}`;
+      let media = this.root.nodes.find((node2) => node2.type === "atrule" && node2.name === "media" && node2.params === "(max-width:480px)");
+      if (!media) {
+        media = postcss$1.atRule({ name: "media", params: "(max-width:480px)" });
+        this.root.append(media);
+      }
+      if ((_a = media.nodes) == null ? void 0 : _a.some((node2) => node2.type === "rule" && node2.selector === selector2)) return;
+      const rule2 = postcss$1.rule({ selector: selector2 });
+      rule2.append(postcss$1.decl({ prop: "display", value: "flex", important: true }), postcss$1.decl({ prop: "flex-direction", value: "column", important: true }));
+      media.append(rule2);
+    }
+    removeIdentities(ids) {
+      if (!ids.length) return;
+      this.root.walkRules((rule2) => {
+        const selectors = rule2.selectors.filter((selector2) => !ids.some((id) => ["node", "block"].some((key) => {
+          const marker = `[data-movcues-${key}-id="${id}"]`, count = selector2.split(marker).length - 1;
+          return count > 0 && (selector2 === `.movcues-widget ${marker.repeat(count)}` || selector2 === `.movcues-widget${marker.repeat(count)}`);
+        })));
+        if (!selectors.length) rule2.remove();
+        else if (selectors.length !== rule2.selectors.length) rule2.selectors = selectors;
+      });
+    }
+    active(rule2) {
+      let parent = rule2.parent;
+      while (parent && parent.type !== "root") {
+        if (parent.type === "atrule" && parent.name === "media" && typeof matchMedia === "function" && !matchMedia(parent.params).matches) return false;
+        if (parent.type === "atrule" && parent.name === "media" && typeof matchMedia !== "function") return false;
+        parent = parent.parent;
+      }
+      return true;
+    }
+    matches(rule2, element) {
+      try {
+        return rule2.selectors.some((selector2) => element.matches(selector2));
+      } catch {
+        throw new Error(`Cannot safely inspect CSS selector: ${rule2.selector}`);
+      }
+    }
+    value(element, property2) {
+      let value;
+      this.root.walkRules((rule2) => {
+        if (!this.active(rule2) || !this.matches(rule2, element)) return;
+        const declaration2 = document.createElement("span").style;
+        rule2.walkDecls((decl) => declaration2.setProperty(decl.prop, decl.value, decl.important ? "important" : ""));
+        value = declaration2.getPropertyValue(property2) || value;
+      });
+      if (!value && element.parentElement && ["color", "font-size", "font-weight", "line-height", "text-align"].includes(property2)) return this.value(element.parentElement, property2);
+      return value;
+    }
+    set(element, property2, value) {
+      var _a;
+      const rules = [];
+      this.root.walkRules((rule2) => {
+        if (this.matches(rule2, element)) rules.push(rule2);
+      });
+      const declares = (rule2) => rule2.nodes.some((node2) => node2.type === "decl" && (node2.prop === property2 || isShorthandFor(node2.prop, property2)));
+      const active = rules.filter((rule2) => this.active(rule2));
+      const responsive = active.filter((rule2) => {
+        var _a2;
+        return ((_a2 = rule2.parent) == null ? void 0 : _a2.type) === "atrule" && declares(rule2);
+      });
+      const scope = ((_a = responsive[responsive.length - 1]) == null ? void 0 : _a.parent) ?? this.root;
+      const scoped = active.filter((rule2) => rule2.parent === scope);
+      const key = element.dataset.movcuesBlockId ? "data-movcues-block-id" : "data-movcues-node-id", id = element.getAttribute(key);
+      const marker = `[${key}="${id}"]`;
+      const all = [this.widget, ...Array.from(this.widget.querySelectorAll("*"))];
+      const isolated = scoped.filter((rule2) => all.filter((candidate) => this.matches(rule2, candidate)).length === 1);
+      const declaring = active.filter(declares);
+      let target = declaring.length === 1 && isolated.includes(declaring[0]) ? declaring[0] : declaring.length === 0 ? isolated[isolated.length - 1] : void 0;
+      if (!target) {
+        const isDedicated = (rule2) => {
+          const count = rule2.selector.split(marker).length - 1;
+          return count > 0 && rule2.selector === (element === this.widget ? ".movcues-widget" : ".movcues-widget ") + marker.repeat(count);
+        };
+        target = scoped.find(isDedicated);
+        const specificityBound = Math.max(1, ...active.filter((rule2) => rule2 !== target).map((rule2) => (rule2.selector.match(/[.[:]/g) ?? []).length + 1));
+        const selector2 = (element === this.widget ? ".movcues-widget" : ".movcues-widget ") + marker.repeat(specificityBound);
+        if (target) target.selector = selector2;
+        else {
+          target = postcss$1.rule({ selector: selector2 });
+          scope.append(target);
+        }
+      }
+      let declaration2;
+      target.walkDecls(property2, (decl) => {
+        declaration2 = decl;
+      });
+      const important = active.some((rule2) => rule2.nodes.some((node2) => node2.type === "decl" && node2.important && (node2.prop === property2 || isShorthandFor(node2.prop, property2))));
+      if (declaration2) {
+        declaration2.value = value;
+        declaration2.important || (declaration2.important = important);
+      } else target.append(postcss$1.decl({ prop: property2, value, important }));
+    }
+  }
+  function isShorthandFor(shorthand, property2) {
+    return shorthand === "font" && (property2.startsWith("font-") || property2 === "line-height") || ["padding", "margin", "border", "background", "flex"].some((group) => shorthand === group && property2.startsWith(`${group}-`));
+  }
+  function remapSourceSelector(selector2, attribute, ids) {
+    for (const [before, after] of ids) for (const quote of ['"', "'", ""]) selector2 = selector2.split(`[${attribute}=${quote}${before}${quote}]`).join(`[${attribute}=${quote}${after}${quote}]`);
+    return selector2;
+  }
+  function parse$1(html) {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    return template;
+  }
+  function validateSourceMarkup(operation, options) {
+    var _a, _b;
+    const errors = [];
+    if (operation.widthPx !== void 0 && (options.widgetType !== "modal" || !Number.isInteger(operation.widthPx) || operation.widthPx < 320 || operation.widthPx > 960)) errors.push("Modal width must be a whole number from 320 to 960px.");
+    if (operation.html.length > 1e5 || operation.css.length > 1e5) errors.push("Source proposal is too large.");
+    if (safeScopedBuilderCss(operation.css) === null) errors.push("Source CSS is unsafe or contains an unscoped selector.");
+    const template = parse$1(operation.html), elements = Array.from(template.content.querySelectorAll("*"));
+    for (const element of elements) {
+      if (!BUILDER_ALLOWED_TAGS.has(element.tagName) && !(options.survey && BUILDER_SURVEY_INPUT_TAGS.has(element.tagName))) errors.push(`Unsupported element: ${element.tagName.toLowerCase()}`);
+      for (const attribute of Array.from(element.attributes)) if (!BUILDER_ALLOWED_ATTRIBUTES.has(attribute.name) || /^on/i.test(attribute.name)) errors.push(`Unsupported attribute: ${attribute.name}`);
+      if (element instanceof HTMLImageElement && !builderImageUrlIsSafe(element.getAttribute("src") ?? "")) errors.push("Unsafe image URL.");
+      if (element instanceof HTMLAnchorElement && !builderLinkUrlIsSafe(element.getAttribute("href") ?? "")) errors.push("Unsafe link URL.");
+      if (element instanceof HTMLInputElement && !builderInputTypeIsSafe(element.type)) errors.push("Unsafe input type.");
+    }
+    const roots = elements.filter((element) => element.classList.contains("movcues-widget"));
+    if (roots.length !== 1) errors.push("Source HTML must contain exactly one .movcues-widget root.");
+    const topLevelElements = Array.from(template.content.children);
+    if (topLevelElements.length !== 1 || topLevelElements[0] !== roots[0] || Array.from(template.content.childNodes).some((node2) => {
+      var _a2;
+      return node2.nodeType === Node.TEXT_NODE && ((_a2 = node2.textContent) == null ? void 0 : _a2.trim());
+    })) errors.push("The .movcues-widget root must be the sole top-level element.");
+    if (((_a = roots[0]) == null ? void 0 : _a.dataset.movcuesWidgetType) !== options.widgetType) errors.push("The widget root type cannot be changed.");
+    if (roots[0] && !roots[0].dataset.movcuesDocumentVersion) errors.push("The widget root document version must be preserved.");
+    const ids = elements.map((element) => element.id).filter(Boolean);
+    if (new Set(ids).size !== ids.length) errors.push("Source HTML contains duplicate IDs.");
+    const buttons = elements.filter((element) => element instanceof HTMLButtonElement && !element.dataset.movcuesSurveyAction && !element.dataset.movcuesOptionId && !element.dataset.movcuesChecklistRole && !element.dataset.movcuesChecklistItemRole);
+    const actionIds = buttons.map((button) => button.dataset.movcuesActionId ?? "");
+    if (actionIds.some((value) => !ORDINARY_ACTION_ID_PATTERN.test(value)) || new Set(actionIds).size !== actionIds.length) errors.push("Every ordinary button needs one unique valid action ID.");
+    const bindings = Object.keys(operation.actionBindings);
+    if (bindings.length !== actionIds.length || actionIds.some((value) => !(value in operation.actionBindings))) errors.push("Button actions and action bindings must match exactly.");
+    if (buttons.some((button) => isRuntimeOwnedCloseControl(button, operation.actionBindings[button.dataset.movcuesActionId ?? ""]))) errors.push("Do not include an icon-only close button in authored HTML; the runtime supplies the dismiss control.");
+    for (const action of Object.values(operation.actionBindings)) errors.push(...ordinaryButtonActionErrors(action, options.guide ? "guide" : "widget"));
+    if (options.survey) {
+      for (const question of options.survey.questions) {
+        const matches = elements.filter((element) => element.dataset.movcuesQuestionId === question.id);
+        if (matches.length !== 1 || matches[0].dataset.movcuesQuestionType !== question.type) errors.push(`Survey question ${question.id} was changed or removed.`);
+      }
+      if (elements.filter((element) => element.hasAttribute("data-movcues-survey-controls")).length !== 1 || elements.filter((element) => element.dataset.movcuesSurveyAction === "submit").length !== 1) errors.push("Survey controls and submission must be preserved.");
+    }
+    if (options.checklist) {
+      const taskElements = elements.filter((element) => element.hasAttribute("data-movcues-checklist-item-id") || element.dataset.movcuesChecklistRole === "item");
+      const taskIds = taskElements.map((element) => element.dataset.movcuesChecklistItemId ?? "");
+      if (taskElements.some((element) => element.tagName !== "BUTTON" || element.dataset.movcuesChecklistRole !== "item")) errors.push("Checklist task components must use canonical button/item semantics.");
+      if (taskIds.length !== options.checklist.items.length || taskIds.some((id) => !options.checklist.items.some((item) => item.id === id))) errors.push("Checklist source task identities must match the canonical items exactly.");
+      for (const role of ["root", "title", "items", "progress", "launcher-label", "remaining-count", "completion-title", "completion-description", "completion-acknowledge"]) if (elements.filter((element) => element.dataset.movcuesChecklistRole === role).length !== 1) errors.push(`Checklist role ${role} must be preserved.`);
+      for (const item of options.checklist.items) if (elements.filter((element) => element.dataset.movcuesChecklistItemId === item.id).length !== 1) errors.push(`Checklist item ${item.id} must be preserved.`);
+    }
+    if (options.editable && roots[0]) errors.push(...sourceEditabilityErrors(sourceElement(roots[0]), options.previousHtml && parse$1(options.previousHtml).content.firstElementChild ? sourceElement(parse$1(options.previousHtml).content.firstElementChild) : void 0, (_b = options.survey) == null ? void 0 : _b.questions), ...sourceEditingCssErrors(operation.css));
+    return [...new Set(errors)];
+  }
+  function applySourceMarkup(builder, content, operation, options) {
+    const errors = validateSourceMarkup(operation, { ...options, editable: true, previousHtml: options.previousHtml ?? builder.html });
+    if (errors.length) throw new Error(errors.join(" "));
+    const previous = builder.projectData.movcues && typeof builder.projectData.movcues === "object" ? builder.projectData.movcues : {};
+    builder.html = operation.html;
+    builder.css = operation.css;
+    builder.projectData = { ...builder.projectData, movcues: { ...previous, authoringSurface: "source", sourceVersion: 1, sourceEditabilityVersion: SOURCE_EDITABILITY.version, actionBindings: structuredClone(operation.actionBindings) } };
+    const template = parse$1(operation.html), heading = template.content.querySelector('[data-movcues-content="heading"]'), body = template.content.querySelector('[data-movcues-content="body"]');
+    if (heading) content.heading = (heading.textContent ?? "").trim().slice(0, 500);
+    if (body) content.body = (body.textContent ?? "").trim().slice(0, 1e4);
+  }
+  function sourceContext(builder, guide) {
+    const movcues = builder.projectData.movcues && typeof builder.projectData.movcues === "object" ? builder.projectData.movcues : {};
+    return { html: builder.html, css: builder.css, authoringSurface: movcues.authoringSurface === "source" ? "source" : "onsite", actionBindings: structuredClone(movcues.actionBindings ?? {}), supportedActions: ordinaryButtonActionsFor(guide ? "guide" : "widget").map((action) => action.type) };
+  }
+  function isRuntimeOwnedCloseControl(button, binding) {
+    const icon = (button.textContent ?? "").replace(/\s+/g, "");
+    if (!/^(?:x|\u00d7|\u2715|\u2716)$/i.test(icon)) return false;
+    const accessibleName = `${button.getAttribute("aria-label") ?? ""} ${button.title}`;
+    return (binding == null ? void 0 : binding.type) === "dismiss" || /\b(?:close|dismiss)\b/i.test(accessibleName);
+  }
+  function aiDocumentContext(value) {
+    const clone = structuredClone(value);
+    const visit = (node2) => {
+      if (Array.isArray(node2)) {
+        node2.forEach(visit);
+        return;
+      }
+      if (!node2 || typeof node2 !== "object") return;
+      for (const [key, item] of Object.entries(node2)) {
+        if (key === "src" && typeof item === "string" && /^data:image\//i.test(item)) {
+          node2[key] = `[inline image data omitted from structured context; ${item.length} characters; preserve the image from source HTML]`;
+        } else visit(item);
+      }
+    };
+    visit(clone);
+    return clone;
+  }
+  function isSourceAuthored(builder) {
+    const movcues = builder == null ? void 0 : builder.projectData.movcues;
+    return Boolean(movcues && typeof movcues === "object" && movcues.authoringSurface === "source");
+  }
+  function sourceElement(element) {
+    return { tag: element.tagName.toLowerCase(), attrs: Object.fromEntries(Array.from(element.attributes, (attr) => [attr.name, attr.value])), text: Array.from(element.childNodes).filter((node2) => node2.nodeType === Node.TEXT_NODE).map((node2) => node2.textContent ?? "").join(""), children: Array.from(element.children, sourceElement) };
+  }
+  const BLOCK_PATCH_KEYS = /* @__PURE__ */ new Set(["align", "fontSize", "weight", "lineHeight", "color", "label", "variant", "background", "width", "paddingX", "paddingY", "radius", "alt", "fit", "size", "thickness", "icon"]);
+  const CELL_PATCH_KEYS = /* @__PURE__ */ new Set(["direction", "sizing", "align", "justify", "gap", "padding", "responsiveStack", "style"]);
+  const plainText = (value) => sanitizeRichText(value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]));
+  function patchBlock(block, patch) {
+    for (const key of Object.keys(patch)) if (!BLOCK_PATCH_KEYS.has(key)) throw new Error(`Unsupported block property: ${key}`);
+    if ((block.type === "heading" || block.type === "text") && ("fontSize" in patch || "lineHeight" in patch || "weight" in patch)) block.inheritTypography = false;
+    if (block.type === "button" && "radius" in patch) block.inheritRadius = false;
+    Object.assign(block, cloneOnsite(patch));
+  }
+  function patchCell(cell, patch) {
+    for (const key of Object.keys(patch)) if (!CELL_PATCH_KEYS.has(key)) throw new Error(`Unsupported cell property: ${key}`);
+    Object.assign(cell, cloneOnsite(patch));
+  }
+  function moveCandidate(document2, sourceId, targetId, before = false) {
+    if (sourceId === document2.root.id || sourceId === targetId) throw new Error("The root cell cannot be moved.");
+    const source = findCell(document2, sourceId), target = findCell(document2, targetId), from = parentCell(document2, sourceId);
+    if (!source || !target || !(from == null ? void 0 : from.children) || findCell({ ...document2, root: source }, targetId)) throw new Error("Invalid move target.");
+    from.children.splice(from.children.indexOf(source), 1);
+    if (!from.children.length) delete from.children;
+    if (!target.block && !target.children) target.children = [source];
+    else {
+      const to = parentCell(document2, targetId);
+      if (!(to == null ? void 0 : to.children)) throw new Error("Invalid move target.");
+      to.children.splice(to.children.indexOf(target) + (before ? 0 : 1), 0, source);
+    }
+  }
+  function applyEditorAiProposal(document2, proposal) {
+    if (document2.schemaVersion !== 2 && document2.schemaVersion !== 3 && document2.schemaVersion !== 4) throw new Error("AI editing requires an on-site document.");
+    if (!proposal.operations.length || proposal.operations.length > 30) throw new Error("AI proposal has an invalid operation count.");
+    const candidate = cloneOnsite(document2);
+    for (const operation of proposal.operations) {
+      if (operation.type === "replace_markup") throw new Error("Source proposals must be applied to the complete builder.");
+      if (operation.type === "update_text") {
+        const block = findBlock(candidate, operation.blockId);
+        if (!block || block.type !== "heading" && block.type !== "text") throw new Error("Text target no longer exists.");
+        block.html = plainText(operation.text.slice(0, 1e4));
+      } else if (operation.type === "update_block") {
+        const block = findBlock(candidate, operation.blockId);
+        if (!block || block.type === "question" || block.type === "survey_controls" || block.type.startsWith("checklist_")) throw new Error("Block target is unavailable.");
+        patchBlock(block, operation.patch);
+      } else if (operation.type === "update_cell") {
+        const cell = findCell(candidate, operation.cellId);
+        if (!cell) throw new Error("Cell target no longer exists.");
+        patchCell(cell, operation.patch);
+      } else if (operation.type === "update_button_action") {
+        const block = findBlock(candidate, operation.blockId);
+        if ((block == null ? void 0 : block.type) !== "button") throw new Error("Button target no longer exists.");
+        block.action = { id: block.action.id, ...cloneOnsite(operation.action) };
+      } else if (operation.type === "insert_block") {
+        const target = findCell(candidate, operation.targetCellId);
+        if (!target) throw new Error("Insert target no longer exists.");
+        const block = createBlock(operation.blockType);
+        if (operation.text && (block.type === "heading" || block.type === "text")) block.html = plainText(operation.text);
+        if (operation.position === "inside") {
+          if (!target.block && !target.children) target.block = block;
+          else {
+            target.children ?? (target.children = target.block ? [emptyCell(target.block)] : []);
+            delete target.block;
+            target.children.push(emptyCell(block));
+          }
+        } else {
+          const id = insertAdjacentCell(candidate, target.id, operation.position === "before" ? "top" : "bottom");
+          if (!id) throw new Error("Block could not be inserted.");
+          findCell(candidate, id).block = block;
+        }
+      } else if (operation.type === "remove_cell") {
+        if (operation.cellId === candidate.root.id || !removeCell(candidate, operation.cellId)) throw new Error("Cell cannot be removed.");
+      } else if (operation.type === "duplicate_cell") {
+        if (operation.cellId === candidate.root.id || !duplicateCell(candidate, operation.cellId)) throw new Error("Cell cannot be duplicated.");
+      } else if (operation.type === "move_cell") moveCandidate(candidate, operation.cellId, operation.targetCellId, operation.before);
+      else throw new Error("Unsupported AI operation.");
+    }
+    const validation = validateOnsiteDocument(candidate);
+    if (!validation.valid) throw new Error(validation.errors.join(" "));
+    return candidate;
+  }
+  function setDocumentCopy(step, heading, body) {
+    const document2 = onsiteDocumentFromBuilder(step.builder);
+    if (!document2 || !step.builder) throw new Error(`Step ${step.id} has no editable on-site document.`);
+    const blocks = listBlocks(document2.root);
+    const headingBlock = blocks.find((block) => block.type === "heading");
+    if (heading !== void 0 && (headingBlock == null ? void 0 : headingBlock.type) === "heading") headingBlock.html = plainText(heading.slice(0, 160));
+    const bodyBlock = blocks.find((block) => block.type === "text");
+    if (body !== void 0 && (bodyBlock == null ? void 0 : bodyBlock.type) === "text") bodyBlock.html = plainText(body.slice(0, 1e4));
+    const compiled = applyOnsiteDocument(step.builder, document2, getGuideStepPattern(step));
+    step.content = compiled.content;
+  }
+  function newGuideStep(operation) {
+    var _a;
+    const document2 = createOnsiteDocument(true), builder = { version: 1, projectData: {}, html: "", css: "" };
+    const step = { id: onsiteId("step"), label: ((_a = operation.label) == null ? void 0 : _a.trim().slice(0, 80)) || (operation.pattern === "modal" ? "Modal step" : "Anchored step"), pattern: operation.pattern, content: { heading: "", body: "" }, builder, advance: { type: "button" }, behavior: operation.pattern === "modal" ? { dismissible: true, layer: { mode: "always_on_top" } } : { placement: "auto", alignment: "center", offset: 8, pointer: { enabled: true, size: 10 }, dismissible: true, layer: { mode: "auto" } } };
+    applyOnsiteDocument(builder, document2, operation.pattern);
+    setDocumentCopy(step, operation.heading, operation.body);
+    return step;
+  }
+  function normalizePattern(step, pattern) {
+    var _a, _b, _c;
+    step.pattern = pattern;
+    if (pattern === "modal") {
+      delete step.target;
+      (_a = step.presentation) == null ? true : delete _a.missingTarget;
+      if (((_b = step.advance) == null ? void 0 : _b.type) === "element_click" || ((_c = step.advance) == null ? void 0 : _c.type) === "element_hover") step.advance = { type: "button" };
+      step.behavior = { dismissible: step.behavior.dismissible ?? true, backdrop: step.behavior.backdrop, backdropOpacity: step.behavior.backdropOpacity, closeOnBackdrop: step.behavior.closeOnBackdrop, layer: step.behavior.layer ?? { mode: "always_on_top" } };
+    } else step.behavior = { placement: step.behavior.placement ?? "auto", alignment: step.behavior.alignment ?? "center", offset: step.behavior.offset ?? 8, pointer: step.behavior.pointer ?? { enabled: true, size: 10 }, dismissible: step.behavior.dismissible ?? true, layer: step.behavior.layer ?? { mode: "auto" } };
+    if (step.builder) {
+      const document2 = onsiteDocumentFromBuilder(step.builder);
+      if (document2) step.content = applyOnsiteDocument(step.builder, document2, pattern).content;
+    }
+  }
+  function withPageRuleIds(rules) {
+    return rules.map((rule2) => ({ ...cloneOnsite(rule2), id: onsiteId("cell") }));
+  }
+  function applyGuideAiProposal(source, proposal, resolvedTargets = /* @__PURE__ */ new Map()) {
+    var _a;
+    if (!proposal.operations.length || proposal.operations.length > 30) throw new Error("AI proposal has an invalid operation count.");
+    const guide = cloneOnsite(source), affected = /* @__PURE__ */ new Set(), withinStep = /* @__PURE__ */ new Map();
+    const step = (id) => {
+      const value = guide.steps.find((item) => item.id === id);
+      if (!value) throw new Error(`Guide step no longer exists: ${id}`);
+      return value;
+    };
+    const replacement = proposal.operations.find((operation) => operation.type === "replace_markup");
+    if (replacement) {
+      if (proposal.operations.length !== 1 || !replacement.stepId) throw new Error("A source replacement must be one atomic step-scoped operation.");
+      const owner = step(replacement.stepId);
+      if (!owner.builder) throw new Error("Guide step has no builder source.");
+      if (replacement.widthPx !== void 0) {
+        if (getGuideStepPattern(owner) !== "modal") throw new Error("Only modal source replacements can change the outer width.");
+        owner.size = { width: { mode: "fixed", value: replacement.widthPx }, height: ((_a = owner.size) == null ? void 0 : _a.height) ?? { mode: "auto" } };
+      }
+      applySourceMarkup(owner.builder, owner.content, replacement, { widgetType: getGuideStepPattern(owner), guide: true });
+      return { guide, affectedStepIds: [owner.id], order: guide.steps.map((value) => value.id), warnings: ["This source design remains visually editable; Undo restores the complete prior step."] };
+    }
+    proposal.operations.forEach((operation, operationIndex) => {
+      var _a2, _b, _c, _d, _e;
+      if (["update_text", "update_block", "update_cell", "update_button_action", "insert_block", "remove_cell", "duplicate_cell", "move_cell"].includes(operation.type)) {
+        const documentOperation = operation;
+        if (!documentOperation.stepId) throw new Error("Within-step operations require a stable step ID.");
+        step(documentOperation.stepId);
+        withinStep.set(documentOperation.stepId, [...withinStep.get(documentOperation.stepId) ?? [], documentOperation]);
+        affected.add(documentOperation.stepId);
+        return;
+      }
+      const guideOperation = operation;
+      if (guideOperation.type === "add_guide_step") {
+        if (guide.steps.length >= 20) throw new Error("A Guide can contain up to 20 steps.");
+        const created = newGuideStep(guideOperation), after = guideOperation.afterStepId ? guide.steps.findIndex((item) => item.id === guideOperation.afterStepId) : guide.steps.length - 1;
+        if (guideOperation.afterStepId && after < 0) throw new Error("The requested insertion step no longer exists.");
+        guide.steps.splice(after + 1, 0, created);
+        affected.add(created.id);
+      } else if (guideOperation.type === "duplicate_guide_step") {
+        if (guide.steps.length >= 20) throw new Error("A Guide can contain up to 20 steps.");
+        const original = step(guideOperation.stepId), copy = cloneOnsite(original);
+        copy.id = onsiteId("step");
+        copy.label = ((_a2 = guideOperation.label) == null ? void 0 : _a2.trim().slice(0, 80)) || `${original.label || original.content.heading || "Step"} copy`;
+        const document2 = onsiteDocumentFromBuilder(copy.builder);
+        if (document2 && copy.builder) copy.content = applyOnsiteDocument(copy.builder, duplicateDocument(document2), getGuideStepPattern(copy)).content;
+        setDocumentCopy(copy, guideOperation.heading, guideOperation.body);
+        const after = guideOperation.afterStepId ? guide.steps.findIndex((item) => item.id === guideOperation.afterStepId) : guide.steps.indexOf(original);
+        if (after < 0) throw new Error("The requested insertion step no longer exists.");
+        guide.steps.splice(after + 1, 0, copy);
+        affected.add(copy.id);
+      } else if (guideOperation.type === "remove_guide_step") {
+        if (guide.steps.length <= 1) throw new Error("The final Guide step cannot be removed.");
+        const index = guide.steps.findIndex((item) => item.id === guideOperation.stepId);
+        if (index < 0) throw new Error("Guide step no longer exists.");
+        guide.steps.splice(index, 1);
+        affected.add(guideOperation.stepId);
+      } else if (guideOperation.type === "move_guide_step") {
+        const value = step(guideOperation.stepId), from = guide.steps.indexOf(value);
+        guide.steps.splice(from, 1);
+        const before = guideOperation.beforeStepId ? guide.steps.findIndex((item) => item.id === guideOperation.beforeStepId) : guide.steps.length;
+        if (before < 0) throw new Error("Move destination no longer exists.");
+        guide.steps.splice(before, 0, value);
+        affected.add(value.id);
+      } else if (guideOperation.type === "update_guide_step") {
+        const value = step(guideOperation.stepId);
+        if (guideOperation.patch.label !== void 0) value.label = guideOperation.patch.label.trim().slice(0, 80) || void 0;
+        if (guideOperation.patch.pattern) normalizePattern(value, guideOperation.patch.pattern);
+        affected.add(value.id);
+      } else if (guideOperation.type === "update_guide_step_behavior") {
+        const value = step(guideOperation.stepId);
+        Object.assign(value.behavior, cloneOnsite(guideOperation.patch));
+        affected.add(value.id);
+      } else if (guideOperation.type === "update_guide_advance") {
+        const value = step(guideOperation.stepId);
+        if ((guideOperation.advance.type === "element_click" || guideOperation.advance.type === "element_hover") && !guideStepRequiresTarget(value)) throw new Error("Website interaction advancement requires an Anchored Card step.");
+        const target = ((_b = value.advance) == null ? void 0 : _b.type) === "element_click" || ((_c = value.advance) == null ? void 0 : _c.type) === "element_hover" ? value.advance.target : void 0;
+        const advance = cloneOnsite(guideOperation.advance);
+        value.advance = advance.type === "route" ? { ...advance, pageRules: withPageRuleIds(advance.pageRules) } : { ...advance, ...target ? { target } : {} };
+        affected.add(value.id);
+      } else if (guideOperation.type === "update_guide_presentation") {
+        const value = step(guideOperation.stepId), { missingTarget, ...presentationPatch } = cloneOnsite(guideOperation.presentation);
+        value.presentation = { ...value.presentation, ...presentationPatch, ...missingTarget && { missingTarget } };
+        if (missingTarget === null && value.presentation) delete value.presentation.missingTarget;
+        affected.add(value.id);
+      } else if (guideOperation.type === "update_guide_targeting") {
+        const patch = cloneOnsite(guideOperation.patch);
+        Object.assign(guide.targeting, patch, patch.pageRules ? { pageRules: withPageRuleIds(patch.pageRules) } : {});
+      } else if (guideOperation.type === "request_guide_target") {
+        const value = step(guideOperation.stepId), target = resolvedTargets.get(operationIndex);
+        if (!target) throw new Error(`Select a ${guideOperation.targetKind === "position" ? "positioning" : "interaction"} target before applying.`);
+        const safe = { ...cloneOnsite(target) };
+        if (guideOperation.targetKind === "position") value.target = safe;
+        else {
+          if (!(((_d = value.advance) == null ? void 0 : _d.type) === "element_click" || ((_e = value.advance) == null ? void 0 : _e.type) === "element_hover")) throw new Error("Configure click or hover advancement before selecting its target.");
+          value.advance.target = safe;
+        }
+        affected.add(value.id);
+      } else throw new Error("Unsupported Guide AI operation.");
+    });
+    for (const [stepId, operations] of withinStep) {
+      const value = step(stepId), document2 = onsiteDocumentFromBuilder(value.builder);
+      if (!document2 || !value.builder) throw new Error(`Step ${stepId} has no editable on-site document.`);
+      const next = applyEditorAiProposal(document2, { summary: proposal.summary, operations });
+      value.content = applyOnsiteDocument(value.builder, next, getGuideStepPattern(value)).content;
+    }
+    const warnings = [];
+    guide.steps.forEach((value, index) => {
+      var _a2, _b;
+      warnings.push(...guideStepConfigurationErrors(value, index));
+      if (((_b = (_a2 = value.presentation) == null ? void 0 : _a2.missingTarget) == null ? void 0 : _b.action) === "skip" && index === guide.steps.length - 1) warnings.push(`Step ${index + 1}: Skip cannot be used on the final step.`);
+      const document2 = onsiteDocumentFromBuilder(value.builder);
+      if (!document2 || !validateOnsiteDocument(document2).valid) warnings.push(`Step ${index + 1}: on-site document is invalid.`);
+    });
+    if (warnings.length) throw new Error(warnings.join(" "));
+    return { guide, affectedStepIds: [...affected], order: guide.steps.map((value) => value.id), warnings };
+  }
+  function editorAiContext(input2) {
+    return { experience: input2.experience, selection: cloneOnsite(input2.selection), document: aiDocumentContext(input2.document), ...input2.builder ? { source: sourceContext(input2.builder, false) } : {}, ...input2.theme ? { theme: cloneOnsite(input2.theme) } : {} };
+  }
+  function guideAiContext(input2) {
+    var _a;
+    const selected = input2.guide.steps.find((step) => step.id === input2.currentStepId);
+    if (!selected) throw new Error("Selected Guide step no longer exists.");
+    const target = (value) => {
+      var _a2;
+      return value ? { configured: true, label: value.label, reliability: value.reliability, pagePath: (_a2 = value.targetContext) == null ? void 0 : _a2.pagePath } : { configured: false };
+    };
+    const summaries = input2.guide.steps.map((step, index) => {
+      const document2 = onsiteDocumentFromBuilder(step.builder), buttons = document2 ? listBlocks(document2.root).filter((block) => block.type === "button").map((block) => ({ id: block.id, label: block.label, action: block.action.type })) : [];
+      return { id: step.id, index, label: step.label, pattern: getGuideStepPattern(step), heading: step.content.heading, description: step.content.body, buttons, advance: step.advance ? { ...cloneOnsite(step.advance), ...step.advance.type === "element_click" || step.advance.type === "element_hover" ? { target: target(step.advance.target ?? step.target) } : {} } : { type: "button" }, presentation: step.presentation, dismissible: step.behavior.dismissible, positionTarget: target(step.target) };
+    });
+    const layer = (_a = input2.guide.behavior) == null ? void 0 : _a.layer;
+    const behavior = layer ? { layer: layer.mode === "relative" ? { mode: layer.mode, relation: layer.relation, target: target(layer.target) } : cloneOnsite(layer) } : void 0;
+    return { experience: { ...input2.experience, kind: "guide", widgetType: null }, selection: { ...cloneOnsite(input2.selection), scope: input2.scope ?? "step", stepId: selected.id }, guide: { id: input2.experience.id, name: input2.experience.name, revision: input2.revision, currentStepId: selected.id, totalSteps: input2.guide.steps.length, steps: summaries, targeting: cloneOnsite(input2.guide.targeting), ...behavior ? { behavior } : {}, theme: cloneOnsite(input2.theme ?? null) }, currentDocument: aiDocumentContext(onsiteDocumentFromBuilder(selected.builder) ?? null), ...selected.builder ? { source: sourceContext(selected.builder, true) } : {} };
   }
   function surveyBranchErrors(survey) {
     const errors = [];
@@ -6325,315 +5507,1196 @@ ${ISOLATION_CSS}`;
     });
     return errors;
   }
-  function matches(rule2, answer) {
-    if (rule2.operator === "answered") return answer !== void 0 && answer !== "" && (!Array.isArray(answer) || answer.length > 0);
-    if (rule2.operator === "equals") return answer === rule2.value;
-    if (rule2.operator === "not_equals") return answer !== void 0 && answer !== rule2.value;
-    if (rule2.operator === "includes") return Array.isArray(answer) && typeof rule2.value === "string" && answer.includes(rule2.value);
-    if (rule2.operator === "gte") return typeof answer === "number" && typeof rule2.value === "number" && answer >= rule2.value;
-    if (rule2.operator === "lte") return typeof answer === "number" && typeof rule2.value === "number" && answer <= rule2.value;
-    return false;
-  }
-  function newSurveyQuestion(type) {
-    const base = { id: onsiteId("question"), label: "Your question", required: false };
-    if (type === "single_choice" || type === "multiple_choice") return { ...base, type, options: [{ id: onsiteId("option"), label: "Yes" }, { id: onsiteId("option"), label: "No" }] };
-    if (type === "short_text" || type === "long_text") return { ...base, type, placeholder: "", maxLength: type === "short_text" ? 200 : 2e3 };
-    if (type === "rating") return { ...base, type, min: 1, max: 5 };
-    return { ...base, type: "nps" };
-  }
-  function newSurveyStep(submitLabel) {
-    const step = { id: onsiteId("step"), content: { heading: "New Survey step", body: "" }, questions: [], builder: { version: 1, html: "", css: "", projectData: {} } };
-    step.content = applyOnsiteDocument(step.builder, createOnsiteSurveyDocument(step.questions, step.content), "survey", { questions: step.questions, submitLabel }).content;
-    return step;
-  }
-  function duplicateSurveyStep(source, submitLabel) {
-    var _a;
-    const copy = cloneOnsite(source);
-    copy.id = onsiteId("step");
-    const questions = /* @__PURE__ */ new Map(), options = /* @__PURE__ */ new Map();
-    copy.questions.forEach((question) => {
-      const old = question.id;
-      question.id = onsiteId("question");
-      questions.set(old, question.id);
-      if ("options" in question) question.options.forEach((option) => {
-        const old2 = option.id;
-        option.id = onsiteId("option");
-        options.set(`${question.id}:${old2}`, option.id);
-      });
-    });
-    (_a = copy.branching) == null ? void 0 : _a.rules.forEach((rule2) => {
-      rule2.questionId = questions.get(rule2.questionId);
-      const key = `${rule2.questionId}:${rule2.value}`;
-      if (typeof rule2.value === "string" && options.has(key)) rule2.value = options.get(key);
-    });
-    const document2 = onsiteDocumentFromBuilder(copy.builder);
-    if (!document2 || !copy.builder) throw new Error("This Survey step is not an on-site document.");
-    const duplicated = duplicateDocument(document2);
-    listBlocks(duplicated.root).forEach((block) => {
-      if (block.type === "question") block.questionId = questions.get(block.questionId);
-    });
-    if (isSourceAuthored(copy.builder)) {
-      const template = globalThis.document.createElement("template");
-      template.innerHTML = copy.builder.html;
-      template.content.querySelectorAll("[data-movcues-question-id]").forEach((node2) => {
-        const id = questions.get(node2.dataset.movcuesQuestionId);
-        node2.dataset.movcuesQuestionId = id;
-        node2.querySelectorAll("[data-movcues-option-id]").forEach((option) => {
-          option.dataset.movcuesOptionId = options.get(`${id}:${option.dataset.movcuesOptionId}`) ?? option.dataset.movcuesOptionId;
-        });
-      });
-      copy.builder.html = template.innerHTML;
-      const css = postcss$1.parse(copy.builder.css);
-      const optionIds = /* @__PURE__ */ new Map();
-      for (const [key, id] of options) optionIds.set(key.slice(key.indexOf(":") + 1), id);
-      css.walkRules((rule2) => {
-        rule2.selector = remapSourceSelector(remapSourceSelector(rule2.selector, "data-movcues-question-id", questions), "data-movcues-option-id", optionIds);
-      });
-      copy.builder.css = css.toString();
-      const metadata = copy.builder.projectData.movcues;
-      metadata.onsiteDocument = duplicated;
-      return copy;
+  class EditorDock {
+    constructor() {
+      this.host = document.createElement("div");
+      this.root = this.host.attachShadow({ mode: "open" });
+      this.frame = null;
+      this.bar = null;
+      this.popup = null;
+      this.opener = null;
+      this.onClick = (event) => {
+        var _a;
+        if (!(event.target instanceof Element)) return;
+        const trigger = event.target.closest("[data-open-popup],[data-dismiss-popup]");
+        if (!trigger) return;
+        const id = trigger.dataset.openPopup;
+        const next = !id || this.popup === id ? null : id;
+        this.show(next, id ? trigger : void 0);
+        if (next && event instanceof MouseEvent && event.detail === 0) {
+          (_a = this.root.querySelector("[data-dock-popup][data-open] [data-dismiss-popup]")) == null ? void 0 : _a.focus({ preventScroll: true });
+        }
+      };
+      this.onKeyDown = (event) => {
+        if (event.key !== "Escape" || !this.popup) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        this.show(null);
+      };
+      this.onOutsidePress = (event) => {
+        const path = event.composedPath();
+        if (path.includes(this.host)) return;
+        if (this.popup === "settings" && path.some((node2) => node2 instanceof HTMLElement && node2.matches("[data-movcues-experience],[data-movcues-checklist]"))) return;
+        this.show(null);
+      };
+      this.fit = () => {
+        if (!this.frame) return;
+        const viewport = window.visualViewport;
+        const width = (viewport == null ? void 0 : viewport.width) ?? window.innerWidth;
+        const height = (viewport == null ? void 0 : viewport.height) ?? window.innerHeight;
+        const offset = (viewport == null ? void 0 : viewport.offsetTop) ?? 0;
+        this.frame.style.setProperty("--dock-center", `${((viewport == null ? void 0 : viewport.offsetLeft) ?? 0) + width / 2}px`);
+        this.frame.style.setProperty("--dock-offset", `${Math.max(0, window.innerHeight - offset - height)}px`);
+        this.frame.style.setProperty("--dock-width", `${Math.max(0, width - 16)}px`);
+        this.frame.style.setProperty("--dock-height", `${height}px`);
+        this.measure();
+      };
+      this.host.dataset.movcuesEditor = "";
+      this.host.style.cssText = "position:fixed;inset:0;z-index:2147483647;pointer-events:none";
     }
-    copy.content = applyOnsiteDocument(copy.builder, duplicated, "survey", { questions: copy.questions, submitLabel }).content;
-    return copy;
+    mount(styles, controls, popups) {
+      var _a, _b, _c;
+      const existing = this.frame;
+      const start = existing == null ? void 0 : existing.getBoundingClientRect();
+      (_a = this.observer) == null ? void 0 : _a.disconnect();
+      this.popup = null;
+      this.opener = null;
+      if (!existing) {
+        this.root.innerHTML = '<style data-dock-styles></style><div class="dock-frame" data-editor-dock><div class="dock-bar" role="region" aria-label="Movcues Live Editor"></div><div data-dock-popups></div></div>';
+        this.frame = this.root.querySelector("[data-editor-dock]");
+        this.bar = this.root.querySelector(".dock-bar");
+        this.root.addEventListener("click", this.onClick);
+        this.root.addEventListener("keydown", this.onKeyDown);
+        document.addEventListener("pointerdown", this.onOutsidePress, true);
+        window.addEventListener("resize", this.fit);
+        (_b = window.visualViewport) == null ? void 0 : _b.addEventListener("resize", this.fit);
+        (_c = window.visualViewport) == null ? void 0 : _c.addEventListener("scroll", this.fit);
+      }
+      this.root.querySelector("style").textContent = styles + DOCK_CSS;
+      this.bar.innerHTML = controls;
+      this.root.querySelector("[data-dock-popups]").innerHTML = popups;
+      if (start && this.frame) {
+        this.frame.style.width = start.width + "px";
+        this.frame.style.height = start.height + "px";
+      }
+      if (!this.host.isConnected) (document.body ?? document.documentElement).append(this.host);
+      this.fit();
+      if (typeof ResizeObserver !== "undefined") {
+        this.observer = new ResizeObserver(() => this.measure());
+        this.observer.observe(this.bar);
+      }
+    }
+    get activePopup() {
+      return this.popup;
+    }
+    setMode(mode) {
+      var _a, _b;
+      if (!this.frame || this.frame.dataset.dockMode === mode) return;
+      const hadMode = Boolean(this.frame.dataset.dockMode);
+      this.frame.dataset.dockMode = mode;
+      (_a = this.modeMotion) == null ? void 0 : _a.cancel();
+      if (hadMode && ((_b = this.bar) == null ? void 0 : _b.animate) && !this.reducedMotion()) {
+        this.modeMotion = this.bar.animate([{ opacity: 0.72, translate: "0 2px" }, { opacity: 1, translate: "none" }], {
+          duration: 200,
+          easing: "cubic-bezier(.22,.75,.24,1)"
+        });
+      }
+    }
+    show(id, opener) {
+      var _a;
+      if (id === this.popup) return;
+      const previous = this.root.querySelector("[data-dock-popup][data-open]");
+      const focusedInside = (previous == null ? void 0 : previous.contains(this.root.activeElement)) ?? false;
+      if (focusedInside && id === null) (_a = this.opener) == null ? void 0 : _a.focus({ preventScroll: true });
+      this.popup = id;
+      this.opener = opener ?? (id ? this.root.querySelector(`[data-open-popup="${id}"]:not([hidden])`) : null);
+      this.root.querySelectorAll("[data-dock-popup]").forEach((panel) => {
+        const active = panel.dataset.dockPopup === id;
+        panel.toggleAttribute("data-open", active);
+        panel.inert = !active;
+        panel.setAttribute("aria-hidden", String(!active));
+      });
+      this.root.querySelectorAll("[data-open-popup]").forEach((button) => {
+        button.setAttribute("aria-expanded", String(button.dataset.openPopup === id));
+      });
+      if (this.opener && focusedInside) this.opener.focus({ preventScroll: true });
+    }
+    measure() {
+      if (!this.bar || !this.frame) return;
+      const { width, height } = this.bar.getBoundingClientRect();
+      if (!width || !height) return;
+      this.frame.style.width = width + "px";
+      this.frame.style.height = height + "px";
+    }
+    reducedMotion() {
+      return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    }
+    destroy(animate = false) {
+      var _a, _b, _c, _d, _e, _f;
+      (_a = this.observer) == null ? void 0 : _a.disconnect();
+      this.root.removeEventListener("click", this.onClick);
+      this.root.removeEventListener("keydown", this.onKeyDown);
+      document.removeEventListener("pointerdown", this.onOutsidePress, true);
+      window.removeEventListener("resize", this.fit);
+      (_b = window.visualViewport) == null ? void 0 : _b.removeEventListener("resize", this.fit);
+      (_c = window.visualViewport) == null ? void 0 : _c.removeEventListener("scroll", this.fit);
+      (_d = this.exit) == null ? void 0 : _d.cancel();
+      (_e = this.modeMotion) == null ? void 0 : _e.cancel();
+      if (animate && ((_f = this.frame) == null ? void 0 : _f.animate) && !this.reducedMotion()) {
+        this.frame.inert = true;
+        this.exit = this.frame.animate([{ opacity: 1 }, { opacity: 0, translate: "0 6px" }], { duration: 180, easing: "ease-in", fill: "forwards" });
+        this.exit.finished.then(() => this.host.remove(), () => this.host.remove());
+      } else this.host.remove();
+    }
   }
-  const LABELS = { single_choice: "Single choice", multiple_choice: "Multiple choice", short_text: "Short text", long_text: "Long text", rating: "Rating", nps: "NPS" };
-  class SurveyEditor {
-    constructor(root2, survey, options) {
+  function dockPopup(id, label, body, mark = "", role = "region") {
+    return `<section class="dock-popup" id="movcues-dock-${id}" data-dock-popup="${id}" role="${role}" aria-label="${label}" aria-hidden="true" inert>
+    <div class="dock-popup-heading"><strong>${mark}${label}</strong><button type="button" class="dock-button dock-icon" data-dismiss-popup aria-label="Close ${label}" title="Close">${dockIcon("close")}</button></div>
+    ${body}
+  </section>`;
+  }
+  function dockTrigger(id, label, content, attrs = "") {
+    return `<button type="button" class="dock-button" data-open-popup="${id}" aria-controls="movcues-dock-${id}" aria-expanded="false" aria-label="${label}" title="${label}" ${attrs}>${content}</button>`;
+  }
+  const glyphs = {
+    close: '<path d="m6 6 8 8m0-8-8 8"/>',
+    more: '<circle cx="4" cy="10" r=".9"/><circle cx="10" cy="10" r=".9"/><circle cx="16" cy="10" r=".9"/>',
+    left: '<path d="m12 5-5 5 5 5"/>',
+    right: '<path d="m8 5 5 5-5 5"/>',
+    plus: '<path d="M10 5v10m-5-5h10"/>',
+    edit: '<path d="m4 13-1 4 4-1L16 7l-3-3-9 9Zm7-7 3 3"/>',
+    select: '<path d="m4 3 11 7-5 1.5L8 16 4 3Z"/>',
+    navigate: '<path d="M6 10V5a1 1 0 0 1 2 0v4-6a1 1 0 1 1 2 0v6-5a1 1 0 0 1 2 0v5-3a1 1 0 0 1 2 0v6a5 5 0 0 1-5 5h-1c-2 0-3-2-5-5L2 10a1 1 0 0 1 1.5-1.2L6 11"/>',
+    play: '<path d="M7 4.5 15 10l-8 5.5z"/>',
+    undo: '<path d="M7 4 3 8l4 4M3 8h9a4 4 0 0 1 0 8"/>',
+    restart: '<path d="M3 4v5h5M3.4 9a6.5 6.5 0 1 1 .4 4.5"/>',
+    target: '<circle cx="10" cy="10" r="5.5"/><path d="M10 2v4m0 8v4M2 10h4m8 0h4"/>',
+    layers: '<path d="m3 7 7-4 7 4-7 4-7-4Zm0 4 7 4 7-4M3 15l7 4 7-4"/>',
+    check: '<path d="m4 10 4 4 8-8"/>',
+    spark: '<path d="M10 2a8 8 0 0 0 8 8 8 8 0 0 0-8 8 8 8 0 0 0-8-8 8 8 0 0 0 8-8Z"/>'
+  };
+  function dockIcon(name) {
+    return `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${glyphs[name]}</svg>`;
+  }
+  const geoDockMark = `<span class="dock-brand-mark" aria-hidden="true">
+  <svg class="dock-geo-cube" viewBox="0 0 64 64" focusable="false">
+    <path fill="#add8f5" d="M4.5 21c0-4 2-7 5.5-9l16.5-9.3a11 11 0 0 1 10.7 0L54 12c3.5 2 5.5 5 5.5 9v21.5c0 3.7-1.9 7-5.2 9l-16.9 9.7a11 11 0 0 1-10.8 0l-17-9.8a10.3 10.3 0 0 1-5.1-8.9Z"/>
+    <path fill="#f8fbff" d="M7 16.2c.8-1.6 2-2.9 3.7-3.8l15.8-9.7a11 11 0 0 1 10.7 0L54 12c1.8 1 3.2 2.3 4.1 4L33.6 30.2a3.2 3.2 0 0 1-3.2 0Z"/>
+    <path fill="#fff" d="M34.8 29.5 58 16.2c1 1.5 1.5 3 1.5 4.8v21.5c0 3.7-1.9 7-5.2 9l-16.9 9.7c-2.4 1.4-5.4-.3-5.4-3.1V34.4c0-2 1.1-3.9 2.8-4.9Z"/>
+    <path fill="none" stroke="#0b365f" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" d="M4.5 21c0-4 2-7 5.5-9l16.5-9.3a11 11 0 0 1 10.7 0L54 12c3.5 2 5.5 5 5.5 9v21.5c0 3.7-1.9 7-5.2 9l-16.9 9.7a11 11 0 0 1-10.8 0l-17-9.8a10.3 10.3 0 0 1-5.1-8.9ZM6.1 16l23.4 13.7c1.5.9 3.4.9 5 0L57.9 16M32 31v26.1c0 2.6 1.2 4.4 3.1 4.7"/>
+    <g class="dock-geo-gaze" fill="#0b365f">
+      <ellipse cx="40" cy="39.4" rx="2.1" ry="2.8" transform="rotate(23 40 39.4)"/>
+      <ellipse cx="50.8" cy="34.1" rx="2.1" ry="2.8" transform="rotate(23 50.8 34.1)"/>
+    </g>
+  </svg>
+</span>`;
+  const DOCK_CSS = `
+.dock-frame{--dock-ink:#172640;--dock-muted:#526480;--dock-accent:#275cdd;--dock-line:#e3eaf5;--dock-ease:cubic-bezier(.22,.75,.24,1);--dock-gap:10px;position:fixed;left:var(--dock-center,50%);bottom:calc(var(--dock-offset,0px) + max(16px,env(safe-area-inset-bottom)));transform:translateX(-50%);max-width:var(--dock-width,calc(100vw - 16px));border:1px solid #dce5f1;border-radius:15px;background:#fff;color:var(--dock-ink);box-shadow:0 12px 38px #13295120,0 2px 6px #13295114;box-sizing:content-box;pointer-events:none;font:500 12px/1.35 ui-sans-serif,system-ui,-apple-system,sans-serif;transition:width 230ms var(--dock-ease),height 230ms var(--dock-ease);animation:dock-enter 230ms var(--dock-ease)}
+.dock-frame *{box-sizing:border-box}
+.dock-bar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px;width:max-content;max-width:calc(var(--dock-width,100vw - 16px) - 2px);padding:6px;pointer-events:auto;border-radius:inherit}
+.dock-group{display:flex;align-items:center;gap:2px;min-width:0}
+.dock-group+.dock-group{border-inline-start:1px solid var(--dock-line);padding-inline-start:5px}
+.dock-bar .dock-modes{gap:2px;padding:2px;border-radius:10px;background:#f1f5fb}
+.dock-bar button,.dock-popup-heading button{display:inline-flex;justify-content:center;align-items:center;gap:5px;min-width:30px;height:33px;padding:0 7px;border:0;border-radius:8px;background:transparent;color:var(--dock-muted);font:inherit;font-weight:650;white-space:nowrap;cursor:pointer;transition:background 190ms ease,color 190ms ease,box-shadow 190ms ease,transform 100ms ease}
+.dock-bar button:hover:not(:disabled),.dock-popup-heading button:hover{background:#edf3fe;color:#1d51bc}
+.dock-bar button:active:not(:disabled),.dock-popup-heading button:active{transform:scale(.96)}
+.dock-bar button:is([aria-pressed=true],[aria-expanded=true]){background:#e8f0ff;color:#1d51bc}
+.dock-bar .dock-modes button{height:29px}
+.dock-bar .dock-modes button[aria-pressed=true]{background:#fff;color:#204eb8;box-shadow:0 1px 4px #182d5026}
+.dock-bar button[data-primary]{background:#2458d3;color:#fff;padding-inline:11px}
+.dock-bar button[data-primary]:hover:not(:disabled){background:#1948ba;color:#fff}
+.dock-bar button:disabled{opacity:.42;cursor:default}
+.dock-bar button:focus-visible,.dock-popup-heading button:focus-visible{outline:2px solid #3674ff;outline-offset:1px}
+.dock-frame svg{flex:none}
+.dock-bar svg,.dock-popup-heading svg{width:16px;height:16px}
+.dock-bar .dock-brand{color:#234caa;letter-spacing:-.02em;font-weight:750;gap:6px}
+.dock-brand-mark{display:inline-grid;place-items:center;width:24px;height:24px;border:1px solid #d4e3ff;border-radius:8px;background:linear-gradient(145deg,#f0f5ff,#dce9ff);color:#275cdd}
+.dock-frame[data-geo-thinking] .dock-geo-cube{animation:dock-geo-think 2.8s ease-in-out infinite}
+.dock-frame[data-geo-thinking] .dock-geo-gaze{animation:dock-geo-scan 2.8s ease-in-out infinite}
+.dock-chip{font-variant-numeric:tabular-nums}
+.dock-bar .dock-status{padding-inline:7px;font:600 11px/1.2 ui-sans-serif,system-ui}
+.dock-status::before,.dock-indicator::before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:#239166}
+.dock-status[data-tone=busy]::before{animation:dock-pulse 1s ease-in-out infinite}
+.dock-status[data-tone=busy]::before,.dock-indicator::before{background:#4076ed}
+.dock-status[data-tone=warn]::before{background:#bf720c}
+.dock-status[data-tone=error]::before{background:#c52d49}
+.dock-indicator{display:inline-flex;gap:6px;align-items:center;padding-inline:6px;font-weight:680}
+.dock-pop-body{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:10px 12px}
+.dock-popup{position:absolute;z-index:1;left:50%;bottom:calc(100% + var(--dock-gap));transform:translate(-50%,6px) scale(.985);transform-origin:bottom center;display:flex;flex-direction:column;width:min(360px,var(--dock-width,calc(100vw - 16px)));max-height:min(435px,calc(var(--dock-height,100dvh) - 100% - 46px));border:1px solid #dce5f1;border-radius:15px;background:#fff;overflow:hidden;box-shadow:0 14px 38px #13295124,0 2px 7px #13295110;opacity:0;visibility:hidden;pointer-events:none;transition:opacity 190ms ease,transform 220ms var(--dock-ease),visibility 0s linear 220ms}
+.dock-popup[data-open]{opacity:1;visibility:visible;transform:translate(-50%,0) scale(1);pointer-events:auto;transition-delay:0s}
+.dock-popup-heading{display:flex;flex:none;align-items:center;justify-content:space-between;gap:8px;min-height:42px;padding:4px 8px 4px 13px;border-bottom:1px solid var(--dock-line)}
+.dock-popup-heading strong{display:flex;align-items:center;gap:7px;font-size:13px;letter-spacing:-.015em}
+.dock-popup-heading button{height:28px;min-width:28px;padding:0}
+.dock-pop-body>p:first-child{margin-top:0}
+.dock-frame [hidden]{display:none!important}
+@keyframes dock-enter{from{opacity:0;translate:0 8px}}
+@keyframes dock-pulse{50%{opacity:.48}}
+@keyframes dock-geo-think{0%,100%{transform:none}24%{transform:perspective(90px) translateY(-1px) rotate(-8deg) rotateY(-13deg)}50%{transform:translateY(-2px) rotate(-2deg)}76%{transform:perspective(90px) translateY(-1px) rotate(6deg) rotateY(12deg)}}
+@keyframes dock-geo-scan{0%,100%{transform:none}24%,34%{transform:translate(-2px,0)}65%,76%{transform:translate(1.5px,-1px)}}
+@media(max-width:550px){.dock-frame{bottom:calc(var(--dock-offset,0px) + max(8px,env(safe-area-inset-bottom)));--dock-gap:7px}.dock-bar{gap:3px;padding:5px}.dock-bar button{min-width:29px;padding-inline:5px}.dock-wide-label{display:none}.dock-status-text{max-width:80px;overflow:hidden;text-overflow:ellipsis}.dock-bar .dock-brand{gap:3px}}
+@media(prefers-reduced-motion:reduce){.dock-frame,.dock-frame *{animation:none!important;transition:none!important}}
+`;
+  function panelIcon(name) {
+    const paths = {
+      properties: '<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+      ai: '<path d="m12 3 2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4L12 3Zm7-1 .8 2.2L22 5l-2.2.8L19 8l-.8-2.2L16 5l2.2-.8L19 2Z"/>',
+      send: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
+      zap: '<path d="m13 2-9 12h8l-1 8 9-12h-8z"/>'
+    };
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
+  }
+  const EDITOR_PANEL_DESIGN = `
+:host{--ep-ink:#202e44;--ep-muted:#62718a;--ep-line:rgba(111,135,174,.18);--ep-blue:#3269ee;--ep-surface:rgba(249,251,255,.93)}
+.editor-properties .section{gap:6px;padding:12px 12px;border-color:var(--ep-line);background:transparent}
+.editor-properties .content-heading{align-items:center;gap:8px;margin-bottom:9px}
+.editor-properties .content-heading strong{display:block;margin-top:3px;font-size:16px;font-weight:650;letter-spacing:-.45px;color:var(--ep-ink);line-height:1.25}
+.editor-properties .eyebrow{font-size:9px;font-weight:700;letter-spacing:1.65px;text-transform:uppercase;color:#7a89a2}
+.editor-properties label{grid-template-columns:88px minmax(0,1fr);gap:8px;margin:0;padding:5px 0;font-size:11px;color:#596981;align-items:center}
+.editor-properties input,.editor-properties select{min-width:0;min-height:32px;border:1px solid #dbe3f0;border-radius:8px;padding:6px 8px;background:rgba(255,255,255,.86);color:var(--ep-ink);font:11px/1.4 ui-sans-serif,system-ui,sans-serif;box-shadow:0 1px 2px #20386004}
+.editor-properties input:hover,.editor-properties select:hover{border-color:#b4c6e6}
+.editor-properties input[type=color]{width:100%;height:32px;padding:4px;cursor:pointer}
+.editor-properties input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+.editor-properties input[type=color]::-webkit-color-swatch{border:0;border-radius:5px}
+.editor-properties .secondary-button{min-height:29px;padding:5px 9px;border:1px solid #d8e2f1;border-radius:8px;background:rgba(255,255,255,.75);color:#50627e;font-size:10px;box-shadow:0 1px 2px #263a5c05}
+.editor-properties .secondary-button:hover{border-color:#abc0e6;background:#fff;color:#245bd0}
+.editor-properties .secondary-button:disabled{opacity:.4;cursor:not-allowed}
+.editor-properties .muted,.editor-properties .hint{font-size:10px;line-height:1.5;color:var(--ep-muted)}
+.editor-properties .hint{padding:8px 12px;margin:0}
+.editor-properties .history-row{gap:6px;flex-wrap:wrap}
+.editor-properties .number{gap:7px}
+.theme-group-title{margin:14px 0 6px;padding-top:12px;border-top:1px solid var(--ep-line);font-size:9px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;color:#7a89a2}
+.appearance-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.appearance-heading a{color:var(--ep-blue);font-size:11px;text-decoration:underline;text-underline-offset:2px}
+.theme-swatches{display:flex;gap:4px}
+.theme-swatches i{display:block;width:15px;height:15px;border:1px solid var(--ep-line);border-radius:50%}
+.appearance-template{display:grid;gap:5px}
+.appearance-template p:empty{display:none}
+.visual-overrides{margin-top:5px;font-size:11px;color:var(--ep-muted)}
+.visual-overrides summary{cursor:pointer;padding:5px 0}
+.visual-overrides label{margin-top:4px}
+.editor-properties .live summary{font-size:11px;color:#71809a}
+[data-dock-popup=geo]{max-height:min(460px,calc(var(--dock-height,100dvh) - 100% - 46px))}
+[data-dock-popup=geo] .ai-panel{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:0;padding:10px 11px;background:linear-gradient(#f7faff,#fff);border:0}
+.ai-panel .content-heading{margin:0 4px 10px}
+.ai-panel .content-heading strong{font-size:21px}
+.ai-panel [data-ai-context]{flex:none;max-width:100%;margin:0 4px 10px;padding:7px 10px;border:1px solid #dce5f2;border-radius:8px;background:#ffffff70;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ai-chat-history{display:flex;flex-direction:column;gap:9px;min-height:0;max-height:245px;padding:3px 3px 10px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#c4d1e6 transparent}
+.ai-empty-state{display:grid;place-items:center;gap:13px;flex:none;margin:3px auto 1px;text-align:center}
+.ai-empty-state p{max-width:220px;margin:0;font-size:12px;line-height:1.6;color:#7a89a1}
+.ai-chat-history:has([data-ai-message-id]) .ai-empty-state{display:none}
+.ai-chat-message{display:block;flex:none;max-width:100%;padding:0 2px;border:0;border-radius:0;background:transparent;color:var(--ep-ink)}
+.ai-chat-message--user{align-self:stretch;max-width:100%;padding:0;border:0;border-radius:0;background:transparent;color:#26384f;box-shadow:none}
+.ai-chat-message__role{display:block;margin-bottom:5px;font-size:9px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;color:#7a89a1}
+.ai-chat-message--user .ai-chat-message__role{color:#76849b}
+.ai-chat-message p{font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;letter-spacing:-.1px}
+.ai-composer{position:relative;flex:none;display:flex;flex-direction:column;align-items:stretch;gap:0;padding:11px;border:1px solid #ffffffd9;border-radius:15px;background:linear-gradient(140deg,#fff9,#e8edf8d9);box-shadow:0 3px 12px #3c5b8d0a,inset 0 1px 0 #fff}
+.ai-composer:focus-within{border-color:#a8bff3;box-shadow:0 0 0 3px #3269ee0d}
+.ai-panel textarea{display:block;flex:none;min-height:35px;max-height:125px;margin:0;width:100%;padding:3px 2px 10px;resize:vertical;border:0;border-radius:0;background:transparent;box-shadow:none;font:13px/1.7 ui-sans-serif,system-ui,sans-serif;color:#26384f}
+.ai-panel textarea:focus-visible{outline:none}
+.ai-panel textarea::placeholder{color:#8a97ac}
+.ai-composer-footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ai-composer-note{display:flex;align-items:center;gap:6px;color:#7b89a1;font-size:10px}
+.ai-composer-note svg{width:13px;height:13px}
+.ai-proposal-actions{display:flex;flex-wrap:wrap;gap:6px;padding:9px 0 2px;border-top:1px solid #dbe5f5}
+.ai-proposal-actions .secondary-button{min-height:29px;padding:5px 9px;border-radius:8px;background:#fff;color:#5c6f8d;font-size:10px;box-shadow:none}
+.ai-proposal-actions [data-ai-apply]{border-color:#3269ee;background:#3269ee;color:#fff}
+.ai-proposal-actions [data-ai-apply]:hover{background:#245bd0;color:#fff}
+.ai-composer [data-ai-send]{display:grid;place-items:center;min-width:35px;min-height:34px;width:35px;height:34px;padding:0;border:1px solid #2d5fdd;border-radius:10px;background:linear-gradient(150deg,#4d7dfa,#2f63e6);color:#fff;box-shadow:0 3px 7px #3269ee24}
+.ai-composer [data-ai-send]:hover{background:#2658d7;color:#fff}
+.ai-composer [data-ai-send] svg{width:20px;height:20px}
+.ai-composer [data-ai-send]:disabled{opacity:.4}
+.ai-status{flex:none;min-height:0;margin:0;padding:0 4px;font-size:11px;line-height:1.5;color:#647690}
+.ai-status:not(:empty){padding:8px 4px}
+.ai-proposal{display:grid;gap:6px;flex:none;max-height:190px;overflow:auto;margin:2px 2px 0;padding:0 0 1px;border:0;background:transparent;box-shadow:none}
+.ai-proposal .ai-chat-message__role{margin:0}
+.ai-proposal strong{font-size:12px;line-height:1.55;color:#314562}
+.ai-proposal ul{display:grid;gap:3px;margin:0;padding-left:16px;font-size:10px;line-height:1.55;color:#617493}
+.ai-proposal .muted{margin:0;font-size:10px;line-height:1.5}
+.ai-chat-message .ai-progress[data-ai-progress]{display:flex;align-items:center;gap:8px;margin-top:8px;padding:0;border:0;background:transparent;box-shadow:none}
+.ai-progress-current{min-width:0;font-size:11px;line-height:1.45;color:#526b98}
+.ai-progress[data-status=active] .ai-progress-current{background:linear-gradient(105deg,#526b98 0%,#526b98 35%,#d8e5ff 50%,#526b98 65%,#526b98 100%);background-size:240% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ep-status-shine 3s ease-in-out infinite}
+.ai-progress-elapsed{margin-left:auto;font-size:10px;color:#8a97ad;font-variant-numeric:tabular-nums}
+.ai-progress details{display:none}
+@keyframes ep-status-shine{to{background-position:-240% 0}}
+.editor-toolbar{border-radius:15px;background:rgba(249,251,255,.95);border-color:#fff;box-shadow:0 8px 30px #243d701c;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+.editor-toolbar .modebar{gap:3px;padding:6px;background:#edf2fa75}
+.editor-toolbar .modebar button{border-radius:8px;border-color:transparent;background:transparent;color:#697a95}
+.editor-toolbar .modebar button.active{background:#fff;border-color:#d9e3f4;color:#3269ee}
+.editor-properties :is(button,input,select,summary):focus-visible{outline:2px solid #3269ee;outline-offset:3px}
+[data-dock-popup=geo] .ai-chat-message{padding:7px 8px;border-radius:8px;background:#fff;border:1px solid #e7edf7}
+[data-dock-popup=geo] .ai-chat-message--user{align-self:flex-end;background:#ebf2ff;border-color:#e2ecff}
+[data-dock-popup=geo] .ai-composer{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:4px 8px;padding:7px 8px}
+[data-dock-popup=geo] .ai-composer textarea{min-height:44px;padding:2px 1px;line-height:1.42}
+[data-dock-popup=geo] .ai-composer-footer{grid-column:2;grid-row:1;justify-content:flex-end;align-self:end;gap:4px}
+[data-dock-popup=geo] .ai-proposal-actions{grid-column:1/-1}
+[data-dock-popup=geo] .ai-composer [data-ai-cancel],[data-dock-popup=geo] .ai-composer [data-ai-retry]{min-width:auto;min-height:28px;padding:4px 8px;color:#325483;background:#fff}
+`;
+  class EditorHistory {
+    constructor(keyOf = JSON.stringify) {
+      this.keyOf = keyOf;
+      this.entries = [];
+      this.index = -1;
+      this.coalescing = false;
+    }
+    endGroup() {
+      this.coalescing = false;
+    }
+    reset(value) {
+      this.coalescing = false;
+      this.entries = [];
+      this.index = -1;
+      this.record(value);
+    }
+    record(value, coalesce = false) {
+      var _a;
+      const key = this.keyOf(value);
+      if (((_a = this.entries[this.index]) == null ? void 0 : _a.key) === key) {
+        this.entries[this.index].value = structuredClone(value);
+        if (!coalesce) this.coalescing = false;
+        return;
+      }
+      if (coalesce && this.coalescing && this.index > 0 && this.index === this.entries.length - 1) {
+        this.entries[this.index] = { value: structuredClone(value), key };
+        return;
+      }
+      this.coalescing = coalesce;
+      this.entries.splice(this.index + 1);
+      this.entries.push({ value: structuredClone(value), key });
+      while (this.entries.length > 50 || this.entries.length > 1 && this.entries.reduce((bytes, entry) => bytes + entry.key.length * 2, 0) > 8e6) this.entries.shift();
+      this.index = this.entries.length - 1;
+    }
+    canUndo() {
+      return this.index > 0;
+    }
+    canRedo() {
+      return this.index >= 0 && this.index < this.entries.length - 1;
+    }
+    undo() {
+      this.coalescing = false;
+      return this.canUndo() ? structuredClone(this.entries[--this.index].value) : void 0;
+    }
+    redo() {
+      this.coalescing = false;
+      return this.canRedo() ? structuredClone(this.entries[++this.index].value) : void 0;
+    }
+  }
+  const MINIMAL_CHECKLIST_CSS = `
+  .movcues-checklist--minimal-layout {
+    padding:var(--movcues-theme-spacing,20px);
+    font:var(--movcues-font-body-weight,400) var(--movcues-font-body-size,13px)/1.45 var(--movcues-font-body,system-ui);
+  }
+  .movcues-checklist--minimal-layout :where([data-movcues-checklist-role="title"],[data-movcues-checklist-role="completion-title"]) {
+    font-weight:650;
+  }
+  .movcues-checklist--minimal-layout :where([data-movcues-checklist-role="description"],[data-movcues-checklist-role="completion-description"],[data-movcues-checklist-role="progress"]) {
+    color:var(--movcues-muted,#526174);
+  }
+  .movcues-checklist--minimal-layout :where([data-movcues-checklist-role="progress"]) {
+    font-weight:600;
+    margin-bottom:5px;
+    font-variant-numeric:tabular-nums;
+  }
+  .movcues-checklist--minimal-layout [data-movcues-checklist-role="items"] {
+    border-top:1px solid var(--movcues-border,#e2e8f0);
+  }
+  .movcues-checklist--minimal-layout [data-movcues-checklist-role="items"] > .movcues-cell + .movcues-cell {
+    border-top:1px solid var(--movcues-border,#e2e8f0);
+  }
+  .movcues-widget.movcues-checklist--minimal-layout .movcues-checklist__item {
+    align-items:flex-start;
+    gap:10px;
+    padding:10px 4px;
+    border:0;
+    border-radius:var(--movcues-checklist-item-radius,6px);
+    background:var(--movcues-checklist-item-bg,transparent);
+  }
+  .movcues-checklist--minimal-layout .movcues-checklist__item:hover:not([aria-disabled="true"]) {
+    background:color-mix(in srgb,var(--movcues-primary,#2563eb) 7%,var(--movcues-checklist-item-bg,transparent));
+  }
+  .movcues-checklist--minimal-layout [data-movcues-checklist-item-role="state"] {
+    width:18px;
+    height:18px;
+    margin-top:1px;
+    border-color:var(--movcues-muted,#64748b);
+    font-size:11px;
+  }
+  .movcues-checklist--minimal-layout [data-state="completed"] [data-movcues-checklist-item-role="state"] {
+    background:var(--movcues-primary,#2563eb);
+    border-color:var(--movcues-primary,#2563eb);
+    color:var(--movcues-primary-fg,#fff);
+  }
+  .movcues-checklist--minimal-layout .movcues-checklist__item[data-state="locked"] {
+    opacity:1;
+    color:var(--movcues-muted,#526174);
+  }
+  .movcues-checklist--minimal-layout [data-state="locked"] [data-movcues-checklist-item-role="state"] {
+    border-style:dashed;
+  }
+  .movcues-checklist--minimal-layout [data-movcues-checklist-role="collapse"],
+  .movcues-checklist--minimal-layout [data-movcues-checklist-role="dismiss"] {
+    width:var(--movcues-close-height,28px);
+    min-height:var(--movcues-close-height,28px);
+    padding:0;
+    border:0;
+    border-radius:var(--movcues-close-radius,6px);
+    background:var(--movcues-close-bg,transparent);
+    color:var(--movcues-close-fg,var(--movcues-muted,#526174));
+    text-align:center;
+  }
+  .movcues-checklist--minimal-layout :is([data-movcues-checklist-role="collapse"],[data-movcues-checklist-role="dismiss"]):hover {
+    background:var(--movcues-close-bg,var(--movcues-surface,#f1f5f9));
+  }
+  .movcues-checklist--minimal-layout .movcues-cell:has(> [hidden],> [data-movcues-checklist-role="description"]:empty,> [data-movcues-checklist-role="remaining-count"]:empty) {
+    display:none;
+  }
+  .movcues-checklist--minimal-layout:has([data-movcues-checklist-view="launcher"].is-active) {
+    padding:10px 12px;
+  }
+  .movcues-checklist--minimal-layout [data-movcues-checklist-role="launcher-label"] {
+    font-weight:650;
+  }
+  .movcues-checklist--minimal-layout [data-movcues-checklist-role="remaining-count"] {
+    min-width:22px;
+    padding:2px 5px;
+    border-radius:20px;
+    background:var(--movcues-surface,#eff4fc);
+    text-align:center;
+    font-weight:650;
+    font-variant-numeric:tabular-nums;
+  }
+  .movcues-checklist--minimal-layout .movcues-icon {
+    display:grid;
+    place-items:center;
+    width:26px;
+    height:26px;
+    border-radius:50%;
+    background:var(--movcues-primary,#2563eb);
+    color:var(--movcues-primary-fg,#fff);
+  }
+  .movcues-checklist--minimal-layout :is(button,[role="button"]):focus-visible {
+    outline:2px solid var(--movcues-focus,var(--movcues-primary,#2563eb));
+    outline-offset:1px;
+  }
+`;
+  function setChecklistProgress(checklist, completed, total) {
+    checklist.style.setProperty("--movcues-checklist-progress", `${total ? completed / total * 100 : 0}%`);
+    const text = checklist.querySelector('[data-movcues-checklist-role="progress"]');
+    if (text) text.textContent = `${completed} of ${total} complete`;
+    const track = checklist.querySelector(".movcues-checklist-progress-track");
+    if (track) {
+      track.setAttribute("role", "progressbar");
+      track.setAttribute("aria-label", "Checklist progress");
+      track.setAttribute("aria-valuemax", String(total));
+      track.setAttribute("aria-valuenow", String(completed));
+    }
+  }
+  const controlNames = {
+    primaryButton: "primary",
+    secondaryButton: "secondary",
+    input: "input",
+    selection: "selection",
+    progress: "progress",
+    closeButton: "close",
+    checklistItem: "checklist-item",
+    navigation: "navigation",
+    validation: "validation"
+  };
+  const glassFinish = "linear-gradient(153deg, color-mix(in srgb, white 24%, var(--movcues-bg)), transparent 58%), linear-gradient(0deg, color-mix(in srgb, #94bcff 35%, var(--movcues-bg)), transparent 80%)";
+  function setVariable(element, name, value, unit = "") {
+    if (value !== void 0) element.style.setProperty(`--movcues-${name}`, `${value}${unit}`);
+  }
+  function applyThemeStyles(element, design, checklist = false) {
+    var _a;
+    const { background, foreground, primary, spacing, siteTheme } = design.theme;
+    setVariable(element, "bg", background);
+    setVariable(element, "fg", foreground);
+    setVariable(element, "primary", primary);
+    setVariable(element, "theme-spacing", spacing, "px");
+    if ((siteTheme == null ? void 0 : siteTheme.version) === 2 && siteTheme.surfaceFinish === "glass") {
+      element.dataset.movcuesSurfaceFinish = "glass";
+      setVariable(element, "surface-finish", glassFinish);
+    } else if (element.dataset.movcuesSurfaceFinish) {
+      delete element.dataset.movcuesSurfaceFinish;
+      element.style.removeProperty("--movcues-surface-finish");
+    }
+    if (!siteTheme) return;
+    const { colors, typography, radii, shadows } = siteTheme;
+    setVariable(element, "surface", colors.surface);
+    setVariable(element, "muted", colors.mutedText);
+    setVariable(element, "border", colors.border);
+    setVariable(element, "primary-fg", colors.primaryForeground);
+    setVariable(element, "font-body", typography.bodyFontFamily);
+    setVariable(element, "font-heading", typography.headingFontFamily);
+    setVariable(element, "theme-radius", radii.lg, "px");
+    setVariable(element, "button-radius", radii.md, "px");
+    const { x: x2, y, blur, spread, color } = shadows.md;
+    setVariable(element, "theme-shadow", `${x2}px ${y}px ${blur}px ${spread}px ${color}`);
+    if (!checklist || siteTheme.version === 2) {
+      setVariable(element, "font-body-size", typography.bodyFontSize, "px");
+      setVariable(element, "font-heading-size", typography.headingFontSize, "px");
+      setVariable(element, "font-body-weight", typography.bodyFontWeight);
+      setVariable(element, "font-heading-weight", typography.headingFontWeight);
+      setVariable(element, "font-body-line-height", typography.bodyLineHeight);
+      setVariable(element, "font-heading-line-height", typography.headingLineHeight);
+    }
+    if (siteTheme.version !== 2) return;
+    element.dataset.movcuesTheme = "2";
+    setVariable(element, "survey-body-size", typography.bodyFontSize, "px");
+    if (siteTheme.motion === "off") element.dataset.movcuesMotion = "off";
+    setVariable(element, "focus", siteTheme.focusColor ?? colors.primary);
+    if (siteTheme.width !== void 0) {
+      element.dataset.movcuesThemedWidth = "";
+      setVariable(element, "theme-width", siteTheme.width, "px");
+    }
+    for (const control of Object.keys(controlNames)) {
+      const settings = (_a = siteTheme.shared) == null ? void 0 : _a[control];
+      if (!settings) continue;
+      const name = controlNames[control];
+      setVariable(element, `${name}-radius`, settings.radius, "px");
+      setVariable(element, `${name}-height`, settings.minHeight, "px");
+      setVariable(element, `${name}-bg`, settings.background);
+      setVariable(element, name === "primary" ? "primary-fg" : `${name}-fg`, settings.foreground);
+    }
+  }
+  function styleRuntimeClose(button, theme) {
+    var _a;
+    const control = (theme == null ? void 0 : theme.version) === 2 ? (_a = theme.shared) == null ? void 0 : _a.closeButton : void 0;
+    if ((theme == null ? void 0 : theme.version) !== 2) return;
+    button.style.minHeight = `${(control == null ? void 0 : control.minHeight) ?? 24}px`;
+    button.style.minWidth = button.style.minHeight;
+    button.style.borderRadius = `${(control == null ? void 0 : control.radius) ?? 7}px`;
+    button.style.background = (control == null ? void 0 : control.background) ?? "transparent";
+    button.style.color = (control == null ? void 0 : control.foreground) ?? theme.colors.text;
+  }
+  const THEME_RUNTIME_CSS = `
+  .card[data-movcues-theme="2"]:not(.builder-card) {
+    padding:var(--movcues-theme-spacing,18px);border-radius:var(--movcues-theme-radius);border-color:var(--movcues-border);
+    box-shadow:var(--movcues-theme-shadow);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
+  }
+  .card[data-movcues-surface-finish="glass"]:not(.builder-card),
+  .card[data-movcues-surface-finish="glass"] .builder-content > .movcues-widget,
+  .movcues-widget[data-movcues-surface-finish="glass"] {
+    background-image:var(--movcues-surface-finish);
+  }
+  [data-movcues-theme="2"] .legacy-content h2,
+  .movcues-widget[data-movcues-theme="2"] :is([data-movcues-checklist-role="title"],[data-movcues-checklist-role="completion-title"]){
+    font:var(--movcues-font-heading-weight) var(--movcues-font-heading-size)/var(--movcues-font-heading-line-height) var(--movcues-font-heading);
+  }
+  .movcues-widget[data-movcues-theme="2"] :is([data-movcues-checklist-role="description"],[data-movcues-checklist-role="completion-description"]){
+    font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
+  }
+  .card[data-movcues-theme="2"] :is(.legacy-content,.builder-content) {overflow-wrap:anywhere}
+  .card[data-movcues-theme="2"]:not(.banner) .builder-content > .movcues-widget {max-height:calc(100dvh - 32px);overflow:auto;scrollbar-width:thin}
+  :where([data-movcues-theme="2"]) :is(button,input,textarea,select,[tabindex]):focus-visible {
+    outline:2px solid var(--movcues-focus);outline-offset:2px;
+  }
+  :where([data-movcues-theme="2"]) .legacy-content .primary {min-height:var(--movcues-primary-height,32px);border-radius:var(--movcues-primary-radius,var(--movcues-button-radius));background:var(--movcues-primary-bg,var(--movcues-primary));color:var(--movcues-primary-fg)}
+  :where([data-movcues-theme="2"]) .legacy-content .secondary {min-height:var(--movcues-secondary-height,32px);border-radius:var(--movcues-secondary-radius,var(--movcues-button-radius));background:var(--movcues-secondary-bg,transparent);color:var(--movcues-secondary-fg,inherit)}
+  .card[data-movcues-theme="2"] > footer .secondary {
+    min-height:var(--movcues-navigation-height,36px);border-radius:var(--movcues-navigation-radius,var(--movcues-button-radius));border-color:var(--movcues-border);
+    background:var(--movcues-navigation-bg,var(--movcues-surface));color:var(--movcues-navigation-fg,var(--movcues-fg));
+  }
+  .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-track {
+    height:var(--movcues-progress-height,4px);border-radius:var(--movcues-progress-radius,4px);background:var(--movcues-progress-bg,var(--movcues-border));
+  }
+  .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-fill {
+    background:var(--movcues-progress-fg,var(--movcues-primary));
+  }
+  .movcues-widget[data-movcues-theme="2"] .movcues-checklist__item {
+    min-height:var(--movcues-checklist-item-height,36px);border-radius:var(--movcues-checklist-item-radius,var(--movcues-button-radius));
+    background:var(--movcues-checklist-item-bg,var(--movcues-surface));color:var(--movcues-checklist-item-fg,var(--movcues-fg));
+  }
+  .movcues-widget[data-movcues-themed-width]:where(:not(:has([data-movcues-checklist-view="launcher"].is-active))) {
+    min-width:0;width:var(--movcues-theme-width,360px);
+  }
+  .movcues-widget[data-movcues-theme="2"] [data-movcues-checklist-role="dismiss"] {
+    min-height:var(--movcues-close-height,24px);border-radius:var(--movcues-close-radius,var(--movcues-button-radius));
+    background:var(--movcues-close-bg,transparent);color:var(--movcues-close-fg,var(--movcues-fg));
+  }
+  [data-movcues-motion="off"] *,[data-movcues-motion="off"]::after {animation:none!important;transition:none!important}
+  @media(prefers-reduced-motion:reduce){[data-movcues-theme="2"] *,[data-movcues-theme="2"]::after{animation:none!important;transition:none!important}}
+`;
+  function mountBuilderContent(root2, card, builder, callbacks, allowSurveyInputs = false, actionContext = "widget") {
+    const html = sanitizeBuilderHtml(builder.html, allowSurveyInputs);
+    const css = safeBuilderCss(builder.css);
+    if (!html || css === null) return false;
+    let style = root2.querySelector("style[data-movcues-builder-style]");
+    if (!style) {
+      style = document.createElement("style");
+      style.dataset.movcuesBuilderStyle = "";
+      root2.appendChild(style);
+    }
+    style.textContent = `${css}
+${ISOLATION_CSS}`;
+    const content = document.createElement("div");
+    content.className = "builder-content";
+    content.dataset.movcuesBuilderSurface = "";
+    content.append(...html);
+    card.appendChild(content);
+    card.classList.add("builder-card");
+    card.addEventListener("click", (event) => {
+      var _a, _b;
+      const target = event.target instanceof Element ? event.target.closest("[data-movcues-action-id]") : null;
+      if (!target || !card.contains(target)) return;
+      const actionId = target.dataset.movcuesActionId;
+      if (actionId === "primary") callbacks.onPrimary();
+      else if (actionId === "secondary") callbacks.onSecondary();
+      else {
+        const action = findOnsiteAction(builder, actionId ?? "", actionContext);
+        if (action) (_b = callbacks.onActionId) == null ? void 0 : _b.call(callbacks, action, ((_a = target.textContent) == null ? void 0 : _a.trim()) ?? "");
+      }
+    });
+    return true;
+  }
+  const ISOLATION_CSS = `[data-movcues-builder-surface]{position:relative;overflow:visible;contain:layout style}[data-movcues-builder-surface]>.movcues-widget{position:relative!important;inset:auto!important}`;
+  function sanitizeBuilderHtml(input2, allowSurveyInputs = false) {
+    const template = document.createElement("template");
+    template.innerHTML = input2;
+    for (const element of Array.from(template.content.querySelectorAll("*"))) {
+      const allowedTag = BUILDER_ALLOWED_TAGS.has(element.tagName) || allowSurveyInputs && BUILDER_SURVEY_INPUT_TAGS.has(element.tagName);
+      if (!allowedTag) {
+        if (BUILDER_BLOCKED_TAGS.test(element.tagName)) element.remove();
+        else element.replaceWith(...Array.from(element.childNodes));
+        continue;
+      }
+      for (const attribute of Array.from(element.attributes)) {
+        const name = attribute.name.toLowerCase();
+        if (!BUILDER_ALLOWED_ATTRIBUTES.has(name) || name.startsWith("on") || /javascript\s*:/i.test(attribute.value)) element.removeAttribute(attribute.name);
+      }
+      const action = element.getAttribute("data-movcues-action-id");
+      if (action && action !== "primary" && action !== "secondary" && !/^[A-Za-z][A-Za-z0-9_-]{2,63}$/.test(action)) element.removeAttribute("data-movcues-action-id");
+      const surveyAction = element.getAttribute("data-movcues-survey-action");
+      if (surveyAction && surveyAction !== "back" && surveyAction !== "next" && surveyAction !== "submit") element.removeAttribute("data-movcues-survey-action");
+      if (element.tagName === "IMG") {
+        const source = element.getAttribute("src") ?? "";
+        if (!builderImageUrlIsSafe(source)) element.removeAttribute("src");
+      }
+      if (element.hasAttribute("src") && element.tagName !== "IMG") element.removeAttribute("src");
+      if (element.tagName === "A") {
+        const href = element.getAttribute("href") ?? "";
+        if (!builderLinkUrlIsSafe(href)) element.removeAttribute("href");
+        const target = element.getAttribute("target");
+        if (target && target !== "_blank" && target !== "_self") element.removeAttribute("target");
+        if (target === "_blank") element.setAttribute("rel", "noopener noreferrer");
+      } else {
+        element.removeAttribute("href");
+        element.removeAttribute("target");
+        element.removeAttribute("rel");
+      }
+      if (element.tagName === "INPUT") {
+        const type = (element.getAttribute("type") ?? "text").toLowerCase();
+        if (!builderInputTypeIsSafe(type)) element.setAttribute("type", "text");
+      }
+    }
+    const root2 = template.content.querySelector(".movcues-widget");
+    if (!root2) return null;
+    for (const slot of ["primary", "secondary"]) {
+      const actions = Array.from(template.content.querySelectorAll(`[data-movcues-action-id="${slot}"]`));
+      actions.slice(1).forEach((action) => action.remove());
+    }
+    return Array.from(template.content.childNodes);
+  }
+  function findOnsiteAction(builder, id, context) {
+    const movcues = builder.projectData.movcues;
+    const bindings = movcues && typeof movcues === "object" ? movcues.actionBindings : null;
+    const candidate = bindings && typeof bindings === "object" ? bindings[id] : null;
+    const action = resolveOrdinaryButtonAction(id, candidate, context);
+    if ((action == null ? void 0 : action.type) === "open_url" && !builderLinkUrlIsSafe(action.url)) return null;
+    return action;
+  }
+  function safeBuilderCss(input2) {
+    return safeScopedBuilderCss(input2);
+  }
+  class StackingContextResolver {
+    resolve(element) {
+      if (!element) return { element: null, zIndex: 0, chain: [] };
+      const chain = [];
+      let current = element;
+      while (current && current !== document.documentElement) {
+        const style = getComputedStyle(current);
+        chain.push({ element: current, zIndex: numericZIndex(style.zIndex), createsStackingContext: createsStackingContext(style) });
+        current = current.parentElement;
+      }
+      const outermost = [...chain].reverse().find((entry) => entry.createsStackingContext);
+      return { element: (outermost == null ? void 0 : outermost.element) ?? null, zIndex: (outermost == null ? void 0 : outermost.zIndex) ?? 0, chain };
+    }
+  }
+  function numericZIndex(value) {
+    if (!value || value === "auto") return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? Math.trunc(parsed) : null;
+  }
+  function createsStackingContext(style) {
+    const position = style.position;
+    if ((position === "absolute" || position === "relative") && numericZIndex(style.zIndex) !== null || position === "fixed" || position === "sticky") return true;
+    if (Number.parseFloat(style.opacity || "1") < 1) return true;
+    if (property(style, "transform") !== "none" || property(style, "filter") !== "none" || property(style, "perspective") !== "none") return true;
+    if (style.isolation === "isolate" || !!style.mixBlendMode && style.mixBlendMode !== "normal") return true;
+    const contain = property(style, "contain");
+    if (/(^|\s)(layout|paint|strict|content)(\s|$)/.test(contain)) return true;
+    const willChange = property(style, "willChange").split(",").map((value) => value.trim());
+    return willChange.some((value) => ["transform", "opacity", "filter", "perspective", "contain"].includes(value));
+  }
+  function property(style, name) {
+    return (style[name] || "none").trim();
+  }
+  const ALWAYS_ON_TOP_Z_INDEX = 2147483e3;
+  const SAFE_DEFAULT_Z_INDEX = 1;
+  class LayerManager {
+    constructor(resolver = new StackingContextResolver(), findTarget2 = findUniqueTarget) {
+      this.resolver = resolver;
+      this.findTarget = findTarget2;
+    }
+    resolve(options) {
+      if (!options.layer) {
+        if (options.legacyZIndex !== void 0) return { zIndex: options.legacyZIndex, mode: "legacy", context: null };
+        return { zIndex: ALWAYS_ON_TOP_Z_INDEX, mode: "legacy", context: null };
+      }
+      const layer = options.layer;
+      if (layer.mode === "always_on_top") return { zIndex: ALWAYS_ON_TOP_Z_INDEX, mode: layer.mode, context: null };
+      if (layer.mode === "custom") return { zIndex: layer.zIndex, mode: layer.mode, context: null };
+      if (layer.mode === "relative") {
+        const reference = this.findTarget(layer.target);
+        if (!reference) {
+          const automatic = this.auto(options.targetElement);
+          return { ...automatic, mode: layer.mode, fallback: "relative_target_missing" };
+        }
+        const context = this.resolver.resolve(reference);
+        return { zIndex: bounded(context.zIndex + (layer.relation === "above" ? 1 : -1)), mode: layer.mode, context };
+      }
+      return this.auto(options.targetElement);
+    }
+    auto(targetElement) {
+      const context = this.resolver.resolve(targetElement ?? null);
+      return { zIndex: targetElement ? bounded(context.zIndex + 1) : SAFE_DEFAULT_Z_INDEX, mode: "auto", context };
+    }
+    apply(host, options) {
+      let observers = [];
+      let active = true;
+      let frameId = null;
+      let last;
+      const disconnect = () => {
+        observers.forEach((observer) => observer.disconnect());
+        observers = [];
+      };
+      const refresh = () => {
+        var _a, _b, _c;
+        if (!active) return last;
+        if (frameId !== null) {
+          cancelAnimationFrame(frameId);
+          frameId = null;
+        }
+        disconnect();
+        const resolution = this.resolve(options);
+        last = resolution;
+        const zIndex = String(resolution.zIndex);
+        if (host.style.zIndex !== zIndex) host.style.zIndex = zIndex;
+        if (resolution.fallback) {
+          if (host.dataset.movcuesLayerFallback !== resolution.fallback) host.dataset.movcuesLayerFallback = resolution.fallback;
+        } else if (host.dataset.movcuesLayerFallback) delete host.dataset.movcuesLayerFallback;
+        const dynamicLayer = ((_a = options.layer) == null ? void 0 : _a.mode) === "auto" || ((_b = options.layer) == null ? void 0 : _b.mode) === "relative";
+        const watched = dynamicLayer ? ((_c = options.layer) == null ? void 0 : _c.mode) === "relative" ? this.findTarget(options.layer.target) : options.targetElement : null;
+        if (watched && typeof MutationObserver !== "undefined") {
+          const observer = new MutationObserver(() => scheduleRefresh());
+          for (let element = watched; element; element = element.parentElement) {
+            observer.observe(element, { attributes: true, attributeFilter: ["class", "style", "hidden"] });
+            if (element.parentElement) observer.observe(element.parentElement, { childList: true });
+          }
+          observers.push(observer);
+        }
+        return resolution;
+      };
+      const scheduleRefresh = () => {
+        if (!active || frameId !== null) return;
+        frameId = requestAnimationFrame(() => {
+          frameId = null;
+          refresh();
+        });
+      };
+      refresh();
+      return {
+        refresh,
+        destroy: () => {
+          active = false;
+          disconnect();
+          if (frameId !== null) cancelAnimationFrame(frameId);
+          frameId = null;
+        }
+      };
+    }
+  }
+  function findUniqueTarget(target) {
+    for (const selector2 of [target.primarySelector, ...target.fallbackSelectors]) {
+      try {
+        const matches = document.querySelectorAll(selector2);
+        if (matches.length === 1) return matches[0];
+      } catch {
+      }
+    }
+    return null;
+  }
+  function bounded(value) {
+    return Math.max(-2147483648, Math.min(2147483647, value));
+  }
+  class ChecklistRenderer {
+    constructor() {
+      this.host = null;
+    }
+    render(checklist, callbacks, forceLauncher = false) {
+      var _a;
+      this.destroy();
+      const nodes = sanitizeBuilderHtml(checklist.definition.builder.html);
+      const css = safeBuilderCss(checklist.definition.builder.css);
+      if (!nodes || css === null) return false;
+      this.host = document.createElement("div");
+      this.host.dataset.movcuesChecklist = checklist.id;
+      const side = checklist.definition.behavior.position === "bottom-left" ? "left:16px" : "right:16px";
+      const zIndex = forceLauncher ? ALWAYS_ON_TOP_Z_INDEX - 1 : ALWAYS_ON_TOP_Z_INDEX + 1;
+      this.host.style.cssText = `position:fixed;bottom:16px;${side};z-index:${zIndex};pointer-events:auto`;
+      const root2 = this.host.attachShadow({ mode: "open" });
+      const style = document.createElement("style");
+      style.textContent = `:host{all:initial}.surface{position:relative;pointer-events:auto}.surface>.movcues-widget{position:relative!important;inset:auto!important}${css}`;
+      root2.appendChild(style);
+      const surface = document.createElement("div");
+      surface.className = "surface";
+      surface.append(...nodes);
+      root2.appendChild(surface);
+      const authoredRoot = surface.querySelector('[data-movcues-checklist-role="root"]');
+      if (!authoredRoot || surface.querySelectorAll('[data-movcues-checklist-role="root"]').length !== 1) {
+        this.destroy();
+        return false;
+      }
+      const minimal = authoredRoot.classList.contains("movcues-checklist--minimal-layout");
+      const themeStyle = document.createElement("style");
+      themeStyle.textContent = THEME_RUNTIME_CSS + (minimal ? MINIMAL_CHECKLIST_CSS : "");
+      root2.insertBefore(themeStyle, surface);
+      const design = checklist.definition.design;
+      if (design) applyThemeStyles(authoredRoot, design, true);
+      const requiredRoles = ["title", "description", "progress", "items", "launcher-label", "remaining-count", "completion-title", "completion-description", "completion-acknowledge"];
+      const requiredViews = ["expanded", "launcher", "completion"];
+      if (requiredRoles.some((role) => authoredRoot.querySelectorAll(`[data-movcues-checklist-role="${role}"]`).length !== 1) || requiredViews.some((view2) => authoredRoot.querySelectorAll(`[data-movcues-checklist-view="${view2}"]`).length !== 1)) {
+        this.destroy();
+        return false;
+      }
+      const itemElements = /* @__PURE__ */ new Map();
+      for (const element of Array.from(authoredRoot.querySelectorAll("[data-movcues-checklist-item-id]"))) {
+        const id = element.dataset.movcuesChecklistItemId;
+        if (!id || itemElements.has(id) || element.querySelectorAll('[data-movcues-checklist-item-role="state"]').length !== 1 || element.querySelectorAll('[data-movcues-checklist-item-role="title"]').length !== 1 || element.querySelectorAll('[data-movcues-checklist-item-role="description"]').length !== 1) {
+          this.destroy();
+          return false;
+        }
+        itemElements.set(id, element);
+      }
+      if (checklist.definition.items.some((item) => !itemElements.has(item.id)) || itemElements.size !== checklist.definition.items.length) {
+        this.destroy();
+        return false;
+      }
+      const cellDocument = authoredRoot.dataset.movcuesDocumentVersion === "4";
+      setText(authoredRoot, "title", checklist.definition.title);
+      setText(authoredRoot, "description", checklist.definition.description ?? "");
+      if (!cellDocument) setText(authoredRoot, "launcher-label", checklist.definition.title);
+      setText(authoredRoot, "completion-title", checklist.definition.completionMessage.title);
+      setText(authoredRoot, "completion-description", checklist.definition.completionMessage.description ?? "");
+      setText(authoredRoot, "completion-acknowledge", checklist.definition.completionMessage.acknowledgeLabel);
+      authoredRoot.querySelectorAll('[data-movcues-checklist-role="dismiss"]').forEach((element) => {
+        element.hidden = !checklist.definition.behavior.dismissible;
+      });
+      const completed = new Set(checklist.progress.completedItemIds);
+      const remaining = checklist.definition.items.length - completed.size;
+      setChecklistProgress(authoredRoot, completed.size, checklist.definition.items.length);
+      setText(authoredRoot, "remaining-count", checklist.definition.behavior.showRemainingCount ? String(remaining) : "");
+      const container2 = authoredRoot.querySelector('[data-movcues-checklist-role="items"]');
+      if (!container2) {
+        this.destroy();
+        return false;
+      }
+      checklist.definition.items.forEach((item, index) => {
+        var _a2;
+        const element = itemElements.get(item.id);
+        if (!cellDocument) container2.appendChild(element);
+        const state = ((_a2 = checklist.progress.items[index]) == null ? void 0 : _a2.state) ?? "locked";
+        element.dataset.state = state;
+        element.setAttribute("aria-disabled", state === "locked" ? "true" : "false");
+        setText(element, "title", item.title, true);
+        setText(element, "description", item.description ?? "", true);
+      });
+      const view = checklist.progress.complete ? "completion" : forceLauncher || checklist.progress.collapsed ? "launcher" : "expanded";
+      authoredRoot.querySelectorAll("[data-movcues-checklist-view]").forEach((element) => element.classList.toggle("is-active", element.dataset.movcuesChecklistView === view));
+      const launcher = authoredRoot.querySelector('[data-movcues-checklist-view="launcher"]');
+      if (minimal && launcher && launcher.tagName !== "BUTTON") {
+        launcher.setAttribute("role", "button");
+        launcher.tabIndex = 0;
+        (_a = launcher.querySelector(".movcues-icon")) == null ? void 0 : _a.setAttribute("aria-hidden", "true");
+        launcher.addEventListener("keydown", (event) => {
+          if (event.target !== launcher || event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          callbacks.onOpen();
+        });
+      }
+      authoredRoot.addEventListener("click", (event) => {
+        var _a2;
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target) return;
+        const item = target.closest("[data-movcues-checklist-item-id]");
+        if (item && item.dataset.state !== "locked") {
+          callbacks.onItemClick(item.dataset.movcuesChecklistItemId);
+          return;
+        }
+        const role = (_a2 = target.closest("[data-movcues-checklist-role]")) == null ? void 0 : _a2.dataset.movcuesChecklistRole;
+        if (role === "launcher-label" || target.closest('[data-movcues-checklist-view="launcher"]')) callbacks.onOpen();
+        else if (role === "collapse") callbacks.onCollapse();
+        else if (role === "completion-acknowledge") callbacks.onAcknowledge();
+        else if (role === "dismiss") callbacks.onDismiss();
+      });
+      document.documentElement.appendChild(this.host);
+      return true;
+    }
+    destroy() {
+      var _a;
+      (_a = this.host) == null ? void 0 : _a.remove();
+      this.host = null;
+    }
+  }
+  function setText(root2, role, value, itemRole = false) {
+    const attribute = itemRole ? "data-movcues-checklist-item-role" : "data-movcues-checklist-role";
+    const element = root2.querySelector(`[${attribute}="${role}"]`);
+    if (element) element.textContent = value;
+  }
+  const esc = (value) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  class ChecklistEditor {
+    constructor(root2, definition, references, options) {
       var _a, _b, _c;
       this.root = root2;
-      this.survey = survey;
+      this.definition = definition;
+      this.references = references;
       this.options = options;
-      this.questionHost = document.createElement("div");
-      this.stepHost = document.createElement("div");
-      this.dock = document.createElement("div");
+      this.renderer = new ChecklistRenderer();
+      this.step = document.createElement("div");
+      this.task = document.createElement("div");
+      this.tools = document.createElement("div");
       this.style = document.createElement("style");
+      this.view = "expanded";
+      this.preview = false;
+      this.completed = /* @__PURE__ */ new Set();
+      this.sample = /* @__PURE__ */ new Map();
       this.onChange = (event) => {
+        var _a2, _b2, _c2, _d;
         const input2 = event.target;
-        if (!input2.dataset || !this.options.canEdit()) return;
-        const composer = this.options.composer(), step = this.survey.steps[this.options.index()], question = composer == null ? void 0 : composer.getSelectedQuestion();
-        if (input2.matches("[data-survey-default-next],[data-rule-question],[data-rule-operator],[data-rule-value],[data-rule-next]")) {
-          const branching = cloneOnsite(step.branching ?? { rules: [] });
-          if (input2.matches("[data-survey-default-next]")) branching.defaultNextStepId = input2.value || void 0;
-          else {
-            const index = Number(input2.closest("[data-survey-rule]").dataset.surveyRule), rule2 = branching.rules[index];
-            if (input2.matches("[data-rule-question]")) Object.assign(rule2, this.defaultRule(step.questions.find((question2) => question2.id === input2.value)));
-            if (input2.matches("[data-rule-operator]")) {
-              rule2.operator = input2.value;
-              if (rule2.operator === "answered") delete rule2.value;
-              else if (rule2.value === void 0) rule2.value = this.defaultRule(step.questions.find((question2) => question2.id === rule2.questionId)).value;
-            }
-            if (input2.matches("[data-rule-next]")) rule2.nextStepId = input2.value;
-            if (input2.matches("[data-rule-value]")) {
-              const question2 = step.questions.find((question3) => question3.id === rule2.questionId);
-              rule2.value = question2.type === "rating" || question2.type === "nps" ? Number(input2.value) : input2.value;
-            }
+        if (!input2.matches("[data-checklist-view]") && !this.options.canEdit()) return;
+        if (input2.matches("[data-checklist-view]")) {
+          if (this.options.flush()) {
+            this.view = input2.value;
+            this.options.render();
           }
-          composer == null ? void 0 : composer.updateBranching(branching);
-          this.sync();
           return;
         }
-        if (input2.matches("[data-survey-allow-back],[data-survey-show-progress],[data-survey-submit-label]")) {
-          if (!this.options.flush()) return;
-          if (input2.matches("[data-survey-submit-label]") && !input2.value.trim()) {
-            this.options.error(["Submit label cannot be empty."]);
-            return;
-          }
-          this.survey.allowBack = this.root.querySelector("[data-survey-allow-back]").checked;
-          this.survey.showProgress = this.root.querySelector("[data-survey-show-progress]").checked;
-          this.survey.submitLabel = this.root.querySelector("[data-survey-submit-label]").value.trim();
-          this.recompile();
-          composer == null ? void 0 : composer.refreshSurvey();
-          this.options.changed();
+        const c = this.options.composer();
+        if (!c) return;
+        const item = c.getSelectedTask();
+        if (input2.matches("[data-checklist-sample]") && item) {
+          this.sample.set(item.id, input2.value);
+          (_a2 = this.options.composer()) == null ? void 0 : _a2.refreshChecklist();
           return;
         }
-        if (input2.matches("[data-survey-step-heading]")) {
-          composer == null ? void 0 : composer.updateStepHeading(input2.value);
-          this.sync();
+        if (input2.matches("[data-checklist-view-width]")) {
+          c.updateChecklistViewWidth(Number(input2.value));
           return;
         }
-        if (!question || !composer || !this.questionHost.contains(input2)) return;
-        if (input2.matches("[data-survey-font-size]")) {
-          composer.updateBlock({ fontSize: Number(input2.value) });
+        if (input2.matches("[data-checklist-font]")) {
+          c.updateBlock({ fontSize: Number(input2.value) });
           return;
         }
-        if (input2.matches("[data-survey-question-color]")) {
-          composer.updateBlock({ color: input2.value });
+        if (input2.matches("[data-checklist-color]")) {
+          c.updateBlock({ color: input2.value });
           return;
         }
-        const next = cloneOnsite(question);
-        const value = input2.matches("[data-survey-question-type]") ? { ...newSurveyQuestion(input2.value), id: question.id, label: question.label, required: question.required } : next;
-        if (input2.matches("[data-survey-question-label]")) value.label = input2.value;
-        if (input2.matches("[data-survey-question-required]")) value.required = input2.checked;
-        if ("options" in value && input2.matches("[data-survey-options]")) {
-          const existing = value.options;
-          value.options = input2.value.split("\n").map((label, index) => {
-            var _a2;
-            return { id: ((_a2 = existing[index]) == null ? void 0 : _a2.id) ?? onsiteId("option"), label };
+        if (input2.matches("[data-checklist-indicator]")) {
+          c.updateBlock({ indicator: input2.value });
+          return;
+        }
+        if (input2.matches("[data-checklist-launcher-label]")) {
+          c.updateBlock({ text: input2.value });
+          return;
+        }
+        if (this.step.contains(input2)) {
+          c.updateChecklist((next2) => {
+            if (input2.matches("[data-checklist-title]")) next2.title = input2.value;
+            if (input2.matches("[data-checklist-description]")) next2.description = input2.value;
+            if (input2.matches("[data-checklist-completion-title]")) next2.completionMessage.title = input2.value;
+            if (input2.matches("[data-checklist-completion-description]")) next2.completionMessage.description = input2.value;
+            if (input2.matches("[data-checklist-ack]")) next2.completionMessage.acknowledgeLabel = input2.value;
+            if (input2.matches("[data-checklist-position]")) next2.behavior.position = input2.value;
+            if (input2.matches("[data-checklist-order]")) next2.behavior.order = input2.value;
+            if (input2.matches("[data-checklist-initial]")) next2.behavior.initialState = input2.value;
+            if (input2.matches("[data-checklist-dismissible]")) next2.behavior.dismissible = input2.checked;
+            if (input2.matches("[data-checklist-remaining]")) next2.behavior.showRemainingCount = input2.checked;
           });
+          return;
         }
-        if (value.type === "short_text" || value.type === "long_text") {
-          if (input2.matches("[data-survey-placeholder]")) value.placeholder = input2.value;
-          if (input2.matches("[data-survey-max-length]")) value.maxLength = Number(input2.value);
+        if (!item || !this.task.contains(input2)) return;
+        const next = structuredClone(item);
+        if (input2.matches("[data-checklist-task-title]")) next.title = input2.value;
+        if (input2.matches("[data-checklist-task-description]")) next.description = input2.value;
+        if (input2.matches("[data-checklist-action]")) next.action = input2.value === "none" ? { type: "none" } : input2.value === "launch_guide" ? { type: "launch_guide", experienceId: ((_b2 = this.references.guides[0]) == null ? void 0 : _b2.id) ?? "" } : { type: input2.value, url: input2.value === "navigate" ? "/" : location.origin };
+        if (input2.matches("[data-checklist-action-guide]")) next.action = { type: "launch_guide", experienceId: input2.value };
+        if (input2.matches("[data-checklist-url]") && "url" in next.action) next.action.url = input2.value;
+        if (input2.matches("[data-checklist-condition]")) next.completion = input2.value === "item_clicked" ? { type: "item_clicked" } : input2.value === "segment" ? { type: "segment", segmentId: ((_c2 = this.references.segments[0]) == null ? void 0 : _c2.id) ?? "" } : { type: "guide_completed", experienceId: ((_d = this.references.guides[0]) == null ? void 0 : _d.id) ?? "" };
+        if (input2.matches("[data-checklist-segment]")) next.completion = { type: "segment", segmentId: input2.value };
+        if (input2.matches("[data-checklist-completion-guide]")) next.completion = { type: "guide_completed", experienceId: input2.value };
+        if (next.action.type === "launch_guide" && !next.action.experienceId || next.completion.type === "segment" && !next.completion.segmentId || next.completion.type === "guide_completed" && !next.completion.experienceId) {
+          this.options.error(["Select a Guide or Segment from this site."]);
+          return;
         }
-        if (value.type === "rating") {
-          if (input2.matches("[data-survey-rating-min]")) value.min = Number(input2.value);
-          if (input2.matches("[data-survey-rating-max]")) value.max = Number(input2.value);
-        }
-        composer.updateQuestion(value);
+        c.updateChecklist((value) => {
+          value.items = value.items.map((task) => task.id === next.id ? next : task);
+        });
         this.sync();
       };
       this.onClick = (event) => {
-        var _a2;
-        const target = event.target instanceof Element ? event.target.closest("button") : null;
-        if (!target || !this.options.canEdit()) return;
-        const step = this.survey.steps[this.options.index()], composer = this.options.composer();
-        if (target.matches("[data-survey-add-rule]")) {
-          if (!step.questions.length) return;
-          composer == null ? void 0 : composer.updateBranching({ ...step.branching, rules: [...((_a2 = step.branching) == null ? void 0 : _a2.rules) ?? [], this.defaultRule(step.questions[0])] });
-          this.sync();
+        var _a2, _b2, _c2;
+        const button = (_b2 = (_a2 = event.target) == null ? void 0 : _a2.closest) == null ? void 0 : _b2.call(_a2, "button");
+        if (!button) return;
+        if (button.matches("[data-checklist-reset]")) {
+          this.completed.clear();
+          this.sample.clear();
+          this.view = "expanded";
+          this.options.render();
           return;
         }
-        if (target.matches("[data-survey-remove-rule]")) {
-          composer == null ? void 0 : composer.updateBranching({ ...step.branching, rules: step.branching.rules.filter((_, index2) => index2 !== Number(target.dataset.surveyRemoveRule)) });
-          this.sync();
-          return;
+        if (!this.options.canEdit()) return;
+        if (button.matches("[data-checklist-add]")) {
+          this.view = "expanded";
+          const c = this.options.composer();
+          if (c == null ? void 0 : c.insertTask()) this.sync();
         }
-        if (!this.dock.contains(target) || !this.options.flush()) return;
-        let index = this.options.index();
-        const steps = cloneOnsite(this.survey.steps);
-        if (target.matches("[data-survey-add-step]")) {
-          if (steps.length >= 20) return;
-          steps.push(newSurveyStep(this.survey.submitLabel));
-          index = steps.length - 1;
-        }
-        if (target.matches("[data-survey-duplicate-step]")) {
-          if (steps.length >= 20) return;
-          steps.splice(index + 1, 0, duplicateSurveyStep(steps[index], this.survey.submitLabel));
-          index++;
-        }
-        if (target.matches("[data-survey-move]")) {
-          const next = index + Number(target.dataset.surveyMove);
-          if (next < 0 || next >= steps.length) return;
-          [steps[index], steps[next]] = [steps[next], steps[index]];
-          index = next;
-        }
-        if (target.matches("[data-survey-delete-step]")) {
-          if (steps.length === 1) return;
-          const removed = steps.splice(index, 1)[0].id;
-          index = Math.min(index, steps.length - 1);
-          steps.forEach((step2) => {
-            if (step2.branching) {
-              step2.branching.rules = step2.branching.rules.filter((rule2) => rule2.nextStepId !== removed);
-              if (step2.branching.defaultNextStepId === removed) delete step2.branching.defaultNextStepId;
-            }
-          });
-        }
-        const errors = surveyBranchErrors({ ...this.survey, steps });
-        if (errors.length) {
-          this.options.error(errors);
-          return;
-        }
-        this.survey.steps = steps;
-        this.dock.querySelector("details").open = false;
-        this.options.stepsChanged(index);
+        if (button.matches("[data-checklist-task-move]")) (_c2 = this.options.composer()) == null ? void 0 : _c2.move(Number(button.dataset.checklistTaskMove));
       };
-      this.questionHost.dataset.block = "question";
-      this.questionHost.hidden = true;
-      this.questionHost.innerHTML = `<label>Question type<select data-survey-question-type>${QUESTION_TYPES.map((type) => `<option value="${type}">${LABELS[type]}</option>`).join("")}</select></label><label>Question label<input data-survey-question-label aria-label="Question label" maxlength="500"></label><label class="check"><input type="checkbox" data-survey-question-required> Required</label><label data-question-options>Choices (one per line)<textarea data-survey-options rows="4" maxlength="4000"></textarea></label><div data-question-text><label>Placeholder<input data-survey-placeholder maxlength="500"></label><label>Answer length limit<input type="number" data-survey-max-length min="1" max="10000"></label></div><div data-question-rating><label>Minimum<input type="number" data-survey-rating-min min="0" max="99"></label><label>Maximum<input type="number" data-survey-rating-max min="1" max="100"></label></div><label>Question font size<input data-survey-font-size type="number" min="10" max="36"></label><label>Question color<input data-survey-question-color type="color"></label>`;
-      this.stepHost.dataset.surveyStepInspector = "";
-      this.stepHost.innerHTML = '<label>Survey step heading<input data-survey-step-heading maxlength="160"></label><label class="check"><input type="checkbox" data-survey-allow-back> Allow Back</label><label class="check"><input type="checkbox" data-survey-show-progress> Show progress</label><label>Submit label<input data-survey-submit-label maxlength="80"></label><details data-survey-branch-section><summary>After this step</summary><label>Default next step<select data-survey-default-next></select></label><div data-survey-rules></div><button type="button" class="secondary-button" data-survey-add-rule>Add answer rule</button><small>First matching rule wins. Destinations can only move forward.</small></details>';
-      this.dock.dataset.surveyDock = "";
-      this.dock.innerHTML = '<button type="button" class="secondary-button compact" data-survey-add-step aria-label="Add Survey step">＋</button><details><summary aria-label="Survey step actions">⋯</summary><div><button type="button" data-survey-duplicate-step>Duplicate step</button><button type="button" data-survey-move="-1">Move step earlier</button><button type="button" data-survey-move="1">Move step later</button><button type="button" data-survey-delete-step>Delete step</button></div></details>';
-      this.style.textContent = "[data-survey-step-inspector],[data-block=question]{display:grid;gap:8px}[data-survey-options]{box-sizing:border-box;width:100%;border:1px solid #d7dce3;border-radius:6px;padding:7px;font:12px/1.5 ui-sans-serif,system-ui}[data-survey-branch-section]>summary{cursor:pointer;font-weight:600;margin:4px 0 8px}[data-survey-rule]{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;padding:8px 0;border-top:1px solid #e5e7eb}[data-survey-step-inspector] small{display:block;color:#64748b;font-size:11px;margin-top:6px}.step-navigator>[data-survey-dock]{display:flex;gap:5px;align-items:flex-start}[data-survey-dock][hidden]{display:none!important}[data-survey-dock] details>summary{list-style:none;cursor:pointer;border:1px solid #d7dce3;border-radius:6px;padding:3px 7px}[data-survey-dock] details>div{display:grid;gap:3px;padding:4px}[data-survey-dock] details button{border:0;background:#fff;padding:7px;text-align:left;font:12px ui-sans-serif,system-ui;cursor:pointer}";
-      (_a = root2.querySelector("[data-inspector=block]")) == null ? void 0 : _a.append(this.questionHost);
-      (_b = root2.querySelector("[data-inspector=step]")) == null ? void 0 : _b.append(this.stepHost);
-      (_c = root2.querySelector("[data-guide]")) == null ? void 0 : _c.append(this.dock);
-      root2.append(this.style);
+      this.step.dataset.checklistInspector = "";
+      this.step.innerHTML = '<label>View width<input type="number" data-checklist-view-width min="120" max="720"></label><small>Width for the selected visual state. It automatically fits small screens.</small><label>Checklist title<input data-checklist-title maxlength="160"></label><label>Description<textarea data-checklist-description rows="3" maxlength="2000"></textarea></label><label>Position<select data-checklist-position><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option></select></label><label>Task order<select data-checklist-order><option value="any">Any order</option><option value="sequential">In order</option></select></label><small>In order unlocks each task after the previous task is completed.</small><label>Start as<select data-checklist-initial><option value="expanded">Expanded</option><option value="collapsed">Collapsed</option></select></label><label class="check"><input type="checkbox" data-checklist-dismissible> Allow dismissal</label><label class="check"><input type="checkbox" data-checklist-remaining> Show remaining count</label><label>Completion title<input data-checklist-completion-title maxlength="160"></label><label>Completion message<textarea data-checklist-completion-description rows="3" maxlength="2000"></textarea></label><label>Done button<input data-checklist-ack maxlength="80"></label><button type="button" class="secondary-button" data-checklist-add>Add task</button>';
+      this.task.dataset.block = "checklist_task,checklist_text,checklist_control,checklist_progress";
+      this.task.innerHTML = '<div data-checklist-task-fields><label>Task title<input data-checklist-task-title maxlength="200"></label><label>Description<textarea data-checklist-task-description rows="3" maxlength="1000"></textarea></label><label>Action<select data-checklist-action><option value="none">No action</option><option value="launch_guide">Launch Guide</option><option value="navigate">Go to a page</option><option value="open_url">Open external URL</option></select></label><label data-checklist-guide-field>Guide<select data-checklist-action-guide></select></label><label data-checklist-url-field>Page URL<input data-checklist-url type="url" maxlength="2000" placeholder="/getting-started"></label><label>Complete when<select data-checklist-condition><option value="item_clicked">Task clicked</option><option value="segment">Matches saved Segment</option><option value="guide_completed">Guide completed</option></select></label><label data-checklist-segment-field>Segment<select data-checklist-segment></select></label><label data-checklist-completion-guide-field>Guide<select data-checklist-completion-guide></select></label><small data-checklist-action-note></small><label>Sample status<select data-checklist-sample><option value="available">Available</option><option value="completed">Completed</option><option value="locked">Locked</option></select></label><label>Status icon<select data-checklist-indicator><option value="check">Check</option><option value="star">Star</option><option value="rocket">Rocket</option><option value="heart">Heart</option><option value="info">Info</option><option value="warning">Warning</option><option value="sparkles">Sparkles</option><option value="arrow">Arrow</option></select></label><div class="history-row"><button type="button" class="secondary-button compact" data-checklist-task-move="-1">Move earlier</button><button type="button" class="secondary-button compact" data-checklist-task-move="1">Move later</button></div></div><label data-checklist-launcher-field>Launcher label<input data-checklist-launcher-label maxlength="200"></label><label>Font size<input type="number" data-checklist-font min="10" max="48"></label><label>Color<input type="color" data-checklist-color></label>';
+      this.tools.dataset.checklistTools = "";
+      this.tools.innerHTML = '<select aria-label="Checklist visual state" data-checklist-view><option value="expanded">Expanded</option><option value="launcher">Collapsed</option><option value="completion">Completed</option></select><button type="button" class="secondary-button compact" data-checklist-add aria-label="Add Checklist task">＋ Task</button><button type="button" class="secondary-button compact" data-checklist-reset>Reset simulation</button><span data-checklist-preview-note hidden>Simulated progress</span>';
+      (_a = this.root.querySelector("[data-inspector=step]")) == null ? void 0 : _a.append(this.step);
+      (_b = this.root.querySelector("[data-inspector=block]")) == null ? void 0 : _b.append(this.task);
+      (_c = this.root.querySelector("[data-checklist-settings]") ?? this.root.querySelector("[data-editor-toolbar]")) == null ? void 0 : _c.append(this.tools);
+      const guideOptions = '<option value="">Select Guide</option>' + references.guides.map((g) => `<option value="${esc(g.id)}">${esc(g.name)}${g.status === "published" ? "" : " (not published)"}</option>`).join("");
+      this.task.querySelectorAll("[data-checklist-action-guide],[data-checklist-completion-guide]").forEach((select) => select.innerHTML = guideOptions);
+      this.task.querySelector("[data-checklist-segment]").innerHTML = '<option value="">Select Segment</option>' + references.segments.map((segment) => `<option value="${esc(segment.id)}">${esc(segment.name)}</option>`).join("");
+      this.style.textContent = "[data-checklist-inspector],[data-block^=checklist_task]{display:grid;gap:8px}[data-checklist-inspector] small,[data-checklist-action-note]{font-size:11px;color:#64748b}[data-checklist-inspector] textarea,[data-block^=checklist_task] textarea{width:100%;min-width:0;box-sizing:border-box;border:1px solid #d7dce3;border-radius:6px;font:12px ui-sans-serif,system-ui;padding:7px}[data-checklist-tools]{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;max-width:100%;padding:0 6px 6px}[data-checklist-tools] select{width:auto;max-width:100%;font-size:11px}[data-checklist-tools] span{font-size:10px;color:#64748b}[data-checklist-task-fields]{display:grid;gap:8px}";
+      this.root.append(this.style);
       root2.addEventListener("change", this.onChange);
       root2.addEventListener("click", this.onClick);
     }
-    setDefinition(survey) {
-      this.survey = survey;
-    }
     sync() {
       var _a, _b, _c;
-      const step = this.survey.steps[this.options.index()], composer = this.options.composer();
-      if (!step) return;
-      const source = isSourceAuthored(step.builder);
-      this.questionHost.querySelectorAll("[data-survey-question-type],[data-survey-rating-min],[data-survey-rating-max]").forEach((control) => {
+      const source = isSourceAuthored(this.definition.builder);
+      this.root.querySelectorAll("[data-checklist-add],[data-checklist-task-move],[data-checklist-view-width],[data-checklist-indicator],[data-checklist-launcher-label]").forEach((control) => {
         control.disabled = source;
-        control.title = source ? "Source question type and rating range preserve their canonical answer structure. Labels, input settings, typography and color remain editable." : "";
+        control.title = source ? "Protected source task structure is preserved. Use the element inspector for visual styles." : "";
       });
-      this.dock.hidden = !this.options.canEdit();
-      this.value("[data-survey-step-heading]", step.content.heading);
-      this.check("[data-survey-allow-back]", this.survey.allowBack);
-      this.check("[data-survey-show-progress]", this.survey.showProgress);
-      this.value("[data-survey-submit-label]", this.survey.submitLabel);
-      this.root.querySelectorAll("[data-step] small").forEach((label, index) => {
-        if (this.survey.steps[index]) label.textContent = this.survey.steps[index].content.heading || `Step ${index + 1}`;
+      const c = this.options.composer(), task = c == null ? void 0 : c.getSelectedTask(), block = c == null ? void 0 : c.getSelectedBlock();
+      this.task.querySelector("[data-checklist-task-fields]").hidden = !task;
+      this.value("[data-checklist-view]", this.view);
+      this.root.querySelector("[data-checklist-preview-note]").hidden = !this.preview;
+      this.root.querySelectorAll("[data-checklist-add]").forEach((button) => {
+        button.disabled = !this.options.canEdit() || this.definition.items.length >= 20;
       });
-      const question = composer == null ? void 0 : composer.getSelectedQuestion();
-      this.questionHost.hidden = !question;
-      if (question) {
-        this.value("[data-survey-question-type]", question.type);
-        this.value("[data-survey-question-label]", question.label);
-        this.check("[data-survey-question-required]", Boolean(question.required));
-        this.questionHost.querySelector("[data-question-options]").hidden = !("options" in question);
-        this.questionHost.querySelector("[data-question-text]").hidden = !["short_text", "long_text"].includes(question.type);
-        this.questionHost.querySelector("[data-question-rating]").hidden = question.type !== "rating";
-        if ("options" in question) this.value("[data-survey-options]", question.options.map((option) => option.label).join("\n"));
-        if (question.type === "short_text" || question.type === "long_text") {
-          this.value("[data-survey-placeholder]", question.placeholder ?? "");
-          this.value("[data-survey-max-length]", String(question.maxLength ?? 1e4));
-        }
-        if (question.type === "rating") {
-          this.value("[data-survey-rating-min]", String(question.min));
-          this.value("[data-survey-rating-max]", String(question.max));
-        }
-        const block = composer == null ? void 0 : composer.getSelectedBlock();
-        if ((block == null ? void 0 : block.type) === "question") {
-          this.value("[data-survey-font-size]", String(block.fontSize));
-          this.value("[data-survey-question-color]", block.color ?? "#111827");
-        }
+      const d = this.definition;
+      this.value("[data-checklist-view-width]", String(((_b = (_a = c == null ? void 0 : c.getDocument().root.children) == null ? void 0 : _a.find((cell) => cell.checklistRole === this.view)) == null ? void 0 : _b.checklistWidth) ?? (this.view === "launcher" ? 220 : 360)));
+      this.value("[data-checklist-title]", d.title);
+      this.value("[data-checklist-description]", d.description ?? "");
+      this.value("[data-checklist-position]", d.behavior.position);
+      this.value("[data-checklist-order]", d.behavior.order);
+      this.value("[data-checklist-initial]", d.behavior.initialState);
+      this.check("[data-checklist-dismissible]", d.behavior.dismissible);
+      this.check("[data-checklist-remaining]", d.behavior.showRemainingCount);
+      this.value("[data-checklist-completion-title]", d.completionMessage.title);
+      this.value("[data-checklist-completion-description]", d.completionMessage.description ?? "");
+      this.value("[data-checklist-ack]", d.completionMessage.acknowledgeLabel);
+      if (task) {
+        this.value("[data-checklist-task-title]", task.title);
+        this.value("[data-checklist-task-description]", task.description ?? "");
+        this.value("[data-checklist-action]", task.action.type);
+        this.value("[data-checklist-action-guide]", task.action.type === "launch_guide" ? task.action.experienceId : "");
+        this.value("[data-checklist-url]", "url" in task.action ? task.action.url : "");
+        this.value("[data-checklist-condition]", task.completion.type);
+        this.value("[data-checklist-segment]", task.completion.type === "segment" ? task.completion.segmentId : "");
+        this.value("[data-checklist-completion-guide]", task.completion.type === "guide_completed" ? task.completion.experienceId : "");
+        this.value("[data-checklist-sample]", this.sample.get(task.id) ?? "available");
+        this.hide("[data-checklist-guide-field]", task.action.type !== "launch_guide");
+        this.hide("[data-checklist-url-field]", !["navigate", "open_url"].includes(task.action.type));
+        this.hide("[data-checklist-segment-field]", task.completion.type !== "segment");
+        this.hide("[data-checklist-completion-guide-field]", task.completion.type !== "guide_completed");
+        const note = this.task.querySelector("[data-checklist-action-note]");
+        note.textContent = task.action.type === "launch_guide" && ((_c = this.references.guides.find((g) => g.id === ("experienceId" in task.action ? task.action.experienceId : ""))) == null ? void 0 : _c.status) !== "published" ? "Publish the selected Guide before publishing this Checklist." : "Completion is verified by the server. Sample status changes only this editor.";
       }
-      const select = this.root.querySelector("[data-survey-default-next]");
-      const choices = this.destinations();
-      const markup = '<option value="">Next in order</option>' + choices;
-      if (select.innerHTML !== markup) select.innerHTML = markup;
-      this.value("[data-survey-default-next]", ((_a = step.branching) == null ? void 0 : _a.defaultNextStepId) ?? "");
-      const rules = this.root.querySelector("[data-survey-rules]");
-      const signature = JSON.stringify([step.id, step.questions, step.branching, this.survey.steps.map((step2) => [step2.id, step2.content.heading])]);
-      if (rules.dataset.signature !== signature) {
-        rules.dataset.signature = signature;
-        rules.innerHTML = (((_b = step.branching) == null ? void 0 : _b.rules) ?? []).map((rule2, index) => this.ruleMarkup(rule2, index)).join("");
+      this.hide("[data-checklist-launcher-field]", (block == null ? void 0 : block.type) !== "checklist_text" || block.role !== "launcher-label");
+      if (block == null ? void 0 : block.type.startsWith("checklist_")) {
+        const visual = block;
+        this.value("[data-checklist-font]", String(visual.fontSize));
+        this.value("[data-checklist-color]", visual.color ?? "#111827");
+        if (block.type === "checklist_task") this.value("[data-checklist-indicator]", block.indicator);
+        if (block.type === "checklist_text" && block.role === "launcher-label") this.value("[data-checklist-launcher-label]", block.text ?? d.title);
       }
-      this.root.querySelector("[data-survey-add-rule]").disabled = !step.questions.length || (((_c = step.branching) == null ? void 0 : _c.rules.length) ?? 0) >= 10;
     }
-    destinations() {
-      return this.survey.steps.slice(this.options.index() + 1).map((step, offset) => `<option value="${escape(step.id)}">${this.options.index() + offset + 2}. ${escape(step.content.heading || "Survey step")}</option>`).join("") + '<option value="submit">Submit Survey</option>';
+    render(id, versionId, preview) {
+      var _a, _b;
+      this.preview = preview;
+      const completed = this.view === "completion" ? this.definition.items.map((item) => item.id) : this.definition.items.filter((item) => this.completed.has(item.id)).map((item) => item.id);
+      const ids = new Set(completed);
+      let unlocked = true;
+      const progress = { stateId: "editor-only", collapsed: this.view === "launcher", dismissed: false, complete: this.view === "completion", completionAcknowledged: false, completedItemIds: completed, items: this.definition.items.map((item) => {
+        const state = ids.has(item.id) ? "completed" : this.definition.behavior.order === "sequential" && !unlocked ? "locked" : "available";
+        if (!ids.has(item.id)) unlocked = false;
+        return { id: item.id, state };
+      }) };
+      const mounted = this.renderer.render({ id, versionId, kind: "checklist", priority: 0, definition: this.definition, progress }, { onOpen: () => this.transition("expanded"), onCollapse: () => this.transition("launcher"), onDismiss: () => this.renderer.destroy(), onAcknowledge: () => this.renderer.destroy(), onItemClick: (itemId) => {
+        this.completed.add(itemId);
+        if (this.definition.items.every((item) => this.completed.has(item.id))) this.view = "completion";
+        this.options.render();
+      } });
+      const host = this.host(id);
+      if (host && document.body && !document.body.contains(host)) document.body.append(host);
+      const surface = (_a = host == null ? void 0 : host.shadowRoot) == null ? void 0 : _a.querySelector(".surface"), style = (_b = host == null ? void 0 : host.shadowRoot) == null ? void 0 : _b.querySelector("style");
+      if (surface) surface.dataset.movcuesBuilderSurface = "";
+      if (style) style.dataset.movcuesBuilderStyle = "";
+      this.sync();
+      return mounted;
     }
-    ruleMarkup(rule2, index) {
-      const questions = this.survey.steps[this.options.index()].questions, question = questions.find((question2) => question2.id === rule2.questionId);
-      const operators = (question == null ? void 0 : question.type) === "multiple_choice" ? [["includes", "includes"], ["answered", "has an answer"]] : (question == null ? void 0 : question.type) === "rating" || (question == null ? void 0 : question.type) === "nps" ? [["equals", "equals"], ["not_equals", "does not equal"], ["gte", "is at least"], ["lte", "is at most"], ["answered", "has an answer"]] : [["equals", "equals"], ["not_equals", "does not equal"], ["answered", "has an answer"]];
-      const value = rule2.operator === "answered" ? "" : question && "options" in question ? `<label>Answer<select data-rule-value>${question.options.map((option) => `<option value="${escape(option.id)}"${rule2.value === option.id ? " selected" : ""}>${escape(option.label)}</option>`).join("")}</select></label>` : `<label>Answer<input data-rule-value value="${escape(String(rule2.value ?? ""))}"${(question == null ? void 0 : question.type) === "rating" || (question == null ? void 0 : question.type) === "nps" ? ' type="number"' : ""}></label>`;
-      return `<div data-survey-rule="${index}"><label>Question<select data-rule-question>${questions.map((question2) => `<option value="${escape(question2.id)}"${question2.id === rule2.questionId ? " selected" : ""}>${escape(question2.label)}</option>`).join("")}</select></label><label>Condition<select data-rule-operator>${operators.map(([key, label]) => `<option value="${key}"${key === rule2.operator ? " selected" : ""}>${label}</option>`).join("")}</select></label>${value}<label>Go to<select data-rule-next>${this.destinations().replace(`value="${escape(rule2.nextStepId)}"`, `value="${escape(rule2.nextStepId)}" selected`)}</select></label><button class="secondary-button compact" type="button" data-survey-remove-rule="${index}">Remove rule</button></div>`;
-    }
-    defaultRule(question) {
+    applyDesign(id) {
       var _a;
-      return { questionId: question.id, operator: question.type === "multiple_choice" ? "includes" : "equals", value: "options" in question ? question.options[0].id : question.type === "rating" ? question.min : question.type === "nps" ? 0 : "", nextStepId: ((_a = this.survey.steps[this.options.index() + 1]) == null ? void 0 : _a.id) ?? "submit" };
-    }
-    recompile() {
-      this.survey.steps.forEach((step) => {
-        const doc = onsiteDocumentFromBuilder(step.builder);
-        if (isSourceAuthored(step.builder) && step.builder) {
-          const template = document.createElement("template");
-          template.innerHTML = step.builder.html;
-          const submit = template.content.querySelector('[data-movcues-survey-action="submit"]');
-          if (submit) submit.textContent = this.survey.submitLabel;
-          step.builder.html = template.innerHTML;
-        } else if (doc && step.builder) Object.assign(step.content, applyOnsiteDocument(step.builder, doc, "survey", { questions: step.questions, submitLabel: this.survey.submitLabel }).content);
+      const host = this.host(id), root2 = host == null ? void 0 : host.shadowRoot;
+      if (!host || !root2) return;
+      host.style.left = this.definition.behavior.position === "bottom-left" ? "16px" : "auto";
+      host.style.right = this.definition.behavior.position === "bottom-right" ? "16px" : "auto";
+      root2.querySelectorAll("[data-movcues-checklist-view]").forEach((view) => view.classList.toggle("is-active", view.dataset.movcuesChecklistView === this.view));
+      let available = true;
+      root2.querySelectorAll("[data-movcues-checklist-item-id]").forEach((node2) => {
+        const explicit = this.sample.get(node2.dataset.movcuesChecklistItemId);
+        node2.dataset.state = explicit ?? (this.definition.behavior.order === "sequential" && !available ? "locked" : "available");
+        if (node2.dataset.state !== "completed") available = false;
       });
+      const checklist = root2.querySelector('[data-movcues-checklist-role="root"]');
+      const completed = this.definition.items.filter((item) => this.sample.get(item.id) === "completed").length;
+      if (checklist) setChecklistProgress(checklist, completed, this.definition.items.length);
+      root2.querySelectorAll("[data-movcues-checklist-role=dismiss]").forEach((node2) => node2.hidden = !this.definition.behavior.dismissible);
+      const count = root2.querySelector("[data-movcues-checklist-role=remaining-count]");
+      if (count) count.textContent = this.definition.behavior.showRemainingCount ? String(this.definition.items.length) : "";
+      (_a = this.options.composer()) == null ? void 0 : _a.setChecklistView(this.view);
+    }
+    host(id) {
+      return Array.from(document.querySelectorAll("[data-movcues-checklist]")).find((host) => host.dataset.movcuesChecklist === id) ?? null;
+    }
+    transition(view) {
+      this.view = view;
+      this.options.render();
+    }
+    getView() {
+      return this.view;
+    }
+    setDefinition(value) {
+      this.definition = value;
     }
     value(selector2, value) {
       const input2 = this.root.querySelector(selector2);
@@ -6643,18 +6706,87 @@ ${ISOLATION_CSS}`;
       const input2 = this.root.querySelector(selector2);
       if (input2) input2.checked = value;
     }
+    hide(selector2, value) {
+      const element = this.task.querySelector(selector2);
+      if (element) element.hidden = value;
+    }
+    destroyView() {
+      this.renderer.destroy();
+    }
     destroy() {
+      this.renderer.destroy();
       this.root.removeEventListener("change", this.onChange);
       this.root.removeEventListener("click", this.onClick);
-      this.questionHost.remove();
-      this.stepHost.remove();
-      this.dock.remove();
+      this.step.remove();
+      this.task.remove();
+      this.tools.remove();
       this.style.remove();
     }
   }
-  function escape(value) {
-    return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const currentScriptElement = typeof document !== "undefined" && document.currentScript instanceof HTMLScriptElement ? document.currentScript : null;
+  const currentScriptUrl = (currentScriptElement == null ? void 0 : currentScriptElement.src) ?? null;
+  function surveyBundleUrl(bundle) {
+    if (!currentScriptUrl) return null;
+    const url = new URL(currentScriptUrl);
+    const pattern = bundle === "survey-editor" ? /sdk-editor(\.min)?\.js$/ : /sdk-(?:experiences|editor|theme-preview)(\.min)?\.js$/;
+    const file = url.pathname.slice(url.pathname.lastIndexOf("/") + 1);
+    const match = pattern.exec(file);
+    if (!match || match.index !== 0) return null;
+    url.pathname = url.pathname.slice(0, -file.length) + `sdk-${bundle}${match[1] ?? ""}.js`;
+    return url.href;
   }
+  const pendingLoads = /* @__PURE__ */ new Map();
+  function loadSdkBundle(url, globalCheck, label, options) {
+    const available = globalCheck();
+    if (available) return Promise.resolve(available);
+    if (!url || typeof document === "undefined") return Promise.resolve(null);
+    const existingPromise = pendingLoads.get(url);
+    if (existingPromise) return existingPromise;
+    const promise = new Promise((resolve2) => {
+      const selector2 = `script[data-movcues-bundle-url="${escapeAttribute(url)}"]`;
+      const existing = document.querySelector(selector2);
+      const script = existing ?? document.createElement("script");
+      let settled = false;
+      const timer = options ? setTimeout(() => finish(null), options.timeoutMs) : void 0;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        script.removeEventListener("load", onLoad);
+        script.removeEventListener("error", onError);
+        if (!value && options) {
+          script.remove();
+          pendingLoads.delete(url);
+        }
+        resolve2(value);
+      };
+      const onLoad = () => finish(globalCheck() ?? null);
+      const onError = () => {
+        console.warn(`[Analytics] failed to load ${label} bundle from ${url}`);
+        finish(null);
+      };
+      script.addEventListener("load", onLoad, { once: true });
+      script.addEventListener("error", onError, { once: true });
+      if (!existing) {
+        script.src = url;
+        script.async = true;
+        script.dataset.movcuesBundleUrl = url;
+        (document.head ?? document.documentElement).appendChild(script);
+      }
+    });
+    pendingLoads.set(url, promise);
+    return promise;
+  }
+  function escapeAttribute(value) {
+    if (typeof CSS !== "undefined" && typeof CSS.escape === "function") return CSS.escape(value);
+    return value.replace(/["\\]/g, "\\$&");
+  }
+  const loadLegacySurveyEditor = () => window.__movcuesLegacySurveyEditor__ ?? loadSdkBundle(
+    surveyBundleUrl("survey-editor"),
+    () => window.__movcuesLegacySurveyEditor__,
+    "legacy survey editor",
+    { timeoutMs: 8e3 }
+  );
   const EDITOR_CONTINUATION_KEY = "__movcues_experience_editor_session__";
   function readEditorContinuation() {
     try {
@@ -6777,11 +6909,84 @@ ${ISOLATION_CSS}`;
     }
   }
   const shadow = (y, blur, color) => ({ x: 0, y, blur, spread: 0, color });
+  const sans = "Inter, ui-sans-serif, system-ui, sans-serif";
+  const serif = "Georgia, Times New Roman, serif";
+  const compactComponents = {
+    anchored_card: { headingFontSize: 20, bodyFontSize: 14, spacing: 12 },
+    checklist: { headingFontSize: 21, bodyFontSize: 13, spacing: 20 },
+    guide: { headingFontSize: 22, bodyFontSize: 14, spacing: 16 },
+    slideout: { headingFontSize: 26, spacing: 22 },
+    banner: { headingFontSize: 15, bodyFontSize: 12, spacing: 8 },
+    toast: { headingFontSize: 18, bodyFontSize: 13, spacing: 16 },
+    hotspot: { headingFontSize: 21, bodyFontSize: 14, spacing: 16 },
+    cursor_follow: { headingFontSize: 18, bodyFontSize: 13, spacing: 14 }
+  };
   const EXPERIENCE_PRESETS = {
-    minimal: { version: 1, colors: { background: "#ffffff", surface: "#ffffff", text: "#111827", mutedText: "#64748b", primary: "#2563eb", primaryForeground: "#ffffff", border: "#e2e8f0" }, typography: { bodyFontFamily: "ui-sans-serif, system-ui, sans-serif", headingFontFamily: "ui-sans-serif, system-ui, sans-serif", bodyFontSize: 15, headingFontSize: 24, bodyFontWeight: 400, headingFontWeight: 700, bodyLineHeight: 1.5, headingLineHeight: 1.2 }, radii: { sm: 4, md: 8, lg: 12 }, shadows: { sm: shadow(2, 8, "rgba(15,23,42,.08)"), md: shadow(12, 36, "rgba(15,23,42,.16)") } },
-    modern: { version: 1, colors: { background: "#ffffff", surface: "#f8fafc", text: "#0f172a", mutedText: "#64748b", primary: "#4f46e5", primaryForeground: "#ffffff", border: "#e2e8f0" }, typography: { bodyFontFamily: "Inter, ui-sans-serif, system-ui, sans-serif", headingFontFamily: "Inter, ui-sans-serif, system-ui, sans-serif", bodyFontSize: 15, headingFontSize: 28, bodyFontWeight: 400, headingFontWeight: 700, bodyLineHeight: 1.55, headingLineHeight: 1.15 }, radii: { sm: 6, md: 12, lg: 20 }, shadows: { sm: shadow(4, 14, "rgba(15,23,42,.09)"), md: shadow(24, 70, "rgba(15,23,42,.20)") } },
-    soft: { version: 1, colors: { background: "#f8fafc", surface: "#ffffff", text: "#1e293b", mutedText: "#64748b", primary: "#0284c7", primaryForeground: "#ffffff", border: "#dbeafe" }, typography: { bodyFontFamily: "ui-rounded, ui-sans-serif, system-ui, sans-serif", headingFontFamily: "ui-rounded, ui-sans-serif, system-ui, sans-serif", bodyFontSize: 15, headingFontSize: 26, bodyFontWeight: 400, headingFontWeight: 700, bodyLineHeight: 1.6, headingLineHeight: 1.2 }, radii: { sm: 10, md: 16, lg: 24 }, shadows: { sm: shadow(6, 18, "rgba(14,116,144,.10)"), md: shadow(22, 58, "rgba(14,116,144,.16)") } },
-    dark: { version: 1, colors: { background: "#0f172a", surface: "#1e293b", text: "#f8fafc", mutedText: "#cbd5e1", primary: "#818cf8", primaryForeground: "#0f172a", border: "#334155" }, typography: { bodyFontFamily: "ui-sans-serif, system-ui, sans-serif", headingFontFamily: "ui-sans-serif, system-ui, sans-serif", bodyFontSize: 15, headingFontSize: 26, bodyFontWeight: 400, headingFontWeight: 700, bodyLineHeight: 1.55, headingLineHeight: 1.18 }, radii: { sm: 6, md: 12, lg: 18 }, shadows: { sm: shadow(5, 16, "rgba(0,0,0,.28)"), md: shadow(24, 70, "rgba(0,0,0,.42)") } }
+    minimal: {
+      version: 2,
+      colors: { background: "#fcf8f3", surface: "#f2e7dd", text: "#30212a", mutedText: "#6c515f", primary: "#7a3549", primaryForeground: "#ffffff", border: "#e5d5cc" },
+      typography: { bodyFontFamily: sans, headingFontFamily: serif, bodyFontSize: 15, headingFontSize: 32, bodyFontWeight: 400, headingFontWeight: 600, bodyLineHeight: 1.55, headingLineHeight: 1.12 },
+      radii: { sm: 3, md: 6, lg: 9 },
+      shadows: { sm: shadow(4, 14, "rgba(67,36,44,.10)"), md: shadow(20, 50, "rgba(67,36,44,.21)") },
+      spacing: 24,
+      focusColor: "#7a3549",
+      shared: {
+        primaryButton: { minHeight: 42 },
+        secondaryButton: { background: "#f2e7dd", foreground: "#633443" },
+        selection: { background: "#fffaf6", foreground: "#573b49", minHeight: 40 }
+      },
+      components: { ...compactComponents, modal: { width: 600, spacing: 28 }, survey: { width: 560, spacing: 28 } }
+    },
+    modern: {
+      version: 2,
+      surfaceFinish: "glass",
+      colors: { background: "#f6faff", surface: "#e8f2ff", text: "#132246", mutedText: "#455978", primary: "#154ccf", primaryForeground: "#ffffff", border: "#c9dafa" },
+      typography: { bodyFontFamily: sans, headingFontFamily: sans, bodyFontSize: 15, headingFontSize: 30, bodyFontWeight: 400, headingFontWeight: 750, bodyLineHeight: 1.55, headingLineHeight: 1.14 },
+      radii: { sm: 8, md: 12, lg: 22 },
+      shadows: { sm: shadow(6, 18, "rgba(30,76,153,.14)"), md: shadow(24, 62, "rgba(31,73,142,.25)") },
+      spacing: 24,
+      focusColor: "#154ccf",
+      shared: {
+        primaryButton: { minHeight: 42 },
+        secondaryButton: { background: "#e8f2ff", foreground: "#19439d" },
+        input: { background: "#f7fbff", minHeight: 42 },
+        selection: { background: "#e8f2ff", foreground: "#173987", minHeight: 40 }
+      },
+      components: { ...compactComponents, modal: { width: 600, spacing: 28 }, survey: { width: 570, spacing: 28 } }
+    },
+    soft: {
+      version: 2,
+      colors: { background: "#f0f6e9", surface: "#e1ecd9", text: "#1e382b", mutedText: "#466254", primary: "#2b634b", primaryForeground: "#ffffff", border: "#c9ddca" },
+      typography: { bodyFontFamily: sans, headingFontFamily: serif, bodyFontSize: 15, headingFontSize: 31, bodyFontWeight: 400, headingFontWeight: 700, bodyLineHeight: 1.6, headingLineHeight: 1.14 },
+      radii: { sm: 9, md: 16, lg: 26 },
+      shadows: { sm: shadow(5, 14, "rgba(35,72,54,.10)"), md: shadow(18, 48, "rgba(35,72,54,.22)") },
+      spacing: 24,
+      focusColor: "#2b634b",
+      shared: {
+        primaryButton: { minHeight: 42 },
+        secondaryButton: { background: "#dcead7", foreground: "#24543e" },
+        input: { background: "#f8fbf5" },
+        selection: { background: "#e1ecd9", foreground: "#23513a", minHeight: 40 }
+      },
+      components: { ...compactComponents, modal: { width: 600, spacing: 28 }, survey: { width: 560, spacing: 28 } }
+    },
+    dark: {
+      version: 2,
+      colors: { background: "#171b23", surface: "#252b38", text: "#f8f1e6", mutedText: "#b9bece", primary: "#f5bd68", primaryForeground: "#2d1b10", border: "#3b4456" },
+      typography: { bodyFontFamily: sans, headingFontFamily: sans, bodyFontSize: 15, headingFontSize: 30, bodyFontWeight: 400, headingFontWeight: 730, bodyLineHeight: 1.55, headingLineHeight: 1.15 },
+      radii: { sm: 5, md: 9, lg: 15 },
+      shadows: { sm: shadow(6, 16, "rgba(9,11,18,.40)"), md: shadow(24, 60, "rgba(9,11,18,.56)") },
+      spacing: 24,
+      focusColor: "#f5bd68",
+      shared: {
+        primaryButton: { minHeight: 42 },
+        secondaryButton: { background: "#252b38", foreground: "#f9d6a5" },
+        input: { background: "#212633" },
+        selection: { background: "#252b38", foreground: "#f8f1e6", minHeight: 40 },
+        validation: { foreground: "#fda4af" }
+      },
+      components: { ...compactComponents, modal: { width: 600, spacing: 28 }, survey: { width: 560, spacing: 28 } }
+    }
   };
   function resolvedTheme(state) {
     var _a, _b, _c;
@@ -7020,8 +7225,8 @@ ${ISOLATION_CSS}`;
     if (!target) return null;
     for (const selector2 of [target.primarySelector, ...target.fallbackSelectors]) {
       try {
-        const matches2 = document.querySelectorAll(selector2);
-        if (matches2.length === 1) return matches2[0];
+        const matches = document.querySelectorAll(selector2);
+        if (matches.length === 1) return matches[0];
       } catch {
       }
     }
@@ -7547,358 +7752,12 @@ ${ISOLATION_CSS}`;
     destroy() {
     }
   }
-  class SurveyRenderer {
-    constructor() {
-      this.modal = new ModalRenderer();
-      this.stepIndex = 0;
-      this.answers = {};
-      this.root = null;
-      this.busy = false;
-      this.completed = false;
-      this.generation = 0;
-      this.retry = null;
-      this.dismiss = () => {
-        if (!this.busy) void this.run(async () => {
-          await this.callbacks.onDismiss();
-        });
-      };
-    }
-    render(root2, content, design, behavior, survey, callbacks, requestedStepId) {
-      if (!survey.steps.length) return null;
-      this.root = root2;
-      this.content = content;
-      this.design = design;
-      this.behavior = behavior;
-      this.survey = survey;
-      this.callbacks = callbacks;
-      const requested = requestedStepId ? survey.steps.findIndex((step) => step.id === requestedStepId) : -1;
-      this.stepIndex = requested >= 0 ? requested : 0;
-      this.generation++;
-      this.completed = false;
-      this.answers = {};
-      this.busy = false;
-      this.retry = null;
-      const card = this.renderStep();
-      if (callbacks.onLoad) void this.run(async (isCurrent) => {
-        const saved = await callbacks.onLoad();
-        if (!isCurrent()) return;
-        this.answers = saved.answers;
-        const index = survey.steps.findIndex((step) => step.id === saved.currentStepId);
-        if (index >= 0) this.stepIndex = index;
-        if (!saved.closed) this.renderStep();
-      });
-      return card;
-    }
-    renderStep() {
-      var _a, _b, _c, _d;
-      const root2 = this.root;
-      const step = this.survey.steps[this.stepIndex];
-      (_b = (_a = this.callbacks).onStepChange) == null ? void 0 : _b.call(_a, step.id);
-      const baseStyle = root2.firstElementChild;
-      Array.from(root2.children).forEach((element) => {
-        if (element !== baseStyle) element.remove();
-      });
-      const content = { heading: step.content.heading || this.content.heading, body: step.content.body || this.content.body };
-      const stepDesign = step.size ? { ...this.design, size: step.size } : this.design;
-      const card = this.modal.render(root2, content, stepDesign, this.behavior, { onDismiss: this.dismiss, onPrimary: this.dismiss, onSecondary: this.dismiss }, step.builder, "survey");
-      let surface = card.querySelector(".movcues-widget");
-      if (!surface) {
-        (_c = card.querySelector(".legacy-content")) == null ? void 0 : _c.remove();
-        surface = document.createElement("section");
-        surface.className = "movcues-widget movcues-widget--survey";
-        card.appendChild(surface);
-      }
-      surface.dataset.movcuesSurveyStepId = step.id;
-      this.syncQuestions(surface, step.questions);
-      if (!surface.querySelector(".movcues-survey-validation")) {
-        const status = document.createElement("p");
-        status.className = "movcues-survey-validation";
-        surface.append(status);
-      }
-      (_d = surface.querySelector(".movcues-survey-validation")) == null ? void 0 : _d.setAttribute("role", "alert");
-      this.syncNavigation(surface);
-      return card;
-    }
-    syncQuestions(surface, questions) {
-      const ids = new Set(questions.map((question) => question.id));
-      surface.querySelectorAll("[data-movcues-question-id]").forEach((node2) => {
-        if (!ids.has(node2.dataset.movcuesQuestionId ?? "")) node2.remove();
-      });
-      let navigation = surface.querySelector("[data-movcues-survey-action]");
-      while (navigation && navigation.parentElement !== surface) navigation = navigation.parentElement;
-      for (const question of questions) {
-        const matches2 = Array.from(surface.querySelectorAll(`[data-movcues-question-id="${cssEscape(question.id)}"]`));
-        matches2.slice(1).forEach((node22) => node22.remove());
-        const node2 = matches2[0] ?? createQuestionNode(question);
-        if (!matches2[0]) surface.insertBefore(node2, navigation);
-        node2.dataset.movcuesQuestionType = question.type;
-        node2.classList.add("movcues-survey-question", `movcues-survey-question--${question.type}`);
-        this.bindQuestion(node2, question);
-        navigation = navigation ?? node2.nextElementSibling;
-      }
-    }
-    bindQuestion(node2, question) {
-      var _a;
-      node2.classList.remove("has-error");
-      if (question.type === "single_choice" || question.type === "multiple_choice" || question.type === "rating" || question.type === "nps") {
-        const allowed = question.type === "rating" ? range(question.min, question.max).map(String) : question.type === "nps" ? range(0, 10).map(String) : question.options.map((option) => option.id);
-        let controls = Array.from(node2.querySelectorAll("[data-movcues-option-id]"));
-        if (!controls.length) {
-          const holder = document.createElement("div");
-          holder.className = "movcues-survey-options";
-          for (const value of allowed) {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.className = "movcues-survey-option";
-            button.dataset.movcuesOptionId = value;
-            button.textContent = question.type === "single_choice" || question.type === "multiple_choice" ? ((_a = question.options.find((option) => option.id === value)) == null ? void 0 : _a.label) ?? value : value;
-            holder.appendChild(button);
-          }
-          node2.appendChild(holder);
-          controls = Array.from(holder.children);
-        }
-        controls.forEach((control) => {
-          const optionId = control.dataset.movcuesOptionId;
-          control.setAttribute("role", "button");
-          const update = () => {
-            const answer = this.answers[question.id];
-            const selected = Array.isArray(answer) ? answer.includes(optionId) : String(answer ?? "") === optionId;
-            control.classList.toggle("is-selected", selected);
-            control.setAttribute("aria-pressed", String(selected));
-          };
-          update();
-          control.onclick = () => {
-            var _a2, _b;
-            if (!allowed.includes(optionId)) return;
-            if (question.type === "multiple_choice") {
-              const current = Array.isArray(this.answers[question.id]) ? this.answers[question.id] : [];
-              this.answers[question.id] = current.includes(optionId) ? current.filter((value) => value !== optionId) : [...current, optionId];
-            } else this.answers[question.id] = question.type === "rating" || question.type === "nps" ? Number(optionId) : optionId;
-            (_b = (_a2 = this.callbacks).onAnswersChange) == null ? void 0 : _b.call(_a2, { ...this.answers });
-            node2.classList.remove("has-error");
-            this.syncNavigation(this.root.querySelector(".movcues-widget"));
-            controls.forEach((item) => {
-              const value = item.dataset.movcuesOptionId;
-              const answer = this.answers[question.id];
-              const selected = Array.isArray(answer) ? answer.includes(value) : String(answer) === value;
-              item.classList.toggle("is-selected", selected);
-              item.setAttribute("aria-pressed", String(selected));
-            });
-          };
-        });
-        return;
-      }
-      let input2 = node2.querySelector("[data-movcues-question-input]");
-      if (!input2) {
-        input2 = question.type === "long_text" ? document.createElement("textarea") : document.createElement("input");
-        input2.dataset.movcuesQuestionInput = "";
-        input2.className = "movcues-survey-input";
-        node2.appendChild(input2);
-      }
-      input2.value = typeof this.answers[question.id] === "string" ? this.answers[question.id] : "";
-      input2.placeholder = question.placeholder ?? "";
-      if (question.maxLength) input2.maxLength = question.maxLength;
-      input2.oninput = () => {
-        var _a2, _b;
-        this.answers[question.id] = input2.value.slice(0, question.maxLength ?? 1e4);
-        node2.classList.remove("has-error");
-        (_b = (_a2 = this.callbacks).onAnswersChange) == null ? void 0 : _b.call(_a2, { ...this.answers });
-        this.syncNavigation(this.root.querySelector(".movcues-widget"));
-      };
-    }
-    syncNavigation(surface) {
-      const nextIndex = nextSurveyStep(this.survey, this.stepIndex, this.answers);
-      const final = nextIndex === null;
-      const path = surveyPath(this.survey, this.answers), previousIndex = path[path.indexOf(this.stepIndex) - 1];
-      const step = this.survey.steps[this.stepIndex];
-      const buttons = Array.from(surface.querySelectorAll("[data-movcues-survey-action]"));
-      const back = buttons.filter((button) => button.dataset.movcuesSurveyAction === "back");
-      const next = buttons.filter((button) => button.dataset.movcuesSurveyAction === "next");
-      const submit = buttons.filter((button) => button.dataset.movcuesSurveyAction === "submit");
-      const legacyControls = Boolean(surface.querySelector("[data-movcues-survey-controls]"));
-      for (const button of back) {
-        button.hidden = !this.survey.allowBack || previousIndex === void 0;
-        button.onclick = () => {
-          if (this.busy || this.completed || !this.survey.allowBack || previousIndex === void 0) return;
-          void this.run(async (isCurrent) => {
-            await this.callbacks.onProgress({ ...this.answers }, step.id, "back", this.survey.steps[previousIndex].id);
-            if (!isCurrent()) return;
-            this.stepIndex = previousIndex;
-            this.renderStep();
-          });
-        };
-      }
-      for (const button of next) {
-        button.hidden = final;
-        button.onclick = () => {
-          if (this.busy || this.completed || nextIndex === null || !this.validateStep()) return;
-          void this.run(async (isCurrent) => {
-            this.answers = answersOnSurveyPath(this.survey, this.answers);
-            await this.callbacks.onProgress({ ...this.answers }, step.id, "next", this.survey.steps[nextIndex].id);
-            if (!isCurrent()) return;
-            this.stepIndex = nextIndex;
-            this.renderStep();
-          });
-        };
-      }
-      for (const button of submit) {
-        button.hidden = !final;
-        if (legacyControls) button.textContent = this.survey.submitLabel;
-        button.onclick = () => {
-          if (this.busy || this.completed || !this.validateAll()) return;
-          void this.run(async (isCurrent) => {
-            this.answers = answersOnSurveyPath(this.survey, this.answers);
-            await this.callbacks.onSubmit({ ...this.answers }, step.id);
-            if (isCurrent()) this.completed = true;
-          });
-        };
-      }
-      this.syncProgress(surface);
-    }
-    async run(operation) {
-      var _a;
-      if (this.busy || !this.root) return;
-      const generation = this.generation;
-      this.busy = true;
-      this.retry = operation;
-      this.setBusy(true);
-      (_a = this.root.querySelector("[data-movcues-survey-retry]")) == null ? void 0 : _a.remove();
-      try {
-        await operation(() => generation === this.generation && Boolean(this.root));
-        if (generation === this.generation) this.retry = null;
-      } catch {
-        if (generation !== this.generation || !this.root) return;
-        const status = this.root.querySelector(".movcues-survey-validation");
-        if (status) {
-          status.textContent = "Couldn't save your answers. They are still here. Try again.";
-          const retry = document.createElement("button");
-          retry.type = "button";
-          retry.dataset.movcuesSurveyRetry = "";
-          retry.textContent = "Retry";
-          retry.onclick = () => {
-            if (this.retry) void this.run(this.retry);
-          };
-          status.append(" ", retry);
-        }
-      } finally {
-        if (generation === this.generation) {
-          this.busy = false;
-          this.setBusy(false);
-        }
-      }
-    }
-    setBusy(value) {
-      var _a;
-      (_a = this.root) == null ? void 0 : _a.querySelectorAll("[data-movcues-survey-action],[data-movcues-option-id],[data-movcues-question-input]").forEach((control) => {
-        control.disabled = value || this.completed;
-      });
-    }
-    syncProgress(surface) {
-      const progress = surface.querySelector("[data-movcues-survey-progress]");
-      if (progress) progress.hidden = !this.survey.showProgress;
-      const progressLabel = progress == null ? void 0 : progress.querySelector("span:not([data-movcues-survey-progress-bar])");
-      if (progressLabel && !progressLabel.querySelector("[data-movcues-survey-progress-bar]")) progressLabel.textContent = `Step ${surveyPath(this.survey, this.answers).indexOf(this.stepIndex) + 1} of ${surveyPath(this.survey, this.answers).length}`;
-      const bar = surface.querySelector("[data-movcues-survey-progress-bar]");
-      if (bar) bar.style.width = `${(surveyPath(this.survey, this.answers).indexOf(this.stepIndex) + 1) / surveyPath(this.survey, this.answers).length * 100}%`;
-    }
-    validateStep() {
-      return this.validateQuestions(this.survey.steps[this.stepIndex].questions);
-    }
-    validateAll() {
-      let valid = true;
-      let currentValid = true;
-      for (const index of surveyPath(this.survey, this.answers)) {
-        const step = this.survey.steps[index];
-        const stepValid = this.validateQuestions(step.questions, step === this.survey.steps[this.stepIndex]);
-        if (step === this.survey.steps[this.stepIndex]) currentValid = stepValid;
-        if (!stepValid) valid = false;
-      }
-      if (!valid && currentValid && this.root) {
-        const status = this.root.querySelector(".movcues-survey-validation");
-        if (status) status.textContent = "Please go back and answer all required questions before submitting.";
-      }
-      return valid;
-    }
-    validateQuestions(questions, show = true) {
-      const missing = questions.filter((question) => question.required && isEmpty(this.answers[question.id]));
-      if (show && this.root) {
-        missing.forEach((question) => {
-          var _a;
-          return (_a = this.root.querySelector(`[data-movcues-question-id="${cssEscape(question.id)}"]`)) == null ? void 0 : _a.classList.add("has-error");
-        });
-        const status = this.root.querySelector(".movcues-survey-validation");
-        if (status) status.textContent = missing.length ? "Please answer the required questions before continuing." : "";
-      }
-      return missing.length === 0;
-    }
-    destroy() {
-      this.generation++;
-      this.modal.destroy();
-      this.root = null;
-      this.retry = null;
-    }
-  }
-  function createQuestionNode(question) {
-    const node2 = document.createElement("div");
-    node2.dataset.movcuesQuestionId = question.id;
-    const label = document.createElement("p");
-    label.className = "movcues-survey-question__label";
-    label.textContent = `${question.label}${question.required ? " *" : ""}`;
-    node2.appendChild(label);
-    return node2;
-  }
-  function isEmpty(value) {
-    return value === void 0 || value === "" || Array.isArray(value) && value.length === 0;
-  }
-  function range(min, max) {
-    return Array.from({ length: max - min + 1 }, (_, index) => min + index);
-  }
-  function cssEscape(value) {
-    return typeof CSS !== "undefined" && CSS.escape ? CSS.escape(value) : value.replace(/["\\]/g, "\\$&");
-  }
-  function guideInteractionTarget(step) {
-    var _a, _b;
-    return ((_a = step.advance) == null ? void 0 : _a.type) === "element_click" || ((_b = step.advance) == null ? void 0 : _b.type) === "element_hover" ? step.advance.target ?? step.target : void 0;
-  }
-  function matchesGuideTargetPage(target, path) {
-    const context = target == null ? void 0 : target.targetContext;
-    if (!context) return true;
-    if (context.match !== "path") return context.pagePath === path;
-    const [page, hash] = path.split("#", 2);
-    const route = (hash == null ? void 0 : hash.startsWith("/")) ? `#${hash.split("?", 1)[0]}` : "";
-    return context.pagePath === page.split("?", 1)[0] + route;
-  }
-  function matchesGuideRoute(path, rules) {
-    const match = (rule2) => {
-      if (rule2.operator === "equals") return path === rule2.value;
-      if (rule2.operator === "starts_with") return path.startsWith(rule2.value);
-      if (rule2.operator === "ends_with") return path.endsWith(rule2.value);
-      if (rule2.operator === "contains") return path.includes(rule2.value);
-      const escaped = rule2.value.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
-      try {
-        return new RegExp(`^${escaped}$`).test(path);
-      } catch {
-        return false;
-      }
-    };
-    return rules.some((rule2) => rule2.kind === "include" && match(rule2)) && !rules.some((rule2) => rule2.kind === "exclude" && match(rule2));
-  }
-  function guideStepConfigurationErrors(step, index) {
-    var _a, _b, _c;
-    const errors = [];
-    const add = (message) => errors.push(`Step ${index + 1}: ${message}`);
-    const bounded2 = (value, min, max) => value === void 0 || Number.isInteger(value) && value >= min && value <= max;
-    if (!bounded2((_a = step.presentation) == null ? void 0 : _a.delayMs, 0, 3e4)) add("Presentation delay must be 0–30,000 ms.");
-    if (((_b = step.presentation) == null ? void 0 : _b.missingTarget) && (!bounded2(step.presentation.missingTarget.timeoutMs, 100, 6e4) || !["wait", "skip", "dismiss"].includes(step.presentation.missingTarget.action))) add("Choose a missing-target action and a timeout of 100–60,000 ms.");
-    if (((_c = step.presentation) == null ? void 0 : _c.missingTarget) && !guideStepRequiresTarget(step)) add("Missing-target behavior requires an Anchored Card step.");
-    const advance = step.advance;
-    if (!advance) return errors;
-    if ((advance.type === "element_click" || advance.type === "element_hover") && !guideStepRequiresTarget(step)) add("Website click and hover triggers require an Anchored Card step.");
-    if (advance.type === "element_hover" && !bounded2(advance.durationMs, 100, 6e4)) add("Hover duration must be 100–60,000 ms.");
-    if (advance.type === "custom_event" && (!advance.eventName.trim() || advance.eventName.length > 200 || /[\u0000-\u001f\u007f]/.test(advance.eventName))) add("Enter an event name of 1–200 characters without control characters.");
-    if (advance.type === "route" && (!advance.pageRules.length || !advance.pageRules.some((rule2) => rule2.kind === "include") || advance.pageRules.some((rule2) => !rule2.value.trim() || rule2.value.length > 500))) add("Enter at least one valid matching page rule.");
-    return errors;
-  }
+  const loadSurveyRenderer = () => window.__movcuesSurveyRuntime__ ?? loadSdkBundle(
+    surveyBundleUrl("surveys"),
+    () => window.__movcuesSurveyRuntime__,
+    "survey runtime",
+    { timeoutMs: 8e3 }
+  );
   function mountInlineBannerHost(host, position) {
     host.style.cssText = "display:block;position:relative;box-sizing:border-box;width:100%;max-width:100%;min-width:0;pointer-events:none";
     const body = document.body;
@@ -7926,7 +7785,8 @@ ${ISOLATION_CSS}`;
     return style.flexDirection !== "column";
   }
   class ExperienceRenderer {
-    constructor() {
+    constructor(loadSurvey = loadSurveyRenderer) {
+      this.loadSurvey = loadSurvey;
       this.host = null;
       this.renderer = null;
       this.cancelPendingTarget = null;
@@ -7974,7 +7834,6 @@ ${ISOLATION_CSS}`;
       this.appliedLayer = this.layerManager.apply(this.host, { layer: behavior.layer, legacyZIndex: behavior.zIndex, targetElement });
     }
     renderWidget(experience, definition, callbacks, requestedStepId) {
-      var _a;
       if (experience.widgetType === "anchored_card" || experience.widgetType === "hotspot") {
         const mount = (target2) => {
           const root2 = this.root(experience.id, definition.behavior, target2);
@@ -7989,9 +7848,9 @@ ${ISOLATION_CSS}`;
           this.cancelPendingTarget = null;
           mount(element);
         }, () => {
-          var _a2;
+          var _a;
           this.cancelPendingTarget = null;
-          (_a2 = callbacks.onUnavailable) == null ? void 0 : _a2.call(callbacks);
+          (_a = callbacks.onUnavailable) == null ? void 0 : _a.call(callbacks);
         });
       } else if (experience.widgetType === "toast") {
         const root2 = this.root(experience.id, definition.behavior);
@@ -8009,21 +7868,7 @@ ${ISOLATION_CSS}`;
         this.renderer = renderer;
         renderer.render(root2, definition.content, definition.design, definition.behavior, this.callbacks(definition.content, callbacks), definition.builder);
       } else if (experience.widgetType === "survey" && definition.survey) {
-        const selectedStep = definition.survey.steps.find((step) => step.id === requestedStepId) ?? definition.survey.steps[0];
-        const root2 = this.root(experience.id, { ...definition.behavior, layer: ((_a = selectedStep == null ? void 0 : selectedStep.behavior) == null ? void 0 : _a.layer) ?? definition.behavior.layer });
-        const renderer = new SurveyRenderer();
-        this.renderer = renderer;
-        renderer.render(root2, definition.content, definition.design, definition.behavior, definition.survey, { onDismiss: () => callbacks.onDismiss(), onLoad: callbacks.onSurveyLoad, onAnswersChange: callbacks.onSurveyAnswersChange, onProgress: (answers, stepId, direction, destinationStepId) => {
-          var _a2;
-          return (_a2 = callbacks.onSurveyProgress) == null ? void 0 : _a2.call(callbacks, answers, stepId, direction, destinationStepId);
-        }, onSubmit: (answers, stepId) => {
-          var _a2;
-          return (_a2 = callbacks.onSurveySubmit) == null ? void 0 : _a2.call(callbacks, answers, stepId);
-        }, onStepChange: (stepId) => {
-          var _a2;
-          const step = definition.survey.steps.find((item) => item.id === stepId);
-          this.applyLayer({ ...definition.behavior, layer: ((_a2 = step == null ? void 0 : step.behavior) == null ? void 0 : _a2.layer) ?? definition.behavior.layer });
-        } }, requestedStepId);
+        return this.renderSurvey(experience.id, definition, definition.survey, callbacks, requestedStepId);
       } else if (experience.widgetType === "slideout") {
         const root2 = this.root(experience.id, definition.behavior);
         const renderer = new SlideoutRenderer();
@@ -8036,6 +7881,72 @@ ${ISOLATION_CSS}`;
         renderer.render(root2, definition.content, definition.design, definition.behavior, this.callbacks(definition.content, callbacks), definition.builder);
       } else return false;
       if (experience.widgetType !== "anchored_card" && experience.widgetType !== "hotspot") requestAnimationFrame(callbacks.onVisible);
+      return true;
+    }
+    renderSurvey(id, definition, survey, callbacks, requestedStepId) {
+      const generation = this.renderGeneration;
+      const route = location.href;
+      const current = () => this.renderGeneration === generation;
+      const unavailable = () => {
+        var _a;
+        if (!current()) return;
+        this.clearSurface();
+        (_a = callbacks.onUnavailable) == null ? void 0 : _a.call(callbacks);
+      };
+      const mount = (runtime2) => {
+        var _a, _b, _c, _d;
+        if (!current()) return;
+        if (!runtime2 || location.href !== route || ((_a = callbacks.canMountSurvey) == null ? void 0 : _a.call(callbacks)) === false) {
+          unavailable();
+          return;
+        }
+        const layerFor = (stepId) => {
+          var _a2, _b2;
+          return ((_b2 = (_a2 = survey.steps.find((step) => step.id === stepId)) == null ? void 0 : _a2.behavior) == null ? void 0 : _b2.layer) ?? definition.behavior.layer;
+        };
+        const theme = survey.presentation === "structured" && definition.visualTheme ? resolvedTheme(definition.visualTheme) : null;
+        const design = theme ? { ...definition.design, theme: {
+          ...definition.design.theme,
+          siteTheme: theme,
+          background: theme.colors.background,
+          foreground: theme.colors.text,
+          primary: theme.colors.primary,
+          spacing: theme.spacing
+        } } : definition.design;
+        const root2 = this.root(id, { ...definition.behavior, layer: layerFor(requestedStepId ?? ((_b = survey.steps[0]) == null ? void 0 : _b.id)) });
+        (_c = callbacks.prepareSurvey) == null ? void 0 : _c.call(callbacks, runtime2.createResponse);
+        const renderer = runtime2.createRenderer(new ModalRenderer());
+        this.renderer = renderer;
+        const card = renderer.render(root2, definition.content, design, definition.behavior, survey, {
+          onDismiss: callbacks.onDismiss,
+          onLoad: callbacks.onSurveyLoad,
+          onAnswersChange: callbacks.onSurveyAnswersChange,
+          onProgress: (...args) => {
+            var _a2;
+            return (_a2 = callbacks.onSurveyProgress) == null ? void 0 : _a2.call(callbacks, ...args);
+          },
+          onSubmit: (...args) => {
+            var _a2;
+            return (_a2 = callbacks.onSurveySubmit) == null ? void 0 : _a2.call(callbacks, ...args);
+          },
+          onStepChange: (stepId) => this.applyLayer({ ...definition.behavior, layer: layerFor(stepId) })
+        }, requestedStepId);
+        if (!card) {
+          unavailable();
+          return;
+        }
+        (_d = callbacks.onSurveyMounted) == null ? void 0 : _d.call(callbacks);
+        this.visibleFrame = requestAnimationFrame(() => {
+          if (current()) callbacks.onVisible();
+        });
+      };
+      try {
+        const loaded = this.loadSurvey();
+        if ("createRenderer" in loaded) mount(loaded);
+        else void loaded.then(mount).catch(unavailable);
+      } catch {
+        unavailable();
+      }
       return true;
     }
     renderGuide(experience, definition, callbacks, guideStepId) {
@@ -8298,7 +8209,6 @@ ${ISOLATION_CSS}`;
   .slideout[data-position=top-left]{top:16px;left:16px}.slideout[data-position=top-right]{top:16px;right:16px}.slideout[data-position=bottom-left]{bottom:16px;left:16px}.slideout[data-position=bottom-right]{bottom:16px;right:16px}.slideout[data-position=center-left]{left:16px;top:50%;transform:translateY(-50%)}.slideout[data-position=center-right]{right:16px;top:50%;transform:translateY(-50%)}
   .banner{max-width:none;border-radius:0!important}.banner[data-display-mode=overlay]{left:0;right:0;width:auto!important}.banner[data-display-mode=overlay][data-position=top]{top:0}.banner[data-display-mode=overlay][data-position=bottom]{bottom:0}.banner[data-display-mode=inline]{position:relative;inset:auto;width:100%!important;max-width:none}.banner.builder-card{display:block}.banner .builder-content{width:100%;max-width:100%}.banner:not(.builder-card) .legacy-content{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:center}.banner:not(.builder-card) h2,.banner:not(.builder-card) p{grid-column:1}.banner:not(.builder-card) footer{grid-column:2;grid-row:1/span 2;margin:0;padding-right:24px}
   .hotspot{pointer-events:auto;position:fixed;width:18px;height:18px;padding:0;border:3px solid #fff;border-radius:50%;background:var(--movcues-hotspot);box-shadow:0 1px 5px rgba(0,0,0,.35);color:#fff;font:700 12px/12px ui-sans-serif,system-ui,sans-serif}.hotspot[data-style=pulse]::after{content:"";position:absolute;inset:-7px;border:2px solid var(--movcues-hotspot);border-radius:50%;animation:movcues-pulse 1.8s ease-out infinite}.hotspot[data-style=dot]{width:14px;height:14px}.hotspot[data-style=question]{width:22px;height:22px}@keyframes movcues-pulse{0%{transform:scale(.65);opacity:.85}100%{transform:scale(1.45);opacity:0}}@media(prefers-reduced-motion:reduce){.hotspot::after{animation:none}}
-  .movcues-survey-question.has-error{outline:2px solid #fecaca;outline-offset:6px;border-radius:6px}.movcues-survey-validation{color:#b91c1c}:where(.movcues-survey-option.is-selected){border-color:var(--movcues-primary);background:color-mix(in srgb,var(--movcues-primary) 12%,white)}.movcues-survey-input{font:inherit}
 `;
   const EDITOR_AI_STREAM_MEDIA_TYPE = "application/x-ndjson";
   function parseEditorAiStreamEvent(line) {
@@ -8524,9 +8434,9 @@ ${ISOLATION_CSS}`;
   const MAX_LABEL_LENGTH = 60;
   const OVERRIDE_ATTR = "data-movcues-name";
   const detector = new SensitiveElementDetector();
-  function clean(text2) {
-    if (!text2) return void 0;
-    const trimmed = text2.replace(/\s+/g, " ").trim();
+  function clean(text) {
+    if (!text) return void 0;
+    const trimmed = text.replace(/\s+/g, " ").trim();
     if (!trimmed) return void 0;
     return trimmed.length > MAX_LABEL_LENGTH ? `${trimmed.slice(0, MAX_LABEL_LENGTH - 1)}…` : trimmed;
   }
@@ -8545,8 +8455,8 @@ ${ISOLATION_CSS}`;
       if (cleaned) return cleaned;
     }
     if (!detector.isWithinPrivateSubtree(el)) {
-      const text2 = clean(el.textContent);
-      if (text2) return text2;
+      const text = clean(el.textContent);
+      if (text) return text;
     }
     const alt = clean(el.getAttribute("alt"));
     if (alt) return alt;
@@ -8687,8 +8597,8 @@ ${ISOLATION_CSS}`;
   }
   function uniquelyMatches(selector2, selected) {
     try {
-      const matches2 = document.querySelectorAll(selector2);
-      return matches2.length === 1 && matches2[0] === selected;
+      const matches = document.querySelectorAll(selector2);
+      return matches.length === 1 && matches[0] === selected;
     } catch {
       return false;
     }
@@ -8879,8 +8789,8 @@ ${ISOLATION_CSS}`;
       <button type="button" data-reload hidden>Retry loading capture</button>
     </div>
   </div>`);
-  function captureHtml(text2) {
-    return text2.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+  function captureHtml(text) {
+    return text.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
   }
   const selector = new TargetSelectorGenerator();
   const privateElement = new SensitiveElementDetector();
@@ -8915,8 +8825,8 @@ ${ISOLATION_CSS}`;
     }
     return nodes.filter((node2) => node2.nodeType === Node.TEXT_NODE).map((node2) => node2.textContent).join(" ");
   }
-  function safeLabel(text2) {
-    const value = text2 == null ? void 0 : text2.replace(/\s+/g, " ").trim();
+  function safeLabel(text) {
+    const value = text == null ? void 0 : text.replace(/\s+/g, " ").trim();
     if (!value || value.length > 100 || /(?:\+?\d[\s().-]*){7,}/.test(value) || /[@<>\u0000-\u001f]|https?:|\d{4,}|[\da-z_-]{32,}/i.test(value)) return void 0;
     return value;
   }
@@ -9215,8 +9125,8 @@ ${ISOLATION_CSS}`;
         const path = event.composedPath();
         if (path.some((node2) => node2 instanceof Element && isMovcuesSurface(node2))) return;
         if (event.key === "Tab") {
-          const matches2 = (selector2) => path.some((node2) => node2 instanceof Element && node2.matches(selector2));
-          if (isCaptureTextInput(path) || matches2('select,[role="grid"],[role="tree"],[role="toolbar"],[role="tablist"],[aria-keyshortcuts~="Shift+Tab" i]') || !matches2('[role="menu"],[role="listbox"]')) return;
+          const matches = (selector2) => path.some((node2) => node2 instanceof Element && node2.matches(selector2));
+          if (isCaptureTextInput(path) || matches('select,[role="grid"],[role="tree"],[role="toolbar"],[role="tablist"],[aria-keyshortcuts~="Shift+Tab" i]') || !matches('[role="menu"],[role="listbox"]')) return;
         }
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -9892,10 +9802,10 @@ ${ISOLATION_CSS}`;
       const element = this.root.querySelector(selector2);
       if (element) element.hidden = !shown;
     }
-    message(text2) {
+    message(text) {
       for (const status of this.root.querySelectorAll("[data-message],[data-workflow-message]")) {
-        status.textContent = text2;
-        status.hidden = !text2;
+        status.textContent = text;
+        status.hidden = !text;
       }
       this.updateDockStatus();
     }
@@ -9988,23 +9898,23 @@ ${ISOLATION_CSS}`;
       try {
         const value = composed.getComposedRanges({ shadowRoots: [root2] })[0];
         if (value && root2.contains(value.startContainer) && root2.contains(value.endContainer)) {
-          const range2 = document.createRange();
-          range2.setStart(value.startContainer, value.startOffset);
-          range2.setEnd(value.endContainer, value.endOffset);
-          return range2;
+          const range = document.createRange();
+          range.setStart(value.startContainer, value.startOffset);
+          range.setEnd(value.endContainer, value.endOffset);
+          return range;
         }
       } catch {
       }
     }
     return selection.rangeCount ? selection.getRangeAt(0) : null;
   }
-  function setEditorRange(root2, range2) {
+  function setEditorRange(root2, range) {
     const selection = editorSelection(root2);
     if (!selection) return;
-    if (selection.setBaseAndExtent) selection.setBaseAndExtent(range2.startContainer, range2.startOffset, range2.endContainer, range2.endOffset);
+    if (selection.setBaseAndExtent) selection.setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset);
     else {
       selection.removeAllRanges();
-      selection.addRange(range2);
+      selection.addRange(range);
     }
   }
   const SELECTABLE = "[data-movcues-content],[data-movcues-action-id],img";
@@ -10146,10 +10056,10 @@ ${ISOLATION_CSS}`;
         if (this.composing || keyEvent.isComposing || keyEvent.keyCode === 229) return;
         if ((keyEvent.ctrlKey || keyEvent.metaKey) && keyEvent.key.toLowerCase() === "a" && this.isEditing() && this.selected) {
           keyEvent.preventDefault();
-          const range2 = document.createRange();
-          range2.selectNodeContents(this.selected);
-          setEditorRange(this.root, range2);
-          this.savedRange = range2.cloneRange();
+          const range = document.createRange();
+          range.selectNodeContents(this.selected);
+          setEditorRange(this.root, range);
+          this.savedRange = range.cloneRange();
           return;
         }
         if ((keyEvent.key === "Enter" || keyEvent.key === " ") && this.selected && !this.isEditing() && this.selectionKind(this.selected) !== "image") {
@@ -10183,25 +10093,25 @@ ${ISOLATION_CSS}`;
         var _a, _b;
         if (!this.isEditing() || this.composing) return;
         const paste = event;
-        const text2 = (_a = paste.clipboardData) == null ? void 0 : _a.getData("text/plain");
-        if (text2 === void 0) return;
-        const range2 = editorRange(this.root);
-        if (!range2 || !((_b = this.selected) == null ? void 0 : _b.contains(range2.commonAncestorContainer))) return;
+        const text = (_a = paste.clipboardData) == null ? void 0 : _a.getData("text/plain");
+        if (text === void 0) return;
+        const range = editorRange(this.root);
+        if (!range || !((_b = this.selected) == null ? void 0 : _b.contains(range.commonAncestorContainer))) return;
         paste.preventDefault();
         this.beforeOperation();
-        range2.deleteContents();
-        const node2 = document.createTextNode(text2);
-        range2.insertNode(node2);
-        range2.setStartAfter(node2);
-        range2.collapse(true);
-        setEditorRange(this.root, range2);
-        this.savedRange = range2.cloneRange();
+        range.deleteContents();
+        const node2 = document.createTextNode(text);
+        range.insertNode(node2);
+        range.setStartAfter(node2);
+        range.collapse(true);
+        setEditorRange(this.root, range);
+        this.savedRange = range.cloneRange();
         this.commit();
       };
       this.rememberSelection = () => {
         var _a;
-        const range2 = editorRange(this.root);
-        if (range2 && ((_a = this.selected) == null ? void 0 : _a.contains(range2.commonAncestorContainer))) this.savedRange = range2.cloneRange();
+        const range = editorRange(this.root);
+        if (range && ((_a = this.selected) == null ? void 0 : _a.contains(range.commonAncestorContainer))) this.savedRange = range.cloneRange();
       };
       this.scheduleOutline = () => {
         cancelAnimationFrame(this.frame);
@@ -10311,9 +10221,9 @@ ${ISOLATION_CSS}`;
     applyLink(url) {
       var _a, _b, _c, _d;
       if (this.composing || !this.selected || this.selectionKind(this.selected) !== "text" || !builderLinkUrlIsSafe(url) || !this.restoreSelection()) return false;
-      const range2 = editorRange(this.root);
-      if (!range2 || range2.collapsed || !((_a = this.selected) == null ? void 0 : _a.contains(range2.commonAncestorContainer))) return false;
-      if (((_b = this.selected) == null ? void 0 : _b.closest("a")) || ((_c = range2.startContainer.parentElement) == null ? void 0 : _c.closest("a")) || ((_d = range2.endContainer.parentElement) == null ? void 0 : _d.closest("a")) || range2.cloneContents().querySelector("a")) return false;
+      const range = editorRange(this.root);
+      if (!range || range.collapsed || !((_a = this.selected) == null ? void 0 : _a.contains(range.commonAncestorContainer))) return false;
+      if (((_b = this.selected) == null ? void 0 : _b.closest("a")) || ((_c = range.startContainer.parentElement) == null ? void 0 : _c.closest("a")) || ((_d = range.endContainer.parentElement) == null ? void 0 : _d.closest("a")) || range.cloneContents().querySelector("a")) return false;
       this.beforeOperation();
       const anchor = document.createElement("a");
       anchor.href = url;
@@ -10321,11 +10231,11 @@ ${ISOLATION_CSS}`;
         anchor.target = "_blank";
         anchor.rel = "noopener noreferrer";
       }
-      anchor.append(range2.extractContents());
-      range2.insertNode(anchor);
-      range2.selectNodeContents(anchor);
-      setEditorRange(this.root, range2);
-      this.savedRange = range2.cloneRange();
+      anchor.append(range.extractContents());
+      range.insertNode(anchor);
+      range.selectNodeContents(anchor);
+      setEditorRange(this.root, range);
+      this.savedRange = range.cloneRange();
       this.commit();
       return true;
     }
@@ -10463,16 +10373,16 @@ ${ISOLATION_CSS}`;
     wrapSelection(tag) {
       var _a;
       if (this.composing || !this.restoreSelection()) return;
-      const range2 = editorRange(this.root);
-      if (!range2 || range2.collapsed || !((_a = this.selected) == null ? void 0 : _a.contains(range2.commonAncestorContainer))) return;
-      if (range2.cloneContents().querySelector("ul,ol,li,div,p,button,img")) return;
+      const range = editorRange(this.root);
+      if (!range || range.collapsed || !((_a = this.selected) == null ? void 0 : _a.contains(range.commonAncestorContainer))) return;
+      if (range.cloneContents().querySelector("ul,ol,li,div,p,button,img")) return;
       this.beforeOperation();
       const wrapper = document.createElement(tag);
-      wrapper.append(range2.extractContents());
-      range2.insertNode(wrapper);
-      range2.selectNodeContents(wrapper);
-      setEditorRange(this.root, range2);
-      this.savedRange = range2.cloneRange();
+      wrapper.append(range.extractContents());
+      range.insertNode(wrapper);
+      range.selectNodeContents(wrapper);
+      setEditorRange(this.root, range);
+      this.savedRange = range.cloneRange();
       this.commit();
     }
     serialize() {
@@ -10513,11 +10423,11 @@ ${ISOLATION_CSS}`;
       for (const marker of ["heading", "body", "primary", "secondary"]) {
         const element = (_a = this.surface) == null ? void 0 : _a.querySelector(`[data-movcues-content="${marker}"],[data-movcues-action-id="${marker}"]`);
         if (!element) continue;
-        const text2 = componentPlainText(element);
-        if (marker === "heading" || marker === "body") content[marker] = text2;
+        const text = componentPlainText(element);
+        if (marker === "heading" || marker === "body") content[marker] = text;
         else {
           const action = marker === "primary" ? content.primaryAction : content.secondaryAction;
-          if (action) action.label = text2;
+          if (action) action.label = text;
         }
       }
       return { builder: { ...this.builder, html: this.serialize() }, content };
@@ -10579,12 +10489,12 @@ ${ISOLATION_CSS}`;
       if (current) Object.assign(current, this.selectionState());
     }
     selectionOffsets() {
-      const range2 = editorRange(this.root);
-      if (!this.selected || !range2 || !this.selected.contains(range2.commonAncestorContainer)) return { start: 0, end: 0 };
-      const prefix = range2.cloneRange();
+      const range = editorRange(this.root);
+      if (!this.selected || !range || !this.selected.contains(range.commonAncestorContainer)) return { start: 0, end: 0 };
+      const prefix = range.cloneRange();
       prefix.selectNodeContents(this.selected);
-      prefix.setEnd(range2.startContainer, range2.startOffset);
-      return { start: prefix.toString().length, end: prefix.toString().length + range2.toString().length };
+      prefix.setEnd(range.startContainer, range.startOffset);
+      return { start: prefix.toString().length, end: prefix.toString().length + range.toString().length };
     }
     selectionState() {
       return { key: this.componentKey(this.selected), editing: this.isEditing(), ...this.selectionOffsets() };
@@ -10600,18 +10510,18 @@ ${ISOLATION_CSS}`;
         nodes.push(this.selected.firstChild);
       }
       const locate = (offset) => {
-        for (const text2 of nodes) {
-          if (offset <= text2.length) return [text2, offset];
-          offset -= text2.length;
+        for (const text of nodes) {
+          if (offset <= text.length) return [text, offset];
+          offset -= text.length;
         }
         const last = nodes[nodes.length - 1];
         return [last, last.length];
       };
-      const range2 = document.createRange();
-      range2.setStart(...locate(start));
-      range2.setEnd(...locate(end));
-      setEditorRange(this.root, range2);
-      this.savedRange = range2.cloneRange();
+      const range = document.createRange();
+      range.setStart(...locate(start));
+      range.setEnd(...locate(end));
+      setEditorRange(this.root, range);
+      this.savedRange = range.cloneRange();
     }
     pushHistory() {
       var _a;
@@ -10758,7 +10668,7 @@ ${ISOLATION_CSS}`;
       var _a;
       if (!same(next.items.map((item) => item.id), (_a = this.options.checklist) == null ? void 0 : _a.items.map((item) => item.id))) throw new Error("Protected source task identities must remain unchanged.");
       const root2 = this.root.cloneNode(true), copy = checklistCopy(next);
-      const text2 = (selector2, value) => {
+      const text = (selector2, value) => {
         var _a2;
         const element = root2.querySelector(selector2);
         if (!element || element.textContent === value) return;
@@ -10770,9 +10680,9 @@ ${ISOLATION_CSS}`;
         if (nodes[0]) nodes[0].textContent = value;
         else element.append(document.createTextNode(value));
       };
-      for (const [role, value] of Object.entries(copy)) if (role !== "remaining-count") text2(`[data-movcues-checklist-role="${role}"]`, value);
-      text2('[data-movcues-checklist-role="completion-acknowledge"]', next.completionMessage.acknowledgeLabel);
-      for (const item of next.items) for (const role of ["title", "description"]) text2(`[data-movcues-checklist-item-id="${item.id}"] [data-movcues-checklist-item-role="${role}"]`, item[role] ?? "");
+      for (const [role, value] of Object.entries(copy)) if (role !== "remaining-count") text(`[data-movcues-checklist-role="${role}"]`, value);
+      text('[data-movcues-checklist-role="completion-acknowledge"]', next.completionMessage.acknowledgeLabel);
+      for (const item of next.items) for (const role of ["title", "description"]) text(`[data-movcues-checklist-item-id="${item.id}"] [data-movcues-checklist-item-role="${role}"]`, item[role] ?? "");
       applySourceMarkup(this.builder, this.content, this.operation(root2.outerHTML), this.options);
       this.refresh();
     }
@@ -11101,6 +11011,13 @@ ${ISOLATION_CSS}`;
       }
     }
   }
+  function newSurveyQuestion(type) {
+    const base = { id: onsiteId("question"), label: "Your question", required: false };
+    if (type === "single_choice" || type === "multiple_choice") return { ...base, type, options: [{ id: onsiteId("option"), label: "Yes" }, { id: onsiteId("option"), label: "No" }] };
+    if (type === "short_text" || type === "long_text") return { ...base, type, placeholder: "", maxLength: type === "short_text" ? 200 : 2e3 };
+    if (type === "rating") return { ...base, type, min: 1, max: 5 };
+    return { ...base, type: "nps" };
+  }
   async function prepareImageFile(file) {
     if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw new Error("Choose a PNG, JPG or WebP image.");
     if (!file.size || file.size > 10 * 1024 * 1024) throw new Error("Choose an image smaller than 10 MB.");
@@ -11140,253 +11057,6 @@ ${ISOLATION_CSS}`;
       image.onload = image.onerror = null;
       URL.revokeObjectURL(url);
     }
-  }
-  const BLOCK_PATCH_KEYS = /* @__PURE__ */ new Set(["align", "fontSize", "weight", "lineHeight", "color", "label", "variant", "background", "width", "paddingX", "paddingY", "radius", "alt", "fit", "size", "thickness", "icon"]);
-  const CELL_PATCH_KEYS = /* @__PURE__ */ new Set(["direction", "sizing", "align", "justify", "gap", "padding", "responsiveStack", "style"]);
-  const plainText = (value) => sanitizeRichText(value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]));
-  function patchBlock(block, patch) {
-    for (const key of Object.keys(patch)) if (!BLOCK_PATCH_KEYS.has(key)) throw new Error(`Unsupported block property: ${key}`);
-    if ((block.type === "heading" || block.type === "text") && ("fontSize" in patch || "lineHeight" in patch || "weight" in patch)) block.inheritTypography = false;
-    if (block.type === "button" && "radius" in patch) block.inheritRadius = false;
-    Object.assign(block, cloneOnsite(patch));
-  }
-  function patchCell(cell, patch) {
-    for (const key of Object.keys(patch)) if (!CELL_PATCH_KEYS.has(key)) throw new Error(`Unsupported cell property: ${key}`);
-    Object.assign(cell, cloneOnsite(patch));
-  }
-  function moveCandidate(document2, sourceId, targetId, before = false) {
-    if (sourceId === document2.root.id || sourceId === targetId) throw new Error("The root cell cannot be moved.");
-    const source = findCell(document2, sourceId), target = findCell(document2, targetId), from = parentCell(document2, sourceId);
-    if (!source || !target || !(from == null ? void 0 : from.children) || findCell({ ...document2, root: source }, targetId)) throw new Error("Invalid move target.");
-    from.children.splice(from.children.indexOf(source), 1);
-    if (!from.children.length) delete from.children;
-    if (!target.block && !target.children) target.children = [source];
-    else {
-      const to = parentCell(document2, targetId);
-      if (!(to == null ? void 0 : to.children)) throw new Error("Invalid move target.");
-      to.children.splice(to.children.indexOf(target) + (before ? 0 : 1), 0, source);
-    }
-  }
-  function applyEditorAiProposal(document2, proposal) {
-    if (document2.schemaVersion !== 2 && document2.schemaVersion !== 3 && document2.schemaVersion !== 4) throw new Error("AI editing requires an on-site document.");
-    if (!proposal.operations.length || proposal.operations.length > 30) throw new Error("AI proposal has an invalid operation count.");
-    const candidate = cloneOnsite(document2);
-    for (const operation of proposal.operations) {
-      if (operation.type === "replace_markup") throw new Error("Source proposals must be applied to the complete builder.");
-      if (operation.type === "update_text") {
-        const block = findBlock(candidate, operation.blockId);
-        if (!block || block.type !== "heading" && block.type !== "text") throw new Error("Text target no longer exists.");
-        block.html = plainText(operation.text.slice(0, 1e4));
-      } else if (operation.type === "update_block") {
-        const block = findBlock(candidate, operation.blockId);
-        if (!block || block.type === "question" || block.type === "survey_controls" || block.type.startsWith("checklist_")) throw new Error("Block target is unavailable.");
-        patchBlock(block, operation.patch);
-      } else if (operation.type === "update_cell") {
-        const cell = findCell(candidate, operation.cellId);
-        if (!cell) throw new Error("Cell target no longer exists.");
-        patchCell(cell, operation.patch);
-      } else if (operation.type === "update_button_action") {
-        const block = findBlock(candidate, operation.blockId);
-        if ((block == null ? void 0 : block.type) !== "button") throw new Error("Button target no longer exists.");
-        block.action = { id: block.action.id, ...cloneOnsite(operation.action) };
-      } else if (operation.type === "insert_block") {
-        const target = findCell(candidate, operation.targetCellId);
-        if (!target) throw new Error("Insert target no longer exists.");
-        const block = createBlock(operation.blockType);
-        if (operation.text && (block.type === "heading" || block.type === "text")) block.html = plainText(operation.text);
-        if (operation.position === "inside") {
-          if (!target.block && !target.children) target.block = block;
-          else {
-            target.children ?? (target.children = target.block ? [emptyCell(target.block)] : []);
-            delete target.block;
-            target.children.push(emptyCell(block));
-          }
-        } else {
-          const id = insertAdjacentCell(candidate, target.id, operation.position === "before" ? "top" : "bottom");
-          if (!id) throw new Error("Block could not be inserted.");
-          findCell(candidate, id).block = block;
-        }
-      } else if (operation.type === "remove_cell") {
-        if (operation.cellId === candidate.root.id || !removeCell(candidate, operation.cellId)) throw new Error("Cell cannot be removed.");
-      } else if (operation.type === "duplicate_cell") {
-        if (operation.cellId === candidate.root.id || !duplicateCell(candidate, operation.cellId)) throw new Error("Cell cannot be duplicated.");
-      } else if (operation.type === "move_cell") moveCandidate(candidate, operation.cellId, operation.targetCellId, operation.before);
-      else throw new Error("Unsupported AI operation.");
-    }
-    const validation = validateOnsiteDocument(candidate);
-    if (!validation.valid) throw new Error(validation.errors.join(" "));
-    return candidate;
-  }
-  function setDocumentCopy(step, heading, body) {
-    const document2 = onsiteDocumentFromBuilder(step.builder);
-    if (!document2 || !step.builder) throw new Error(`Step ${step.id} has no editable on-site document.`);
-    const blocks = listBlocks(document2.root);
-    const headingBlock = blocks.find((block) => block.type === "heading");
-    if (heading !== void 0 && (headingBlock == null ? void 0 : headingBlock.type) === "heading") headingBlock.html = plainText(heading.slice(0, 160));
-    const bodyBlock = blocks.find((block) => block.type === "text");
-    if (body !== void 0 && (bodyBlock == null ? void 0 : bodyBlock.type) === "text") bodyBlock.html = plainText(body.slice(0, 1e4));
-    const compiled = applyOnsiteDocument(step.builder, document2, getGuideStepPattern(step));
-    step.content = compiled.content;
-  }
-  function newGuideStep(operation) {
-    var _a;
-    const document2 = createOnsiteDocument(true), builder = { version: 1, projectData: {}, html: "", css: "" };
-    const step = { id: onsiteId("step"), label: ((_a = operation.label) == null ? void 0 : _a.trim().slice(0, 80)) || (operation.pattern === "modal" ? "Modal step" : "Anchored step"), pattern: operation.pattern, content: { heading: "", body: "" }, builder, advance: { type: "button" }, behavior: operation.pattern === "modal" ? { dismissible: true, layer: { mode: "always_on_top" } } : { placement: "auto", alignment: "center", offset: 8, pointer: { enabled: true, size: 10 }, dismissible: true, layer: { mode: "auto" } } };
-    applyOnsiteDocument(builder, document2, operation.pattern);
-    setDocumentCopy(step, operation.heading, operation.body);
-    return step;
-  }
-  function normalizePattern(step, pattern) {
-    var _a, _b, _c;
-    step.pattern = pattern;
-    if (pattern === "modal") {
-      delete step.target;
-      (_a = step.presentation) == null ? true : delete _a.missingTarget;
-      if (((_b = step.advance) == null ? void 0 : _b.type) === "element_click" || ((_c = step.advance) == null ? void 0 : _c.type) === "element_hover") step.advance = { type: "button" };
-      step.behavior = { dismissible: step.behavior.dismissible ?? true, backdrop: step.behavior.backdrop, backdropOpacity: step.behavior.backdropOpacity, closeOnBackdrop: step.behavior.closeOnBackdrop, layer: step.behavior.layer ?? { mode: "always_on_top" } };
-    } else step.behavior = { placement: step.behavior.placement ?? "auto", alignment: step.behavior.alignment ?? "center", offset: step.behavior.offset ?? 8, pointer: step.behavior.pointer ?? { enabled: true, size: 10 }, dismissible: step.behavior.dismissible ?? true, layer: step.behavior.layer ?? { mode: "auto" } };
-    if (step.builder) {
-      const document2 = onsiteDocumentFromBuilder(step.builder);
-      if (document2) step.content = applyOnsiteDocument(step.builder, document2, pattern).content;
-    }
-  }
-  function withPageRuleIds(rules) {
-    return rules.map((rule2) => ({ ...cloneOnsite(rule2), id: onsiteId("cell") }));
-  }
-  function applyGuideAiProposal(source, proposal, resolvedTargets = /* @__PURE__ */ new Map()) {
-    var _a;
-    if (!proposal.operations.length || proposal.operations.length > 30) throw new Error("AI proposal has an invalid operation count.");
-    const guide = cloneOnsite(source), affected = /* @__PURE__ */ new Set(), withinStep = /* @__PURE__ */ new Map();
-    const step = (id) => {
-      const value = guide.steps.find((item) => item.id === id);
-      if (!value) throw new Error(`Guide step no longer exists: ${id}`);
-      return value;
-    };
-    const replacement = proposal.operations.find((operation) => operation.type === "replace_markup");
-    if (replacement) {
-      if (proposal.operations.length !== 1 || !replacement.stepId) throw new Error("A source replacement must be one atomic step-scoped operation.");
-      const owner = step(replacement.stepId);
-      if (!owner.builder) throw new Error("Guide step has no builder source.");
-      if (replacement.widthPx !== void 0) {
-        if (getGuideStepPattern(owner) !== "modal") throw new Error("Only modal source replacements can change the outer width.");
-        owner.size = { width: { mode: "fixed", value: replacement.widthPx }, height: ((_a = owner.size) == null ? void 0 : _a.height) ?? { mode: "auto" } };
-      }
-      applySourceMarkup(owner.builder, owner.content, replacement, { widgetType: getGuideStepPattern(owner), guide: true });
-      return { guide, affectedStepIds: [owner.id], order: guide.steps.map((value) => value.id), warnings: ["This source design remains visually editable; Undo restores the complete prior step."] };
-    }
-    proposal.operations.forEach((operation, operationIndex) => {
-      var _a2, _b, _c, _d, _e;
-      if (["update_text", "update_block", "update_cell", "update_button_action", "insert_block", "remove_cell", "duplicate_cell", "move_cell"].includes(operation.type)) {
-        const documentOperation = operation;
-        if (!documentOperation.stepId) throw new Error("Within-step operations require a stable step ID.");
-        step(documentOperation.stepId);
-        withinStep.set(documentOperation.stepId, [...withinStep.get(documentOperation.stepId) ?? [], documentOperation]);
-        affected.add(documentOperation.stepId);
-        return;
-      }
-      const guideOperation = operation;
-      if (guideOperation.type === "add_guide_step") {
-        if (guide.steps.length >= 20) throw new Error("A Guide can contain up to 20 steps.");
-        const created = newGuideStep(guideOperation), after = guideOperation.afterStepId ? guide.steps.findIndex((item) => item.id === guideOperation.afterStepId) : guide.steps.length - 1;
-        if (guideOperation.afterStepId && after < 0) throw new Error("The requested insertion step no longer exists.");
-        guide.steps.splice(after + 1, 0, created);
-        affected.add(created.id);
-      } else if (guideOperation.type === "duplicate_guide_step") {
-        if (guide.steps.length >= 20) throw new Error("A Guide can contain up to 20 steps.");
-        const original = step(guideOperation.stepId), copy = cloneOnsite(original);
-        copy.id = onsiteId("step");
-        copy.label = ((_a2 = guideOperation.label) == null ? void 0 : _a2.trim().slice(0, 80)) || `${original.label || original.content.heading || "Step"} copy`;
-        const document2 = onsiteDocumentFromBuilder(copy.builder);
-        if (document2 && copy.builder) copy.content = applyOnsiteDocument(copy.builder, duplicateDocument(document2), getGuideStepPattern(copy)).content;
-        setDocumentCopy(copy, guideOperation.heading, guideOperation.body);
-        const after = guideOperation.afterStepId ? guide.steps.findIndex((item) => item.id === guideOperation.afterStepId) : guide.steps.indexOf(original);
-        if (after < 0) throw new Error("The requested insertion step no longer exists.");
-        guide.steps.splice(after + 1, 0, copy);
-        affected.add(copy.id);
-      } else if (guideOperation.type === "remove_guide_step") {
-        if (guide.steps.length <= 1) throw new Error("The final Guide step cannot be removed.");
-        const index = guide.steps.findIndex((item) => item.id === guideOperation.stepId);
-        if (index < 0) throw new Error("Guide step no longer exists.");
-        guide.steps.splice(index, 1);
-        affected.add(guideOperation.stepId);
-      } else if (guideOperation.type === "move_guide_step") {
-        const value = step(guideOperation.stepId), from = guide.steps.indexOf(value);
-        guide.steps.splice(from, 1);
-        const before = guideOperation.beforeStepId ? guide.steps.findIndex((item) => item.id === guideOperation.beforeStepId) : guide.steps.length;
-        if (before < 0) throw new Error("Move destination no longer exists.");
-        guide.steps.splice(before, 0, value);
-        affected.add(value.id);
-      } else if (guideOperation.type === "update_guide_step") {
-        const value = step(guideOperation.stepId);
-        if (guideOperation.patch.label !== void 0) value.label = guideOperation.patch.label.trim().slice(0, 80) || void 0;
-        if (guideOperation.patch.pattern) normalizePattern(value, guideOperation.patch.pattern);
-        affected.add(value.id);
-      } else if (guideOperation.type === "update_guide_step_behavior") {
-        const value = step(guideOperation.stepId);
-        Object.assign(value.behavior, cloneOnsite(guideOperation.patch));
-        affected.add(value.id);
-      } else if (guideOperation.type === "update_guide_advance") {
-        const value = step(guideOperation.stepId);
-        if ((guideOperation.advance.type === "element_click" || guideOperation.advance.type === "element_hover") && !guideStepRequiresTarget(value)) throw new Error("Website interaction advancement requires an Anchored Card step.");
-        const target = ((_b = value.advance) == null ? void 0 : _b.type) === "element_click" || ((_c = value.advance) == null ? void 0 : _c.type) === "element_hover" ? value.advance.target : void 0;
-        const advance = cloneOnsite(guideOperation.advance);
-        value.advance = advance.type === "route" ? { ...advance, pageRules: withPageRuleIds(advance.pageRules) } : { ...advance, ...target ? { target } : {} };
-        affected.add(value.id);
-      } else if (guideOperation.type === "update_guide_presentation") {
-        const value = step(guideOperation.stepId), { missingTarget, ...presentationPatch } = cloneOnsite(guideOperation.presentation);
-        value.presentation = { ...value.presentation, ...presentationPatch, ...missingTarget && { missingTarget } };
-        if (missingTarget === null && value.presentation) delete value.presentation.missingTarget;
-        affected.add(value.id);
-      } else if (guideOperation.type === "update_guide_targeting") {
-        const patch = cloneOnsite(guideOperation.patch);
-        Object.assign(guide.targeting, patch, patch.pageRules ? { pageRules: withPageRuleIds(patch.pageRules) } : {});
-      } else if (guideOperation.type === "request_guide_target") {
-        const value = step(guideOperation.stepId), target = resolvedTargets.get(operationIndex);
-        if (!target) throw new Error(`Select a ${guideOperation.targetKind === "position" ? "positioning" : "interaction"} target before applying.`);
-        const safe = { ...cloneOnsite(target) };
-        if (guideOperation.targetKind === "position") value.target = safe;
-        else {
-          if (!(((_d = value.advance) == null ? void 0 : _d.type) === "element_click" || ((_e = value.advance) == null ? void 0 : _e.type) === "element_hover")) throw new Error("Configure click or hover advancement before selecting its target.");
-          value.advance.target = safe;
-        }
-        affected.add(value.id);
-      } else throw new Error("Unsupported Guide AI operation.");
-    });
-    for (const [stepId, operations] of withinStep) {
-      const value = step(stepId), document2 = onsiteDocumentFromBuilder(value.builder);
-      if (!document2 || !value.builder) throw new Error(`Step ${stepId} has no editable on-site document.`);
-      const next = applyEditorAiProposal(document2, { summary: proposal.summary, operations });
-      value.content = applyOnsiteDocument(value.builder, next, getGuideStepPattern(value)).content;
-    }
-    const warnings = [];
-    guide.steps.forEach((value, index) => {
-      var _a2, _b;
-      warnings.push(...guideStepConfigurationErrors(value, index));
-      if (((_b = (_a2 = value.presentation) == null ? void 0 : _a2.missingTarget) == null ? void 0 : _b.action) === "skip" && index === guide.steps.length - 1) warnings.push(`Step ${index + 1}: Skip cannot be used on the final step.`);
-      const document2 = onsiteDocumentFromBuilder(value.builder);
-      if (!document2 || !validateOnsiteDocument(document2).valid) warnings.push(`Step ${index + 1}: on-site document is invalid.`);
-    });
-    if (warnings.length) throw new Error(warnings.join(" "));
-    return { guide, affectedStepIds: [...affected], order: guide.steps.map((value) => value.id), warnings };
-  }
-  function editorAiContext(input2) {
-    return { experience: input2.experience, selection: cloneOnsite(input2.selection), document: aiDocumentContext(input2.document), ...input2.builder ? { source: sourceContext(input2.builder, false) } : {}, ...input2.theme ? { theme: cloneOnsite(input2.theme) } : {} };
-  }
-  function guideAiContext(input2) {
-    var _a;
-    const selected = input2.guide.steps.find((step) => step.id === input2.currentStepId);
-    if (!selected) throw new Error("Selected Guide step no longer exists.");
-    const target = (value) => {
-      var _a2;
-      return value ? { configured: true, label: value.label, reliability: value.reliability, pagePath: (_a2 = value.targetContext) == null ? void 0 : _a2.pagePath } : { configured: false };
-    };
-    const summaries = input2.guide.steps.map((step, index) => {
-      const document2 = onsiteDocumentFromBuilder(step.builder), buttons = document2 ? listBlocks(document2.root).filter((block) => block.type === "button").map((block) => ({ id: block.id, label: block.label, action: block.action.type })) : [];
-      return { id: step.id, index, label: step.label, pattern: getGuideStepPattern(step), heading: step.content.heading, description: step.content.body, buttons, advance: step.advance ? { ...cloneOnsite(step.advance), ...step.advance.type === "element_click" || step.advance.type === "element_hover" ? { target: target(step.advance.target ?? step.target) } : {} } : { type: "button" }, presentation: step.presentation, dismissible: step.behavior.dismissible, positionTarget: target(step.target) };
-    });
-    const layer = (_a = input2.guide.behavior) == null ? void 0 : _a.layer;
-    const behavior = layer ? { layer: layer.mode === "relative" ? { mode: layer.mode, relation: layer.relation, target: target(layer.target) } : cloneOnsite(layer) } : void 0;
-    return { experience: { ...input2.experience, kind: "guide", widgetType: null }, selection: { ...cloneOnsite(input2.selection), scope: input2.scope ?? "step", stepId: selected.id }, guide: { id: input2.experience.id, name: input2.experience.name, revision: input2.revision, currentStepId: selected.id, totalSteps: input2.guide.steps.length, steps: summaries, targeting: cloneOnsite(input2.guide.targeting), ...behavior ? { behavior } : {}, theme: cloneOnsite(input2.theme ?? null) }, currentDocument: aiDocumentContext(onsiteDocumentFromBuilder(selected.builder) ?? null), ...selected.builder ? { source: sourceContext(selected.builder, true) } : {} };
   }
   const BLOCK_LABEL = { checklist_task: "Task", checklist_text: "Checklist text", checklist_control: "Checklist control", checklist_progress: "Progress", question: "Question", survey_controls: "Survey controls", heading: "Heading", text: "Text", button: "Button", image: "Image", divider: "Divider", spacer: "Spacer", icon: "Icon" };
   const HISTORY_LIMIT = 50;
@@ -11428,8 +11098,8 @@ ${ISOLATION_CSS}`;
       this.checklistView = "expanded";
       this.rememberSelection = () => {
         var _a2;
-        const range2 = editorRange(this.root);
-        if (range2 && ((_a2 = this.surface) == null ? void 0 : _a2.contains(range2.commonAncestorContainer))) this.savedRange = range2.cloneRange();
+        const range = editorRange(this.root);
+        if (range && ((_a2 = this.surface) == null ? void 0 : _a2.contains(range.commonAncestorContainer))) this.savedRange = range.cloneRange();
       };
       this.onSurfaceClick = (event) => {
         const element = event.target instanceof Element ? event.target : null;
@@ -11580,10 +11250,10 @@ ${ISOLATION_CSS}`;
         }
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a" && (target == null ? void 0 : target.isContentEditable)) {
           event.preventDefault();
-          const range2 = document.createRange();
-          range2.selectNodeContents(target);
-          setEditorRange(this.root, range2);
-          this.savedRange = range2.cloneRange();
+          const range = document.createRange();
+          range.selectNodeContents(target);
+          setEditorRange(this.root, range);
+          this.savedRange = range.cloneRange();
           return;
         }
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
@@ -11599,15 +11269,15 @@ ${ISOLATION_CSS}`;
           return;
         }
         if (this.source && event.key === "Enter" && (target == null ? void 0 : target.isContentEditable) && ["heading", "text"].includes(((_a2 = this.getSelectedBlock()) == null ? void 0 : _a2.type) ?? "")) {
-          const range2 = editorRange(this.root);
-          if (range2 && target.contains(range2.commonAncestorContainer)) {
+          const range = editorRange(this.root);
+          if (range && target.contains(range.commonAncestorContainer)) {
             event.preventDefault();
             const br = document.createElement("br");
-            range2.deleteContents();
-            range2.insertNode(br);
-            range2.setStartAfter(br);
-            range2.collapse(true);
-            setEditorRange(this.root, range2);
+            range.deleteContents();
+            range.insertNode(br);
+            range.setStartAfter(br);
+            range.collapse(true);
+            setEditorRange(this.root, range);
             target.dispatchEvent(new Event("input", { bubbles: true }));
             return;
           }
@@ -11642,15 +11312,15 @@ ${ISOLATION_CSS}`;
       this.onPaste = (event) => {
         const target = event.target instanceof HTMLElement ? event.target.closest('[contenteditable="true"]') : null;
         if (!target || !event.clipboardData) return;
-        const range2 = editorRange(this.root);
-        if (!range2 || !target.contains(range2.commonAncestorContainer)) return;
+        const range = editorRange(this.root);
+        if (!range || !target.contains(range.commonAncestorContainer)) return;
         event.preventDefault();
-        const text2 = document.createTextNode(event.clipboardData.getData("text/plain"));
-        range2.deleteContents();
-        range2.insertNode(text2);
-        range2.setStartAfter(text2);
-        range2.collapse(true);
-        setEditorRange(this.root, range2);
+        const text = document.createTextNode(event.clipboardData.getData("text/plain"));
+        range.deleteContents();
+        range.insertNode(text);
+        range.setStartAfter(text);
+        range.collapse(true);
+        setEditorRange(this.root, range);
         target.dispatchEvent(new Event("input", { bubbles: true }));
       };
       this.onToolbarClick = (event) => {
@@ -12466,10 +12136,10 @@ ${ISOLATION_CSS}`;
       if (this.savedRange && element.contains(this.savedRange.commonAncestorContainer)) {
         setEditorRange(this.root, this.savedRange);
       }
-      const range2 = editorRange(this.root);
-      const selectedInside = range2 && element.contains(range2.commonAncestorContainer) && !range2.collapsed;
-      if (tag === "a" && (selectedInside ? (range2 == null ? void 0 : range2.cloneContents().querySelector("a")) || ((_b = range2 == null ? void 0 : range2.startContainer.parentElement) == null ? void 0 : _b.closest("a")) || ((_c = range2 == null ? void 0 : range2.endContainer.parentElement) == null ? void 0 : _c.closest("a")) : element.querySelector("a"))) return false;
-      if (selectedInside && range2) {
+      const range = editorRange(this.root);
+      const selectedInside = range && element.contains(range.commonAncestorContainer) && !range.collapsed;
+      if (tag === "a" && (selectedInside ? (range == null ? void 0 : range.cloneContents().querySelector("a")) || ((_b = range == null ? void 0 : range.startContainer.parentElement) == null ? void 0 : _b.closest("a")) || ((_c = range == null ? void 0 : range.endContainer.parentElement) == null ? void 0 : _c.closest("a")) : element.querySelector("a"))) return false;
+      if (selectedInside && range) {
         const wrapper = document.createElement(tag);
         if (tag === "a" && href) {
           wrapper.setAttribute("href", href);
@@ -12479,10 +12149,10 @@ ${ISOLATION_CSS}`;
           }
         }
         try {
-          range2.surroundContents(wrapper);
+          range.surroundContents(wrapper);
         } catch {
-          wrapper.append(range2.extractContents());
-          range2.insertNode(wrapper);
+          wrapper.append(range.extractContents());
+          range.insertNode(wrapper);
         }
         block.html = this.source ? element.innerHTML : sanitizeRichText(element.innerHTML);
       } else {
@@ -12886,317 +12556,6 @@ ${ISOLATION_CSS}`;
   function escapeHtmlAttribute(value) {
     return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   }
-  const text = (value, max) => sanitizeRichText(value.trim().slice(0, max).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]));
-  const isDocumentOperation$1 = (operation) => ["update_text", "update_block", "update_cell", "update_button_action", "insert_block", "remove_cell", "duplicate_cell", "move_cell"].includes(operation.type);
-  function questionFromInput(input2, id = onsiteId("question")) {
-    var _a;
-    const base = { id, label: input2.label.trim().slice(0, 500), required: input2.required ?? false };
-    if (input2.type === "single_choice" || input2.type === "multiple_choice") return { ...base, type: input2.type, options: input2.options.map((option) => ({ id: onsiteId("option"), label: option.label.trim().slice(0, 200) })) };
-    if (input2.type === "short_text" || input2.type === "long_text") return { ...base, type: input2.type, placeholder: ((_a = input2.placeholder) == null ? void 0 : _a.slice(0, 500)) ?? "", maxLength: input2.maxLength ?? (input2.type === "short_text" ? 200 : 2e3) };
-    if (input2.type === "rating") return { ...base, type: input2.type, min: input2.min, max: input2.max };
-    return { ...base, type: "nps" };
-  }
-  function documentFor$1(step) {
-    const document2 = onsiteDocumentFromBuilder(step.builder);
-    if (!document2 || document2.schemaVersion !== 3 || !step.builder) throw new Error(`Survey step ${step.id} has no editable schema-v3 document.`);
-    return document2;
-  }
-  function referenceCell(document2, questionId) {
-    let result2 = null;
-    const walk = (cell) => {
-      var _a, _b;
-      if (((_a = cell.block) == null ? void 0 : _a.type) === "question" && cell.block.questionId === questionId) result2 = cell;
-      (_b = cell.children) == null ? void 0 : _b.forEach(walk);
-    };
-    walk(document2.root);
-    return result2;
-  }
-  function controlsCell(document2) {
-    let result2 = null;
-    const walk = (cell) => {
-      var _a, _b;
-      if (((_a = cell.block) == null ? void 0 : _a.type) === "survey_controls") result2 = cell;
-      (_b = cell.children) == null ? void 0 : _b.forEach(walk);
-    };
-    walk(document2.root);
-    return result2;
-  }
-  function insertQuestionReference(document2, questionId, afterQuestionId) {
-    const target = afterQuestionId ? referenceCell(document2, afterQuestionId) : controlsCell(document2);
-    if (!target) throw new Error("Survey question insertion point no longer exists.");
-    const parent = parentCell(document2, target.id);
-    if (!(parent == null ? void 0 : parent.children)) throw new Error("Survey question insertion point is invalid.");
-    const index = parent.children.indexOf(target) + (afterQuestionId ? 1 : 0);
-    parent.children.splice(index, 0, { ...emptyCell({ id: onsiteId("block"), type: "question", questionId, fontSize: 14 }), sizing: { mode: "hug" } });
-  }
-  function removeQuestionReference(document2, questionId) {
-    const cell = referenceCell(document2, questionId);
-    if (!cell || !removeCell(document2, cell.id)) throw new Error("Survey question reference no longer exists.");
-  }
-  function moveQuestionReference(document2, questionId, beforeQuestionId) {
-    const source = referenceCell(document2, questionId), target = beforeQuestionId ? referenceCell(document2, beforeQuestionId) : controlsCell(document2);
-    if (!source || !target || source === target) throw new Error("Survey question move target is invalid.");
-    const from = parentCell(document2, source.id), to = parentCell(document2, target.id);
-    if (!(from == null ? void 0 : from.children) || !(to == null ? void 0 : to.children)) throw new Error("Survey question move target is invalid.");
-    from.children.splice(from.children.indexOf(source), 1);
-    to.children.splice(to.children.indexOf(target), 0, source);
-  }
-  function setStepCopy(step, patch, submitLabel) {
-    const document2 = documentFor$1(step), blocks = listBlocks(document2.root);
-    if (patch.heading !== void 0) {
-      step.content.heading = patch.heading.trim().slice(0, 500);
-      const block = blocks.find((value) => value.type === "heading");
-      if ((block == null ? void 0 : block.type) === "heading") block.html = text(patch.heading, 500);
-    }
-    if (patch.body !== void 0) {
-      step.content.body = patch.body.trim().slice(0, 1e4);
-      const block = blocks.find((value) => value.type === "text");
-      if ((block == null ? void 0 : block.type) === "text") block.html = text(patch.body, 1e4);
-    }
-    step.content = applyOnsiteDocument(step.builder, document2, "survey", { questions: step.questions, submitLabel }).content;
-  }
-  function compileStep(step, submitLabel) {
-    const document2 = documentFor$1(step), generic = validateOnsiteDocument(document2), survey = validateOnsiteSurveyDocument(document2, { questions: step.questions });
-    const errors = [...surveyQuestionErrors(step.questions), ...generic.errors, ...survey];
-    if (errors.length) throw new Error(errors.join(" "));
-    step.content = applyOnsiteDocument(step.builder, document2, "survey", { questions: step.questions, submitLabel }).content;
-  }
-  function referencedByBranch(survey, predicate) {
-    return survey.steps.some((step) => {
-      var _a;
-      return (_a = step.branching) == null ? void 0 : _a.rules.some(predicate);
-    });
-  }
-  function ensureSurvey(definition) {
-    if (!definition.survey) throw new Error("This definition is not a Survey.");
-    return definition.survey;
-  }
-  function applySurveyAiProposal(source, proposal) {
-    var _a, _b, _c, _d;
-    if (!proposal.operations.length || proposal.operations.length > 30) throw new Error("AI proposal has an invalid operation count.");
-    const definition = cloneOnsite(source), survey = ensureSurvey(definition), affected = /* @__PURE__ */ new Set(), warnings = [], withinStep = /* @__PURE__ */ new Map();
-    const step = (id) => {
-      const value = survey.steps.find((item) => item.id === id);
-      if (!value) throw new Error(`Survey step no longer exists: ${id}`);
-      return value;
-    };
-    const question = (owner, id) => {
-      const value = owner.questions.find((item) => item.id === id);
-      if (!value) throw new Error(`Survey question no longer exists: ${id}`);
-      return value;
-    };
-    const replacement = proposal.operations.find((operation) => operation.type === "replace_markup");
-    if (replacement) {
-      if (proposal.operations.length !== 1 || !replacement.stepId) throw new Error("A Survey source replacement must be one atomic step-scoped operation.");
-      const owner = step(replacement.stepId);
-      if (!owner.builder) throw new Error("Survey step has no builder source.");
-      applySourceMarkup(owner.builder, owner.content, replacement, { widgetType: "survey", guide: false, survey: { questions: owner.questions } });
-      const branchErrors2 = surveyBranchErrors(survey);
-      if (branchErrors2.length) throw new Error(branchErrors2.join(" "));
-      return { definition, affectedStepIds: [owner.id], order: survey.steps.map((value) => value.id), warnings: ["This Survey step now uses Source mode; its protected questions and controls remain canonical."] };
-    }
-    for (const operation of proposal.operations) {
-      if (isDocumentOperation$1(operation)) {
-        if (!operation.stepId) throw new Error("Survey layout operations require a stable step ID.");
-        step(operation.stepId);
-        withinStep.set(operation.stepId, [...withinStep.get(operation.stepId) ?? [], operation]);
-        affected.add(operation.stepId);
-        continue;
-      }
-      if (operation.type === "add_survey_step") {
-        if (survey.steps.length >= 20) throw new Error("A Survey can contain up to 20 steps.");
-        const questions = (operation.questions ?? []).map((value) => questionFromInput(value));
-        const created = { id: onsiteId("step"), content: { heading: operation.heading.trim().slice(0, 500), body: ((_a = operation.body) == null ? void 0 : _a.trim().slice(0, 1e4)) ?? "" }, questions, builder: { version: 1, projectData: {}, html: "", css: "" } };
-        created.content = applyOnsiteDocument(created.builder, createOnsiteSurveyDocument(questions, created.content), "survey", { questions, submitLabel: survey.submitLabel }).content;
-        const index = operation.afterStepId ? survey.steps.findIndex((value) => value.id === operation.afterStepId) : survey.steps.length - 1;
-        if (operation.afterStepId && index < 0) throw new Error("Survey step insertion point no longer exists.");
-        survey.steps.splice(index + 1, 0, created);
-        affected.add(created.id);
-      } else if (operation.type === "duplicate_survey_step") {
-        if (survey.steps.length >= 20) throw new Error("A Survey can contain up to 20 steps.");
-        const original = step(operation.stepId), copy = duplicateSurveyStep(original, survey.submitLabel);
-        const index = operation.afterStepId ? survey.steps.findIndex((value) => value.id === operation.afterStepId) : survey.steps.indexOf(original);
-        if (index < 0) throw new Error("Survey step insertion point no longer exists.");
-        survey.steps.splice(index + 1, 0, copy);
-        affected.add(copy.id);
-      } else if (operation.type === "remove_survey_step") {
-        if (survey.steps.length <= 1) throw new Error("The final Survey step cannot be removed.");
-        const inbound = referencedByBranch(survey, (rule2) => rule2.nextStepId === operation.stepId);
-        if (inbound && !operation.removeBranchRules) throw new Error("This step is a branch destination. Explicitly allow removal of dependent branch rules.");
-        if (inbound) {
-          survey.steps.forEach((value) => {
-            if (value.branching) {
-              value.branching.rules = value.branching.rules.filter((rule2) => rule2.nextStepId !== operation.stepId);
-              if (value.branching.defaultNextStepId === operation.stepId) delete value.branching.defaultNextStepId;
-            }
-          });
-          warnings.push("Dependent branch destinations were removed with the Survey step.");
-        }
-        survey.steps.splice(survey.steps.indexOf(step(operation.stepId)), 1);
-        affected.add(operation.stepId);
-        warnings.push("A Survey step and its questions were removed.");
-      } else if (operation.type === "move_survey_step") {
-        const value = step(operation.stepId);
-        survey.steps.splice(survey.steps.indexOf(value), 1);
-        const index = operation.beforeStepId ? survey.steps.findIndex((item) => item.id === operation.beforeStepId) : survey.steps.length;
-        if (index < 0) throw new Error("Survey step move destination no longer exists.");
-        survey.steps.splice(index, 0, value);
-        affected.add(value.id);
-        warnings.push("Survey step order changed; branch paths were revalidated.");
-      } else if (operation.type === "update_survey_step") setStepCopy(step(operation.stepId), operation.patch, survey.submitLabel), affected.add(operation.stepId);
-      else if (operation.type === "add_survey_question") {
-        const owner = step(operation.stepId);
-        if (owner.questions.length >= 20) throw new Error("A Survey step can contain up to 20 questions.");
-        if (operation.afterQuestionId) question(owner, operation.afterQuestionId);
-        const created = questionFromInput(operation.question), index = operation.afterQuestionId ? owner.questions.findIndex((value) => value.id === operation.afterQuestionId) + 1 : owner.questions.length;
-        owner.questions.splice(index, 0, created);
-        insertQuestionReference(documentFor$1(owner), created.id, operation.afterQuestionId);
-        affected.add(owner.id);
-      } else if (operation.type === "duplicate_survey_question") {
-        const owner = step(operation.stepId);
-        if (owner.questions.length >= 20) throw new Error("A Survey step can contain up to 20 questions.");
-        const original = question(owner, operation.questionId), copy = cloneOnsite(original);
-        copy.id = onsiteId("question");
-        if (copy.type === "single_choice" || copy.type === "multiple_choice") copy.options.forEach((value) => {
-          value.id = onsiteId("option");
-        });
-        const afterId = operation.afterQuestionId ?? original.id;
-        question(owner, afterId);
-        owner.questions.splice(owner.questions.findIndex((value) => value.id === afterId) + 1, 0, copy);
-        insertQuestionReference(documentFor$1(owner), copy.id, afterId);
-        affected.add(owner.id);
-      } else if (operation.type === "remove_survey_question") {
-        const owner = step(operation.stepId);
-        question(owner, operation.questionId);
-        const dependent = (_b = owner.branching) == null ? void 0 : _b.rules.some((rule2) => rule2.questionId === operation.questionId);
-        if (dependent && !operation.removeBranchRules) throw new Error("This question controls branching. Explicitly allow removal of dependent branch rules.");
-        if (dependent) {
-          owner.branching.rules = owner.branching.rules.filter((rule2) => rule2.questionId !== operation.questionId);
-          warnings.push("Dependent branch rules were removed with the Survey question.");
-        }
-        owner.questions = owner.questions.filter((value) => value.id !== operation.questionId);
-        removeQuestionReference(documentFor$1(owner), operation.questionId);
-        affected.add(owner.id);
-        warnings.push("A Survey question and any collected value for it were removed.");
-      } else if (operation.type === "move_survey_question") {
-        const owner = step(operation.stepId), value = question(owner, operation.questionId);
-        if (operation.beforeQuestionId) question(owner, operation.beforeQuestionId);
-        owner.questions.splice(owner.questions.indexOf(value), 1);
-        const index = operation.beforeQuestionId ? owner.questions.findIndex((item) => item.id === operation.beforeQuestionId) : owner.questions.length;
-        owner.questions.splice(index, 0, value);
-        moveQuestionReference(documentFor$1(owner), value.id, operation.beforeQuestionId);
-        affected.add(owner.id);
-      } else if (operation.type === "update_survey_question") {
-        const owner = step(operation.stepId), value = question(owner, operation.questionId), patch = operation.patch;
-        if (patch.label !== void 0) value.label = patch.label.trim().slice(0, 500);
-        if (patch.required !== void 0) value.required = patch.required;
-        if (value.type === "short_text" || value.type === "long_text") {
-          if (patch.placeholder !== void 0) value.placeholder = patch.placeholder.slice(0, 500);
-          if (patch.maxLength !== void 0) value.maxLength = patch.maxLength;
-        }
-        if (value.type === "rating") {
-          if (patch.min !== void 0) value.min = patch.min;
-          if (patch.max !== void 0) value.max = patch.max;
-        }
-        affected.add(owner.id);
-      } else if (operation.type === "change_survey_question_type") {
-        const owner = step(operation.stepId), value = question(owner, operation.questionId), replacement2 = questionFromInput(operation.question, value.id), oldRules = ((_c = owner.branching) == null ? void 0 : _c.rules) ?? [];
-        owner.questions.splice(owner.questions.indexOf(value), 1, replacement2);
-        const invalid = surveyBranchErrors(survey);
-        if (invalid.length && oldRules.some((rule2) => rule2.questionId === value.id)) {
-          if (!operation.removeInvalidBranchRules) throw new Error("Changing this question type invalidates branching. Explicitly allow removal of dependent rules.");
-          owner.branching.rules = oldRules.filter((rule2) => rule2.questionId !== value.id);
-          warnings.push("Branch rules using the converted question were removed.");
-        }
-        warnings.push(`Question type changed from ${value.type} to ${replacement2.type}; existing answers may no longer be comparable.`);
-        affected.add(owner.id);
-      } else if (["add_survey_option", "update_survey_option", "remove_survey_option", "move_survey_option"].includes(operation.type)) {
-        const op = operation, owner = step(op.stepId), value = question(owner, op.questionId);
-        if (value.type !== "single_choice" && value.type !== "multiple_choice") throw new Error("Options are available only on choice questions.");
-        if (op.type === "add_survey_option") {
-          if (value.options.length >= 20) throw new Error("A choice question supports up to 20 options.");
-          const index = op.afterOptionId ? value.options.findIndex((item) => item.id === op.afterOptionId) + 1 : value.options.length;
-          if (op.afterOptionId && index === 0) throw new Error("Survey option insertion point no longer exists.");
-          value.options.splice(index, 0, { id: onsiteId("option"), label: op.label.trim().slice(0, 200) });
-        } else {
-          const index = value.options.findIndex((item) => item.id === op.optionId);
-          if (index < 0) throw new Error("Survey option no longer exists.");
-          if (op.type === "update_survey_option") value.options[index].label = op.label.trim().slice(0, 200);
-          else if (op.type === "move_survey_option") {
-            const [item] = value.options.splice(index, 1), destination = op.beforeOptionId ? value.options.findIndex((option) => option.id === op.beforeOptionId) : value.options.length;
-            if (destination < 0) throw new Error("Survey option move destination no longer exists.");
-            value.options.splice(destination, 0, item);
-          } else {
-            const dependent = (_d = owner.branching) == null ? void 0 : _d.rules.some((rule2) => rule2.questionId === value.id && rule2.value === op.optionId);
-            if (dependent && !op.removeBranchRules) throw new Error("This option controls branching. Explicitly allow removal of dependent branch rules.");
-            if (dependent) {
-              owner.branching.rules = owner.branching.rules.filter((rule2) => !(rule2.questionId === value.id && rule2.value === op.optionId));
-              warnings.push("Dependent branch rules were removed with the Survey option.");
-            }
-            value.options.splice(index, 1);
-            warnings.push("A Survey option and its answer value were removed.");
-          }
-        }
-        affected.add(owner.id);
-      } else if (operation.type === "update_survey_branching") {
-        const owner = step(operation.stepId);
-        owner.branching = operation.branching ? cloneOnsite(operation.branching) : void 0;
-        affected.add(owner.id);
-        warnings.push("Survey branching changed; visitor paths may differ.");
-      } else if (operation.type === "remove_survey_branch_rule") {
-        const owner = step(operation.stepId);
-        if (!owner.branching || operation.ruleIndex < 0 || operation.ruleIndex >= owner.branching.rules.length) throw new Error("Survey branch rule no longer exists.");
-        owner.branching.rules.splice(operation.ruleIndex, 1);
-        affected.add(owner.id);
-        warnings.push("A Survey branch rule was removed.");
-      } else if (operation.type === "update_survey_configuration") {
-        Object.assign(survey, cloneOnsite(operation.patch));
-        if (operation.patch.submitLabel !== void 0) survey.submitLabel = operation.patch.submitLabel.trim().slice(0, 80);
-        warnings.push("Survey-wide configuration changed.");
-      } else throw new Error("Unsupported Survey AI operation.");
-    }
-    for (const [stepId, operations] of withinStep) {
-      const owner = step(stepId), document2 = applyEditorAiProposal(documentFor$1(owner), { summary: proposal.summary, operations });
-      owner.content = applyOnsiteDocument(owner.builder, document2, "survey", { questions: owner.questions, submitLabel: survey.submitLabel }).content;
-      affected.add(stepId);
-    }
-    if (survey.steps.length < 1 || survey.steps.length > 20) throw new Error("A Survey must contain 1–20 steps.");
-    const ids = /* @__PURE__ */ new Set();
-    for (const owner of survey.steps) {
-      if (ids.has(owner.id)) throw new Error("Survey step IDs must be unique.");
-      ids.add(owner.id);
-      for (const value of owner.questions) {
-        if (ids.has(value.id)) throw new Error("Survey question IDs must be unique.");
-        ids.add(value.id);
-        if (value.type === "single_choice" || value.type === "multiple_choice") for (const option of value.options) {
-          if (ids.has(option.id)) throw new Error("Survey option IDs must be unique.");
-          ids.add(option.id);
-        }
-      }
-      compileStep(owner, survey.submitLabel);
-    }
-    const branchErrors = surveyBranchErrors(survey);
-    if (branchErrors.length) throw new Error(branchErrors.join(" "));
-    return { definition, affectedStepIds: [...affected], order: survey.steps.map((value) => value.id), warnings };
-  }
-  function surveyAiContext(input2) {
-    const survey = ensureSurvey(input2.definition), current = survey.steps.find((step) => step.id === input2.currentStepId);
-    if (!current) throw new Error("Current Survey step no longer exists.");
-    const document2 = documentFor$1(current);
-    return {
-      experience: { ...input2.experience, kind: "widget", widgetType: "survey" },
-      revision: input2.revision,
-      scope: input2.scope ?? (input2.selection.kind === "step" ? "survey" : "step"),
-      currentStepId: current.id,
-      selection: cloneOnsite(input2.selection),
-      configuration: { showProgress: survey.showProgress, allowBack: survey.allowBack, submitLabel: survey.submitLabel },
-      steps: survey.steps.map((step) => ({ id: step.id, heading: step.content.heading, body: step.content.body, questions: cloneOnsite(step.questions), branching: cloneOnsite(step.branching) })),
-      currentDocument: aiDocumentContext({ schemaVersion: document2.schemaVersion, id: document2.id, root: document2.root }),
-      ...current.builder ? { source: sourceContext(current.builder, false) } : {},
-      targeting: cloneOnsite(input2.definition.targeting),
-      visualTheme: cloneOnsite(input2.definition.visualTheme)
-    };
-  }
   const isDocumentOperation = (operation) => ["update_text", "update_block", "update_cell", "update_button_action", "insert_block", "remove_cell", "duplicate_cell", "move_cell"].includes(operation.type);
   function documentFor(definition) {
     const document2 = onsiteDocumentFromBuilder(definition.builder);
@@ -13379,13 +12738,13 @@ ${ISOLATION_CSS}`;
     return { experience: { ...input2.experience, kind: "checklist", widgetType: null }, revision: input2.revision, currentView: input2.currentView, selection: cloneOnsite(input2.selection), selectedItemId, checklist: { title: input2.checklist.title, description: input2.checklist.description, totalTasks: input2.checklist.items.length, behavior: cloneOnsite(input2.checklist.behavior), completionMessage: cloneOnsite(input2.checklist.completionMessage), items: input2.checklist.items.map((item, index) => ({ ...cloneOnsite(item), position: index })) }, resources: { guides: input2.references.guides.map((value) => ({ id: value.id, name: value.name, status: value.status })), segments: input2.references.segments.map((value) => ({ id: value.id, name: value.name })) }, currentDocument: aiDocumentContext(document2), source: sourceContext(input2.checklist.builder, false), targeting: cloneOnsite(input2.checklist.targeting), theme: cloneOnsite(input2.theme) };
   }
   class EditorModeController {
-    constructor(apiBase) {
+    constructor(apiBase, loadSurvey, loadLegacySurvey = loadLegacySurveyEditor) {
       this.apiBase = apiBase;
+      this.loadLegacySurvey = loadLegacySurvey;
       this.dock = null;
       this.root = null;
       this.picker = new ElementPicker();
       this.capture = null;
-      this.preview = new ExperienceRenderer();
       this.contentEditor = null;
       this.compositionEditor = null;
       this.componentSelection = null;
@@ -13405,6 +12764,8 @@ ${ISOLATION_CSS}`;
       this.definition = null;
       this.guide = null;
       this.survey = null;
+      this.legacySurveyEditor = null;
+      this.structuredSurveyPreview = false;
       this.surveyEditor = null;
       this.checklist = null;
       this.checklistEditor = null;
@@ -13489,6 +12850,7 @@ ${ISOLATION_CSS}`;
           event.preventDefault();
         }
       };
+      this.preview = new ExperienceRenderer(loadSurvey);
     }
     async start(rawToken) {
       const exchanged = await exchangeEditorSession(this.apiBase, rawToken);
@@ -13527,7 +12889,7 @@ ${ISOLATION_CSS}`;
       }
     }
     async activate(session, options, prefetchedDraft, reuseDock = false) {
-      var _a, _b, _c, _d, _e;
+      var _a, _b, _c, _d, _e, _f;
       this.teardown(false, reuseDock);
       const bridge = new EditorBridge(this.apiBase, session.sessionId, session.accessToken);
       let draft;
@@ -13548,17 +12910,27 @@ ${ISOLATION_CSS}`;
       this.definition = this.checklist ? checklistEditorAdapter(this.checklist) : draft.version.definition;
       this.guide = isGuideDefinition(this.definition) ? this.definition : null;
       this.survey = !this.guide && draft.experience.widgetType === "survey" ? this.definition.survey ?? null : null;
-      const selectableSteps = ((_a = this.guide) == null ? void 0 : _a.steps) ?? ((_b = this.survey) == null ? void 0 : _b.steps);
-      const restored = ((_c = options.restoredState) == null ? void 0 : _c.experienceId) === draft.experience.id ? options.restoredState : void 0;
+      this.structuredSurveyPreview = ((_a = this.survey) == null ? void 0 : _a.presentation) === "structured";
+      if (this.survey && !this.structuredSurveyPreview && draft.experience.builderMode === "onsite") {
+        const adapter = await this.loadLegacySurvey();
+        if (this.bridge !== bridge || !adapter) return false;
+        this.legacySurveyEditor = adapter;
+      }
+      const selectableSteps = ((_b = this.guide) == null ? void 0 : _b.steps) ?? ((_c = this.survey) == null ? void 0 : _c.steps);
+      const restored = ((_d = options.restoredState) == null ? void 0 : _d.experienceId) === draft.experience.id ? options.restoredState : void 0;
       this.guideLaunchPath = this.guide ? options.launchPath ?? (restored == null ? void 0 : restored.guideLaunchPath) : void 0;
       const restoredIndex = selectableSteps && (restored == null ? void 0 : restored.selectedStepId) ? selectableSteps.findIndex((step) => step.id === restored.selectedStepId) : -1;
       this.stepIndex = selectableSteps ? restoredIndex >= 0 ? restoredIndex : clampStep(options.requestedStep ?? 0, selectableSteps.length) : 0;
       this.currentPath = currentPagePath();
       const restoredMode = restored == null ? void 0 : restored.mode;
       this.mode = restoredMode === "select" ? "target" : restoredMode === "design" || restoredMode === "target" || restoredMode === "navigate" || restoredMode === "preview" ? restoredMode : draft.experience.builderMode === "onsite" ? "design" : "target";
-      const preview = this.mode === "preview" && restoredIndex >= 0 && ((_d = restored == null ? void 0 : restored.guidePreview) == null ? void 0 : _d.versionId) === draft.version.id ? restored.guidePreview : void 0;
+      const preview = this.mode === "preview" && restoredIndex >= 0 && ((_e = restored == null ? void 0 : restored.guidePreview) == null ? void 0 : _e.versionId) === draft.version.id ? restored.guidePreview : void 0;
       this.previewReturnMode = (preview == null ? void 0 : preview.returnMode) === "design" || (preview == null ? void 0 : preview.returnMode) === "target" || (preview == null ? void 0 : preview.returnMode) === "navigate" ? preview.returnMode : draft.experience.builderMode === "onsite" ? "design" : "target";
-      if (((_e = restored == null ? void 0 : restored.guidePreview) == null ? void 0 : _e.starting) && (!preview || this.currentPath !== preview.entryPath)) this.mode = this.previewReturnMode;
+      if (((_f = restored == null ? void 0 : restored.guidePreview) == null ? void 0 : _f.starting) && (!preview || this.currentPath !== preview.entryPath)) this.mode = this.previewReturnMode;
+      if (this.structuredSurveyPreview) {
+        this.mode = "preview";
+        this.previewReturnMode = "navigate";
+      }
       this.guidePreviewClickPending = false;
       this.guidePreviewEntryPath = (preview == null ? void 0 : preview.clickPending) ? this.currentPath : (preview == null ? void 0 : preview.entryPath) ?? this.currentPath;
       this.guidePreviewComplete = (preview == null ? void 0 : preview.completed) ?? false;
@@ -13608,10 +12980,14 @@ ${ISOLATION_CSS}`;
       if (!this.draft || !this.definition) return;
       const dock = this.dock;
       this.root = dock.root;
+      if (this.structuredSurveyPreview) {
+        this.mountSurveyPreview(dock);
+        return;
+      }
       const { controls, popups } = this.panelMarkup(this.draft);
       dock.mount(STYLE + GUIDE_STYLE + EDITOR_PANEL_DESIGN, controls, popups);
       if (this.guide) (_a = this.root.querySelector('[data-inspector="step"]')) == null ? void 0 : _a.insertAdjacentHTML("beforeend", this.guideBehaviorMarkup());
-      if (this.survey && this.draft.experience.builderMode === "onsite") this.surveyEditor = new SurveyEditor(this.root, this.survey, {
+      if (this.survey && this.legacySurveyEditor) this.surveyEditor = new this.legacySurveyEditor.SurveyEditor(this.root, this.survey, {
         index: () => this.stepIndex,
         composer: () => this.compositionEditor,
         canEdit: () => this.mode === "design" && this.saveState !== "expired",
@@ -13650,6 +13026,32 @@ ${ISOLATION_CSS}`;
       document.addEventListener("submit", this.protectPreviewSubmission, true);
       window.addEventListener("beforeunload", this.protectUnsavedChanges);
       this.configureDiagnostics();
+    }
+    mountSurveyPreview(dock) {
+      var _a, _b;
+      dock.mount(STYLE, `<div class="dock-group"><span class="dock-indicator">Survey preview</span>
+      <select aria-label="Preview step" data-survey-preview-step></select>
+      <button type="button" data-reset-preview aria-label="Restart preview">${dockIcon("restart")}</button>
+      <button type="button" data-close aria-label="Close preview">${dockIcon("close")}</button>
+      <span data-preview-limit role="status"></span></div>`, "");
+      dock.setMode("preview");
+      const select = dock.root.querySelector("[data-survey-preview-step]");
+      const restart = () => {
+        this.setText("[data-preview-limit]", "");
+        this.renderPreview();
+      };
+      this.survey.steps.forEach((step, index) => select.add(new Option(step.content.heading || `Step ${index + 1}`, String(index))));
+      select.value = String(this.stepIndex);
+      select.addEventListener("change", () => {
+        this.stepIndex = Number(select.value);
+        this.updateContinuation();
+        restart();
+      });
+      (_a = dock.root.querySelector("[data-reset-preview]")) == null ? void 0 : _a.addEventListener("click", restart);
+      (_b = dock.root.querySelector("[data-close]")) == null ? void 0 : _b.addEventListener("click", () => void this.close());
+      this.routeUnsubscribe = this.routeObserver.onChange(() => this.onRouteChange());
+      this.routeObserver.start();
+      this.renderPreview();
     }
     panelMarkup(draft) {
       var _a, _b, _c, _d, _e, _f, _g;
@@ -13765,7 +13167,7 @@ ${ISOLATION_CSS}`;
         <details class="section settings-disclosure" data-step-only><summary>Experience rules</summary><dl data-configured></dl></details>
         <section class="section theme-panel" data-theme-section aria-label="Appearance">
           <div class="appearance-heading"><strong>Appearance</strong><a data-manage-themes target="_blank" rel="noopener noreferrer" hidden>Manage themes</a></div>
-          <label>Theme<select data-theme-source aria-label="Theme"><option value="template">Template defaults</option><option value="site"${((_c = draft.references) == null ? void 0 : _c.siteTheme) ? "" : " disabled"}>Site default</option><option value="snapshot" disabled>Saved snapshot</option><optgroup label="Built-in presets"><option value="minimal">Minimal</option><option value="modern">Modern</option><option value="soft">Soft</option><option value="dark">Dark</option></optgroup>${((_e = (_d = draft.references) == null ? void 0 : _d.stylePresets) == null ? void 0 : _e.length) ? `<optgroup label="Saved themes">${draft.references.stylePresets.map((style) => `<option value="saved:${escapeText(style.id)}">${escapeText(style.name)}</option>`).join("")}</optgroup>` : ""}</select></label>
+          <label>Theme<select data-theme-source aria-label="Theme"><option value="template">Template defaults</option><option value="site"${((_c = draft.references) == null ? void 0 : _c.siteTheme) ? "" : " disabled"}>Site default</option><option value="snapshot" disabled>Saved snapshot</option><optgroup label="Built-in presets"><option value="minimal">Editorial</option><option value="modern">Glacier</option><option value="soft">Botanical</option><option value="dark">Midnight</option></optgroup>${((_e = (_d = draft.references) == null ? void 0 : _d.stylePresets) == null ? void 0 : _e.length) ? `<optgroup label="Saved themes">${draft.references.stylePresets.map((style) => `<option value="saved:${escapeText(style.id)}">${escapeText(style.name)}</option>`).join("")}</optgroup>` : ""}</select></label>
           <div class="appearance-heading"><div class="theme-swatches" aria-label="Theme colors"><i data-theme-swatch="background"></i><i data-theme-swatch="text"></i><i data-theme-swatch="primary"></i></div><button type="button" class="secondary-button compact" data-theme-reset>Reset overrides</button></div>
           ${((_g = (_f = draft.references) == null ? void 0 : _f.layoutTemplates) == null ? void 0 : _g.length) ? `<div data-layout-controls class="appearance-template" hidden><label>Template<select data-layout-template aria-label="Template"><option value="">Current layout</option>${draft.references.layoutTemplates.map((template) => `<option value="${escapeText(template.id)}">${escapeText(template.name)}</option>`).join("")}</select></label><button type="button" class="secondary-button compact" data-apply-layout>Apply layout</button><p class="muted" data-layout-status role="status" aria-live="polite"></p></div>` : ""}
           <details class="visual-overrides"><summary>Advanced customization</summary>
@@ -14329,7 +13731,7 @@ ${ISOLATION_CSS}`;
         } else if (Object.prototype.hasOwnProperty.call(EXPERIENCE_PRESETS, value)) {
           state.source = "preset";
           state.preset = value;
-          state.baseTokens = cloneOnsite(EXPERIENCE_PRESETS[state.preset]);
+          state.baseTokens = authoringThemeSnapshot(EXPERIENCE_PRESETS[state.preset], component);
         } else {
           state.source = "template";
           state.baseTokens = cloneOnsite(state.templateTokens);
@@ -14881,6 +14283,7 @@ ${ISOLATION_CSS}`;
     }
     setMode(mode) {
       var _a, _b, _c, _d;
+      if (this.structuredSurveyPreview && mode !== "preview" && mode !== "navigate") return;
       if (mode === "design" && ((_a = this.draft) == null ? void 0 : _a.experience.builderMode) !== "onsite") return;
       if (this.mode === mode && (mode !== "target" || this.pickerIsSelecting())) return;
       if (!this.flushContent()) return;
@@ -15182,7 +14585,7 @@ ${ISOLATION_CSS}`;
         });
         else if (this.draft.experience.widgetType === "anchored_card") rendered.behavior.backdrop = false;
       }
-      const selectedStepId = ((_d = (_c = this.guide) == null ? void 0 : _c.steps[this.stepIndex]) == null ? void 0 : _d.id) ?? (this.mode === "preview" ? void 0 : (_f = (_e = this.survey) == null ? void 0 : _e.steps[this.stepIndex]) == null ? void 0 : _f.id);
+      const selectedStepId = ((_d = (_c = this.guide) == null ? void 0 : _c.steps[this.stepIndex]) == null ? void 0 : _d.id) ?? (this.mode === "preview" && !this.structuredSurveyPreview ? void 0 : (_f = (_e = this.survey) == null ? void 0 : _e.steps[this.stepIndex]) == null ? void 0 : _f.id);
       this.preview.render({
         id: this.draft.experience.id,
         versionId: this.draft.version.id,
@@ -15215,6 +14618,7 @@ ${ISOLATION_CSS}`;
           this.updateDiagnostics();
         },
         onDismiss: () => {
+          if (this.structuredSurveyPreview) this.preview.destroy();
           this.previewRendered = false;
           this.setText("[data-trigger-status]", "Preview closed. Start or Reset to try again.");
           this.updateDiagnostics();
@@ -15511,15 +14915,15 @@ ${ISOLATION_CSS}`;
             const label = document.createElement("span");
             label.className = "ai-chat-message__role";
             label.textContent = message.role === "user" ? "You" : "Geo";
-            const text22 = document.createElement("p");
-            text22.dataset.aiMessageText = "";
-            item.append(label, text22);
+            const text2 = document.createElement("p");
+            text2.dataset.aiMessageText = "";
+            item.append(label, text2);
             history2.append(item);
           }
-          const text2 = item.querySelector("[data-ai-message-text]");
-          if (text2) {
-            if (text2.textContent !== message.text) text2.textContent = message.text;
-            text2.hidden = Boolean(message.progress && !message.progress.finished);
+          const text = item.querySelector("[data-ai-message-text]");
+          if (text) {
+            if (text.textContent !== message.text) text.textContent = message.text;
+            text.hidden = Boolean(message.progress && !message.progress.finished);
           }
           this.syncAiProgressItem(item, message);
         }
@@ -15549,7 +14953,7 @@ ${ISOLATION_CSS}`;
           return item;
         });
         try {
-          const warnings = this.survey && this.definition ? applySurveyAiProposal(this.definition, this.aiProposal.value).warnings : this.checklist ? applyChecklistAiProposal(this.checklist, this.aiProposal.value, ((_b = this.draft) == null ? void 0 : _b.references) ?? { guides: [], segments: [] }).warnings : [];
+          const warnings = this.survey && this.definition ? this.legacySurveyEditor.applySurveyAiProposal(this.definition, this.aiProposal.value).warnings : this.checklist ? applyChecklistAiProposal(this.checklist, this.aiProposal.value, ((_b = this.draft) == null ? void 0 : _b.references) ?? { guides: [], segments: [] }).warnings : [];
           for (const warning2 of warnings) {
             const item = document.createElement("li");
             item.textContent = `Warning · ${warning2}`;
@@ -15699,7 +15103,7 @@ ${ISOLATION_CSS}`;
         this.setText("[data-ai-status]", "");
         const document2 = onsiteDocumentFromBuilder(builder);
         if (!document2) throw new Error("This draft has no recoverable on-site document.");
-        const context = this.guide ? guideAiContext({ experience: { id: this.draft.experience.id, name: this.draft.experience.name, builderMode: "onsite" }, revision: this.draft.version.revision, guide: this.guide, currentStepId: this.guide.steps[this.stepIndex].id, selection: this.compositionSelection, theme: resolvedTheme(this.themeState()), scope: this.compositionSelection.kind === "step" ? "guide" : "step" }) : this.survey ? surveyAiContext({ experience: { id: this.draft.experience.id, name: this.draft.experience.name, builderMode: "onsite" }, revision: this.draft.version.revision, definition: this.definition, currentStepId: this.survey.steps[this.stepIndex].id, selection: this.compositionSelection, scope: this.compositionSelection.kind === "step" ? "survey" : "step" }) : this.checklist ? checklistAiContext({ experience: { id: this.draft.experience.id, name: this.draft.experience.name, builderMode: "onsite" }, revision: this.draft.version.revision, checklist: this.checklist, references: this.draft.references ?? { guides: [], segments: [] }, selection: this.compositionSelection, currentView: ((_f = this.checklistEditor) == null ? void 0 : _f.getView()) ?? "expanded", theme: resolvedTheme(this.themeState()) }) : editorAiContext({ experience: { id: this.draft.experience.id, name: this.draft.experience.name, widgetType: this.draft.experience.widgetType ?? null, builderMode: "onsite" }, selection: this.compositionSelection, document: document2, builder });
+        const context = this.guide ? guideAiContext({ experience: { id: this.draft.experience.id, name: this.draft.experience.name, builderMode: "onsite" }, revision: this.draft.version.revision, guide: this.guide, currentStepId: this.guide.steps[this.stepIndex].id, selection: this.compositionSelection, theme: resolvedTheme(this.themeState()), scope: this.compositionSelection.kind === "step" ? "guide" : "step" }) : this.survey ? this.legacySurveyEditor.surveyAiContext({ experience: { id: this.draft.experience.id, name: this.draft.experience.name, builderMode: "onsite" }, revision: this.draft.version.revision, definition: this.definition, currentStepId: this.survey.steps[this.stepIndex].id, selection: this.compositionSelection, scope: this.compositionSelection.kind === "step" ? "survey" : "step" }) : this.checklist ? checklistAiContext({ experience: { id: this.draft.experience.id, name: this.draft.experience.name, builderMode: "onsite" }, revision: this.draft.version.revision, checklist: this.checklist, references: this.draft.references ?? { guides: [], segments: [] }, selection: this.compositionSelection, currentView: ((_f = this.checklistEditor) == null ? void 0 : _f.getView()) ?? "expanded", theme: resolvedTheme(this.themeState()) }) : editorAiContext({ experience: { id: this.draft.experience.id, name: this.draft.experience.name, widgetType: this.draft.experience.widgetType ?? null, builderMode: "onsite" }, selection: this.compositionSelection, document: document2, builder });
         const requestEditGeneration = this.editGeneration, requestSelectionKey = this.aiSelectionKey();
         const response = await this.bridge.chat({ conversationId: this.aiConversationId, prompt, revision: this.draft.version.revision, context }, abort.signal, (event) => {
           if (generation === this.aiRequestGeneration && !abort.signal.aborted) this.updateAiProgress(messageId, event);
@@ -15779,7 +15183,7 @@ ${ISOLATION_CSS}`;
       if (this.survey) {
         try {
           const before = cloneOnsite(this.surveyAiPreviewOriginal ?? this.definition);
-          const candidate = this.surveyAiPreviewCandidate ?? applySurveyAiProposal(before, this.aiProposal.value).definition;
+          const candidate = this.surveyAiPreviewCandidate ?? this.legacySurveyEditor.applySurveyAiProposal(before, this.aiProposal.value).definition;
           this.setSurveyDefinition(cloneOnsite(candidate));
           this.surveyAiPreviewOriginal = null;
           this.surveyAiPreviewCandidate = null;
@@ -16032,7 +15436,7 @@ ${ISOLATION_CSS}`;
       try {
         this.discardAiPreview();
         this.aiPreviewLocation = { index: this.stepIndex, selection: this.compositionSelection };
-        const original = cloneOnsite(this.definition), result2 = applySurveyAiProposal(original, this.aiProposal.value);
+        const original = cloneOnsite(this.definition), result2 = this.legacySurveyEditor.applySurveyAiProposal(original, this.aiProposal.value);
         this.aiPreviewReturnMode = this.mode;
         this.surveyAiPreviewOriginal = original;
         this.surveyAiPreviewCandidate = cloneOnsite(result2.definition);
@@ -16473,6 +15877,8 @@ ${ISOLATION_CSS}`;
       this.definition = null;
       this.guide = null;
       this.survey = null;
+      this.legacySurveyEditor = null;
+      this.structuredSurveyPreview = false;
       this.previewReturnMode = "design";
       this.aiRetryPrompt = "";
       this.reconnecting = false;
@@ -16597,5 +16003,31 @@ main{overscroll-behavior:contain}
     createController: (apiBase) => new EditorModeController(apiBase)
   };
   window.__movcuesEditorRuntime__ = runtime;
+  Object.assign(window, {
+    MovcuesLegacySurveyServices: {
+      postcss: postcss$1,
+      ai: { applyEditorAiProposal },
+      source: { aiDocumentContext, applySourceMarkup, isSourceAuthored, sourceContext },
+      styles: { remapSourceSelector },
+      documents: {
+        applyOnsiteDocument,
+        cloneOnsite,
+        createOnsiteSurveyDocument,
+        duplicateDocument,
+        emptyCell,
+        findCell,
+        listBlocks,
+        onsiteDocumentFromBuilder,
+        onsiteId,
+        parentCell,
+        removeCell,
+        sanitizeRichText,
+        validateOnsiteDocument,
+        validateOnsiteSurveyDocument
+      },
+      markup: { QUESTION_TYPES, surveyQuestionErrors },
+      logic: { surveyBranchErrors }
+    }
+  });
 })();
 //# sourceMappingURL=sdk-editor.js.map

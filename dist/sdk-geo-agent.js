@@ -15,8 +15,10 @@
     progress: "progress",
     closeButton: "close",
     checklistItem: "checklist-item",
-    navigation: "navigation"
+    navigation: "navigation",
+    validation: "validation"
   };
+  const glassFinish = "linear-gradient(153deg, color-mix(in srgb, white 24%, var(--movcues-bg)), transparent 58%), linear-gradient(0deg, color-mix(in srgb, #94bcff 35%, var(--movcues-bg)), transparent 80%)";
   function setVariable(element, name, value, unit = "") {
     if (value !== void 0) element.style.setProperty(`--movcues-${name}`, `${value}${unit}`);
   }
@@ -27,6 +29,13 @@
     setVariable(element, "fg", foreground);
     setVariable(element, "primary", primary);
     setVariable(element, "theme-spacing", spacing, "px");
+    if ((siteTheme == null ? void 0 : siteTheme.version) === 2 && siteTheme.surfaceFinish === "glass") {
+      element.dataset.movcuesSurfaceFinish = "glass";
+      setVariable(element, "surface-finish", glassFinish);
+    } else if (element.dataset.movcuesSurfaceFinish) {
+      delete element.dataset.movcuesSurfaceFinish;
+      element.style.removeProperty("--movcues-surface-finish");
+    }
     if (!siteTheme) return;
     const { colors, typography, radii, shadows } = siteTheme;
     setVariable(element, "surface", colors.surface);
@@ -406,6 +415,7 @@
 :host([data-theme="dark"]){color-scheme:dark;--bg:#171c28;--ink:#f2f5ff;--muted:#b2bdd1;--border:#404a5b;--surface:#272f40}
 @media(prefers-color-scheme:dark){:host([data-theme="system"]){color-scheme:dark;--bg:#171c28;--ink:#f2f5ff;--muted:#b2bdd1;--border:#404a5b;--surface:#272f40}}
 :host([data-movcues-themed]) :where(section){width:min(var(--movcues-theme-width,344px),calc(100vw - 32px))}
+:host([data-movcues-surface-finish="glass"]) section{background-image:var(--movcues-surface-finish)}
 :host([data-movcues-themed]) h2{font-family:var(--movcues-font-heading);font-size:var(--movcues-font-heading-size);font-weight:var(--movcues-font-heading-weight);line-height:var(--movcues-font-heading-line-height)}
 *{box-sizing:border-box}
 [hidden]:not(section){display:none!important}
@@ -725,7 +735,7 @@ input:focus-visible{outline-offset:-2px}
     }
     revokeGuidance() {
       const session = this.session;
-      if (!this.options.guidance || !(session == null ? void 0 : session.conversationId) || !session.token) return;
+      if (!(session == null ? void 0 : session.conversationId) || !session.token) return;
       void fetch(`${this.base}/conversations/${encodeURIComponent(session.conversationId)}/guidance/revoke?${new URLSearchParams({ url: location.href })}`, {
         method: "POST",
         credentials: "omit",

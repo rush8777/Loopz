@@ -33,13 +33,14 @@ const survey = {
   },
 };
 
-async function install(page: Page, esm = false) {
-  const seen = { assets: [] as string[], writes: [] as Array<Record<string, unknown>>, fail: false, pause: Promise.resolve(), eligible: false };
+async function install(page: Page, esm = false, base = "/cdn", core = "sdk.min.js") {
+  const seen = { assets: [] as string[], urls: [] as string[], writes: [] as Array<Record<string, unknown>>, fail: false, pause: Promise.resolve(), eligible: false };
   await page.context().route(`${site}/**`, async route => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith("/cdn/")) {
       const file = url.pathname.split("/").at(-1)!;
       seen.assets.push(file);
+      seen.urls.push(url.pathname + url.search);
       if (file === "sdk-surveys.min.js") {
         await seen.pause;
         if (seen.fail) { await route.abort(); return; }
@@ -62,7 +63,7 @@ async function install(page: Page, esm = false) {
     } else {
       const script = esm
         ? '<script type="module">import {createAnalytics} from "/cdn/sdk.esm.js"; createAnalytics(init);</script>'
-        : '<script src="/cdn/sdk.min.js"></script><script>analytics.init(init);</script>';
+        : `<script src="${base}/${core}"></script><script>analytics.init(init);</script>`;
       await route.fulfill({ contentType: "text/html", body: `<script>const init={siteId:"test",endpoint:location.origin,experiences:{enabled:true}};</script>${script}<main>Host app</main>` });
     }
   });
@@ -106,6 +107,20 @@ test.describe("generated survey bundles", () => {
       await page.evaluate(() => history.pushState({}, "", "/survey-again"));
       await expect(dialog).toBeVisible();
       expect(seen.assets.filter(file => /sdk-surveys|SurveyRuntimeProvider/i.test(file))).toHaveLength(1);
+    });
+  }
+
+  for (const [core, suffix] of [["sdk.js", ""], ["v1.js", ".min"]]) {
+    test(`the versioned CDN path keeps ${core} and its survey siblings together`, async ({ page }) => {
+      const errors: Error[] = [];
+      page.on("pageerror", error => errors.push(error));
+      const seen = await install(page, false, "/cdn/releases/1", core + "?build=stable");
+      seen.eligible = true;
+      await page.goto(`${site}/survey`);
+      await expect(page.getByRole("dialog", { name: "Survey" })).toBeVisible();
+      expect(seen.urls).toContain(`/cdn/releases/1/sdk-experiences${suffix}.js?build=stable`);
+      expect(seen.urls.filter(url => url === `/cdn/releases/1/sdk-surveys${suffix}.js?build=stable`)).toHaveLength(1);
+      expect(errors).toEqual([]);
     });
   }
 
