@@ -28,6 +28,7 @@ export type ScreenObservation = {
 };
 export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "role" | "selectors" | "container"> & {
     parentLabel?: string;
+    destination?: string;
 };
 export type HighlightGrant = {
     page: string;

@@ -10,7 +10,7 @@ export type ScreenObservation = {
     id: string; position?: ReturnType<typeof coarsePosition>; enabled?: boolean; expanded?: boolean; required?: boolean;
   }[];
 };
-export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "role" | "selectors" | "container"> & { parentLabel?: string };
+export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "role" | "selectors" | "container"> & { parentLabel?: string; destination?: string };
 export type HighlightGrant = { page: string; revision: string; target: HighlightTarget; expiresAt: number };
 export type InterfaceReader = {
   capture(policy: ScreenPolicy, signal: AbortSignal): ScreenObservation | null;

@@ -13,6 +13,11 @@ export function resolveHighlightTarget(target: HighlightTarget, signal: AbortSig
     const facts = readStrictSemantics(element, names, true);
     if (!facts || facts.disabled || facts.role !== target.role || facts.label !== target.label ||
       target.container && target.container !== facts.container) return false;
+    if (target.destination) {
+      if (!(element instanceof HTMLAnchorElement)) return false;
+      const url = new URL(element.href);
+      if (url.origin !== location.origin || url.search || url.hash || (url.pathname.replace(/\/$/, "") || "/") !== target.destination) return false;
+    }
     if (!parents.size) return true;
     for (let parent = composedParent(element); parent; parent = composedParent(parent)) {
       if (readStrictSemantics(parent, parents, true)?.label === target.parentLabel) return true;

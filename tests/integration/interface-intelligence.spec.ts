@@ -189,5 +189,42 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await expect(eye).toHaveAttribute("aria-pressed", "false");
   await expect(visitor.locator("[data-movcues-target-highlight]")).toHaveCount(0);
   expect(network.filter(item => item.path.includes("/ticket"))).toHaveLength(2);
+  const pages = `${admin}/knowledge/interface/pages`;
+  const navigationLink = (label: string, destination?: string, selectors: string[] = []) =>
+    ({ id: crypto.randomUUID(), label, role: "link", category: "Navigation", readable: true, destination, selectors, description: "" });
+  async function approvePage(name: string, route: string, elements: object[]) {
+    const registered = await request.post(pages, { headers, data: { name, route, url: siteOrigin + route } });
+    expect(registered.status(), await registered.text()).toBe(201);
+    const { page: { id } } = await registered.json();
+    const { page: { draft, version } } = await (await request.get(`${pages}/${id}`, { headers })).json();
+    const updated = await request.patch(`${pages}/${id}`, { headers, data: { version, draft: { ...draft, elements } } });
+    expect(updated.status(), await updated.text()).toBe(200);
+    const approved = await request.post(`${pages}/${id}/approve`, { headers, data: { version: version + 1 } });
+    expect(approved.status(), await approved.text()).toBe(200);
+  }
+  await approvePage("Billing", "/interface-billing", [navigationLink("Manage subscription")]);
+  await approvePage("Settings", "/interface-settings", [navigationLink("Billing", "/interface-billing")]);
+  const { page: project } = await (await request.get(`${pages}/${pageId}`, { headers })).json();
+  const authorizeLink = await request.patch(`${pages}/${pageId}`, { headers, data: { version: project.version, draft: {
+    ...project.draft, elements: [...project.draft.elements, navigationLink("Workspace settings", "/interface-settings", ['[data-testid="workspace-settings"]'])],
+  } } });
+  expect(authorizeLink.status(), await authorizeLink.text()).toBe(200);
+  const approveLinks = await request.post(`${pages}/${pageId}/approve`, { headers, data: { version: project.version + 1 } });
+  expect(approveLinks.status(), await approveLinks.text()).toBe(200);
+  await visitor.goto(siteOrigin + "/interface-fixture/example?site=" + site.siteId);
+  await visitor.getByRole("button", { name: "Chat with Geo Agent" }).click();
+  await eye.click();
+  await visitor.getByRole("button", { name: "Allow for this page" }).click();
+  await expect(visitor.getByRole("button", { name: "Turn off screen access" })).toHaveAttribute("aria-pressed", "true");
+  await ask("Where can I manage my subscription?");
+  await expect(messages.getByText(/select “Workspace settings” to open Settings.+select “Billing” to open Billing.+look for “Manage subscription”/)).toBeVisible();
+  const before = Date.now();
+  await highlight.last().click();
+  await expect(visitor.locator("[data-movcues-target-highlight]")).toBeAttached();
+  console.info("Navigation highlight end-to-end latency", Date.now() - before);
+  await expect(visitor).toHaveURL(/\/interface-fixture\/example/);
+  await visitor.getByRole("link", { name: "Workspace settings" }).click();
+  await expect(visitor).toHaveURL(/\/interface-settings$/);
+  await expect(visitor.locator("[data-movcues-target-highlight]")).toHaveCount(0);
   await visitor.close();
 });

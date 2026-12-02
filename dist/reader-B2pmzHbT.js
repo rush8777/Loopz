@@ -1,4 +1,4 @@
-import { c as computeElementRole, S as SensitiveElementDetector, b as setRect } from "./module-Drptny-Y.js";
+import { c as computeElementRole, S as SensitiveElementDetector, b as setRect } from "./module-Di8QFe-Y.js";
 const sensitive = new SensitiveElementDetector();
 const excluded = [
   "[data-movcues-private]",
@@ -211,6 +211,11 @@ function resolveHighlightTarget(target, signal, walkInterface2) {
     var _a;
     const facts = readStrictSemantics(element, names, true);
     if (!facts || facts.disabled || facts.role !== target.role || facts.label !== target.label || target.container && target.container !== facts.container) return false;
+    if (target.destination) {
+      if (!(element instanceof HTMLAnchorElement)) return false;
+      const url = new URL(element.href);
+      if (url.origin !== location.origin || url.search || url.hash || (url.pathname.replace(/\/$/, "") || "/") !== target.destination) return false;
+    }
     if (!parents.size) return true;
     for (let parent = composedParent(element); parent; parent = composedParent(parent)) {
       if (((_a = readStrictSemantics(parent, parents, true)) == null ? void 0 : _a.label) === target.parentLabel) return true;
@@ -449,4 +454,4 @@ export {
   readStrictSemantics as r,
   strictSemanticRoute as s
 };
-//# sourceMappingURL=reader-B19TXhfu.js.map
+//# sourceMappingURL=reader-B2pmzHbT.js.map
