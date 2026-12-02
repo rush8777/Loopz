@@ -77,7 +77,20 @@ test("Geo Agent fits a mobile viewport and keeps its chat controls accessible du
   await expect(section.locator(".messages")).toHaveCSS("scrollbar-width", "none");
   await panel.getByRole("button", { name: "New chat" }).click();
   await expect(panel.getByRole("button", { name: "Contact support" })).toBeVisible();
-  await input.press("Escape");
+  const collapseAnimation = await input.evaluate(element => {
+    element.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    const root = element.getRootNode() as ShadowRoot;
+    const launcher = root.querySelector<HTMLElement>(".launcher")!;
+    const animation = launcher.getAnimations().find(item => item.effect?.getTiming().duration === 500);
+    return {
+      panelDisplay: getComputedStyle(root.querySelector("section")!).display,
+      keyframes: (animation?.effect as KeyframeEffect | undefined)?.getKeyframes(),
+      labelAnimations: launcher.querySelector("span")?.getAnimations().length,
+    };
+  });
+  expect(collapseAnimation.panelDisplay).toBe("none");
+  expect(collapseAnimation.keyframes?.map(frame => frame.offset)).toEqual([0, 0.3, 0.8, 1]);
+  expect(collapseAnimation.labelAnimations).toBe(1);
   await expect(launcher).toBeFocused();
   await expect(launcher).toBeVisible();
   await expect(launcher).toHaveAttribute("aria-expanded", "false");

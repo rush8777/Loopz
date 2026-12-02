@@ -33,6 +33,7 @@ svg{display:block;flex:none}
 section{width:min(344px,calc(100vw - 32px));height:min(432px,calc(100vh - 32px));height:min(432px,calc(100dvh - 16px - max(16px,env(safe-area-inset-bottom))));display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;overflow:hidden;background:var(--bg);border:1px solid var(--border);border-radius:var(--movcues-theme-radius,12px);box-shadow:var(--movcues-theme-shadow,0 12px 34px #11182724);transform-origin:bottom right}
 :host([data-side="bottom-left"]) section{transform-origin:bottom left}
 section[hidden]{display:none;opacity:0;transform:translateY(8px) scale(.98);pointer-events:none}
+section[hidden]:not(.preview){transition:none}
 header{display:flex;align-items:center;gap:6px;padding:12px 12px 12px 16px}
 h2{margin:0;min-width:0;flex:1;font-size:18px;font-weight:600;overflow-wrap:anywhere}
 .icon-button{display:grid;place-items:center;flex:none;width:36px;min-height:36px;padding:0;border:0;border-radius:10px;background:transparent;color:var(--muted)}
@@ -95,9 +96,9 @@ function button(text: string, className?: string) {
 
 const iconPaths = {
   chat: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2zM12 11h.01M16 11h.01M8 11h.01",
-  newChat: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2zM12 8v6M9 11h6",
+  newChat: "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z",
   eye: "M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0",
-  collapse: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 15h18m-6-7-3 3-3-3",
+  collapse: "M5 12h14",
   send: "M3.714 3.048a.498.498 0 0 0-.683.627l2.843 7.627a2 2 0 0 1 0 1.396l-2.842 7.627a.498.498 0 0 0 .682.627l18-8.5a.5.5 0 0 0 0-.904zM6 12h16",
   helpful: "M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88ZM7 10v12",
   unhelpful: "M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88ZM17 14V2",
@@ -107,8 +108,9 @@ function setButtonIcon(control: HTMLButtonElement, label: string, icon: keyof ty
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   const path = document.createElementNS(svg.namespaceURI, "path");
   svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", icon === "chat" ? "24" : "20");
-  svg.setAttribute("height", icon === "chat" ? "24" : "20");
+  const size = icon === "chat" ? "24" : icon === "newChat" || icon === "collapse" ? "16" : "20";
+  svg.setAttribute("width", size);
+  svg.setAttribute("height", size);
   svg.setAttribute("fill", "none");
   svg.setAttribute("stroke", "currentColor");
   svg.setAttribute("stroke-width", "1.7");
@@ -408,6 +410,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
   }
 
   private toggle(open: boolean) {
+    this.launcher.getAnimations().forEach(animation => animation.cancel());
+    this.launcher.querySelector("span")?.getAnimations().forEach(animation => animation.cancel());
     if (!open) {
       this.setLauncherExpanded(false);
       this.launcher.focus();
@@ -420,6 +424,21 @@ class GeoAgentWidget implements GeoAgentRuntime {
       if (!this.restored) void this.restore();
       else void this.event("opened");
     } else {
+      if (window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+        const label = this.launcher.querySelector("span");
+        const width = this.launcher.getBoundingClientRect().width;
+        this.launcher.animate([
+          { opacity: 0, width: "52px", borderRadius: "26px", offset: 0, easing: "ease-out" },
+          { opacity: 1, width: "52px", borderRadius: "26px", offset: 0.3, easing: "ease-in-out" },
+          { opacity: 1, width: `${width}px`, borderRadius: "12px", offset: 0.8 },
+          { opacity: 1, width: `${width}px`, borderRadius: "12px", offset: 1 },
+        ].map(frame => ({ ...frame, overflow: "hidden", justifyContent: "flex-start" })), { duration: 500 });
+        label?.animate([
+          { opacity: 0, whiteSpace: "nowrap", flexShrink: "0", offset: 0 },
+          { opacity: 0, whiteSpace: "nowrap", flexShrink: "0", offset: 0.7 },
+          { opacity: 1, whiteSpace: "nowrap", flexShrink: "0", offset: 1 },
+        ], { duration: 500, easing: "linear" });
+      }
       void this.event("closed");
     }
   }
