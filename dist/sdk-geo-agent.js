@@ -594,19 +594,22 @@ section{width:min(344px,calc(100vw - 32px));height:min(432px,calc(100vh - 32px))
 section[hidden]{display:none;opacity:0;transform:translateY(8px) scale(.98);pointer-events:none}
 header{display:flex;align-items:center;gap:6px;padding:12px 12px 12px 16px}
 h2{margin:0;min-width:0;flex:1;font-size:18px;font-weight:600;overflow-wrap:anywhere}
-.icon-button{display:grid;place-items:center;flex:none;width:36px;min-height:36px;padding:0;border:0;background:transparent;color:var(--ink)}
+.icon-button{display:grid;place-items:center;flex:none;width:36px;min-height:36px;padding:0;border:0;border-radius:10px;background:transparent;color:var(--muted)}
 .icon-button:enabled:hover,.suggestions button:enabled:hover{background:var(--surface)}
-.messages{overflow:auto;overscroll-behavior:contain;padding:var(--movcues-theme-spacing,16px);display:flex;flex-direction:column;gap:10px}
+.messages{overflow:auto;overscroll-behavior:contain;scrollbar-width:none;padding:var(--movcues-theme-spacing,16px);display:flex;flex-direction:column;gap:14px}
+.messages::-webkit-scrollbar{display:none}
 .messages p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .suggestions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0}
 .suggestions button{font-size:12px;text-align:start;max-width:100%}
-.question,.response{border-radius:10px;padding:8px 10px}
-.question{align-self:flex-end;max-width:88%;background:var(--surface)}
-.response{align-self:flex-start;max-width:100%;border:1px solid var(--border)}
+.question{align-self:flex-end;max-width:88%;padding:8px 10px;border-radius:10px;background:var(--surface)}
+.response{align-self:flex-start;max-width:100%;font-size:1em;line-height:1.55}
 [data-current-response]:empty::before{content:"";display:block;width:24px;height:14px;background:radial-gradient(circle closest-side,currentColor 94%,transparent) left center/6px 6px repeat-x;opacity:.45}
 .sources{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;font-size:12px;color:var(--muted)}
 .sources a,.sources span{border-radius:4px;border:1px solid var(--border);padding:2px 5px;max-width:100%;overflow-wrap:anywhere}
-.actions{margin-top:7px;display:flex;flex-wrap:wrap;gap:5px}.actions button{font-size:12px}
+.actions{margin-top:6px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}.actions button{font-size:12px}
+.actions .rating{width:32px;min-height:32px;color:var(--muted)}
+.actions .rating:enabled:hover{background:var(--surface);color:var(--ink)}
+.actions .rating[aria-pressed="true"]{color:var(--brand);background:var(--surface);box-shadow:none}
 [aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--brand)}
 footer{padding:4px 16px 10px}
 form{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--border);padding-bottom:4px}
@@ -647,11 +650,13 @@ input:focus-visible{outline-offset:-2px}
     return element;
   }
   const iconPaths = {
-    chat: "M20 13a2 2 0 0 1-2 2h-7l-5 4v-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2zM8 10h.01M12 10h.01M16 10h.01",
-    newChat: "M12 7v10m-5-5h10",
-    eye: "M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
-    collapse: "m6 9 6 6 6-6",
-    send: "m21 3-7 18-4-7-7-4 18-7ZM10 14l5-5"
+    chat: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2zM12 11h.01M16 11h.01M8 11h.01",
+    newChat: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2zM12 8v6M9 11h6",
+    eye: "M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0",
+    collapse: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 15h18m-6-7-3 3-3-3",
+    send: "M3.714 3.048a.498.498 0 0 0-.683.627l2.843 7.627a2 2 0 0 1 0 1.396l-2.842 7.627a.498.498 0 0 0 .682.627l18-8.5a.5.5 0 0 0 0-.904zM6 12h16",
+    helpful: "M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88ZM7 10v12",
+    unhelpful: "M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88ZM17 14V2"
   };
   function setButtonIcon(control, label, icon) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1339,7 +1344,8 @@ input:focus-visible{outline-offset:-2px}
               actions.append(guide);
             }
             for (const [value, label] of [["helpful", "Helpful"], ["unhelpful", "Unhelpful"]]) {
-              const rating = button(label);
+              const rating = button("", "icon-button rating");
+              setButtonIcon(rating, label, value);
               rating.setAttribute("aria-pressed", String(turn.feedback === value));
               rating.addEventListener("click", () => void this.feedback(turn, value));
               actions.append(rating);

@@ -54,7 +54,8 @@ test("Geo Agent fits a mobile viewport and keeps its chat controls accessible du
   await expect(launcher).toHaveAttribute("inert", "");
   await expect(launcher).toBeHidden();
   await expect(section).toHaveCSS("opacity", "1");
-  await expect(section.locator(".guidance")).toBeHidden();
+  await expect(section.locator(".guidance").first()).toBeHidden();
+  await expect(section.locator(".guidance").last()).toBeHidden();
   const box = (await panel.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.y).toBeGreaterThanOrEqual(0);
@@ -71,6 +72,9 @@ test("Geo Agent fits a mobile viewport and keeps its chat controls accessible du
   await expect(panel.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await panel.getByRole("button", { name: "Billing help" }).click();
   await expect(panel.getByText(answer.message, { exact: true }).first()).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Helpful", exact: true }).locator("svg")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Unhelpful", exact: true }).locator("svg")).toBeVisible();
+  await expect(section.locator(".messages")).toHaveCSS("scrollbar-width", "none");
   await panel.getByRole("button", { name: "New chat" }).click();
   await expect(panel.getByRole("button", { name: "Contact support" })).toBeVisible();
   await input.press("Escape");
