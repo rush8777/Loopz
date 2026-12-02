@@ -1,4 +1,4 @@
-import { c as computeElementRole, S as SensitiveElementDetector } from "./module-KX49lAQ1.js";
+import { c as computeElementRole, S as SensitiveElementDetector, b as setRect } from "./module-Drptny-Y.js";
 const sensitive = new SensitiveElementDetector();
 const excluded = [
   "[data-movcues-private]",
@@ -202,6 +202,100 @@ function strictSemanticRoute({ pathname }, approvedPaths) {
 function isApprovedSemanticAttribute(attribute, value, approvedValues) {
   return ["data-testid", "data-qa", "data-movcues-target"].includes(attribute) && /^[a-z][a-z-]{0,29}$/i.test(value) && !sensitiveText.test(value) && approvedValues.has(value);
 }
+const trustedSelector = /^\[data-(?:qa|testid|movcues-target)="[a-z][a-z-]{0,29}"\]$/i;
+function resolveHighlightTarget(target, signal, walkInterface2) {
+  if (signal.aborted || target.selectors.some((selector) => !trustedSelector.test(selector))) return null;
+  const names = /* @__PURE__ */ new Set([target.label]);
+  const parents = new Set(target.parentLabel ? [target.parentLabel] : []);
+  function matches(element) {
+    var _a;
+    const facts = readStrictSemantics(element, names, true);
+    if (!facts || facts.disabled || facts.role !== target.role || facts.label !== target.label || target.container && target.container !== facts.container) return false;
+    if (!parents.size) return true;
+    for (let parent = composedParent(element); parent; parent = composedParent(parent)) {
+      if (((_a = readStrictSemantics(parent, parents, true)) == null ? void 0 : _a.label) === target.parentLabel) return true;
+    }
+    return false;
+  }
+  const exact = /* @__PURE__ */ new Set();
+  for (const selector of target.selectors) {
+    const elements = document.querySelectorAll(selector);
+    if (elements.length > 1 || elements.length === 1 && !matches(elements[0])) return null;
+    if (elements.length === 1) exact.add(elements[0]);
+  }
+  if (exact.size) return exact.size === 1 ? [...exact][0] : null;
+  const matchesByMeaning = [];
+  const complete = walkInterface2((element) => {
+    if (matchesByMeaning.length < 2 && matches(element)) matchesByMeaning.push(element);
+  }, signal);
+  return complete && matchesByMeaning.length === 1 ? matchesByMeaning[0] : null;
+}
+function showInterfaceHighlight(target, color, signal, onEnd, walkInterface2) {
+  const element = resolveHighlightTarget(target, signal, walkInterface2);
+  if (!element) return false;
+  const host = document.createElement("div");
+  host.dataset.movcuesTargetHighlight = "";
+  host.dataset.private = "";
+  host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483646;pointer-events:none";
+  const root = host.attachShadow({ mode: "open" });
+  const outline = document.createElement("div");
+  outline.style.cssText = "position:fixed;pointer-events:none;border-radius:4px;outline:2px solid #2563eb;outline-offset:4px";
+  if (/^#[\da-f]{6}$/i.test(color)) outline.style.outlineColor = color;
+  root.append(outline);
+  document.body.append(host);
+  const listeners = new AbortController();
+  let frame = 0;
+  const stop = () => {
+    listeners.abort();
+    window.clearInterval(timer);
+    window.cancelAnimationFrame(frame);
+    signal.removeEventListener("abort", stop);
+    host.remove();
+  };
+  const finish = (reason) => {
+    stop();
+    onEnd(reason);
+  };
+  const reposition = () => {
+    frame = 0;
+    if (!element.isConnected) {
+      finish("missing");
+      return;
+    }
+    const rect2 = element.getBoundingClientRect();
+    if (rect2.width <= 0 || rect2.height <= 0) {
+      finish("missing");
+      return;
+    }
+    setRect(outline, rect2.left, rect2.top, rect2.width, rect2.height);
+  };
+  const update = () => {
+    if (!frame) frame = window.requestAnimationFrame(reposition);
+  };
+  window.addEventListener("scroll", update, { capture: true, passive: true, signal: listeners.signal });
+  window.addEventListener("resize", update, { signal: listeners.signal });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") finish("dismissed");
+  }, { signal: listeners.signal });
+  const timer = window.setInterval(() => {
+    if (resolveHighlightTarget(target, signal, walkInterface2) !== element) {
+      finish("missing");
+      return;
+    }
+    update();
+  }, 500);
+  signal.addEventListener("abort", stop, { once: true });
+  const rect = element.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) {
+    stop();
+    return false;
+  }
+  if (rect.bottom <= 0 || rect.top >= innerHeight || rect.right <= 0 || rect.left >= innerWidth) {
+    element.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+  }
+  reposition();
+  return true;
+}
 function coarsePosition(element) {
   const rect = element.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0 || rect.right <= 0 || rect.bottom <= 0 || rect.top >= window.innerHeight || rect.left >= window.innerWidth) return void 0;
@@ -247,6 +341,9 @@ function walkInterface(visit, signal, root = document, start = performance.now()
   return !signal.aborted;
 }
 const reader = {
+  highlight(target, color, signal, onEnd) {
+    return showInterfaceHighlight(target, color, signal, onEnd, walkInterface);
+  },
   capture(policy, signal) {
     const startPath = location.pathname;
     if (!matchesScreenPage(policy.page, startPath) || signal.aborted) return null;
@@ -352,4 +449,4 @@ export {
   readStrictSemantics as r,
   strictSemanticRoute as s
 };
-//# sourceMappingURL=reader-DZqYxs3e.js.map
+//# sourceMappingURL=reader-B19TXhfu.js.map

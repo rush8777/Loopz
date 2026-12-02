@@ -1,4 +1,4 @@
-import type { InterfaceReader, ScreenObservation } from "../interfaceKnowledge/types";
+import type { HighlightGrant, InterfaceReader, ScreenObservation } from "../interfaceKnowledge/types";
 export type ScreenAvailability = {
     page: string;
     revision: string;
@@ -21,6 +21,8 @@ export declare class ScreenAccess {
     private request;
     enable(credential: ScreenCredential, url: string): Promise<void>;
     clear(forget?: boolean): void;
+    authorizeHighlight(actionId: string, identityToken: string | null | undefined, signal: AbortSignal): Promise<HighlightGrant | undefined>;
+    reader(): Promise<InterfaceReader | null>;
     capture(requestId: string, credential: ScreenCredential, sendSignal: AbortSignal): Promise<{
         snapshot: ScreenObservation & {
             ticket: string;

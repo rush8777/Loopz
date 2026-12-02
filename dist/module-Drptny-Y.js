@@ -5003,22 +5003,22 @@ function currentPagePath() {
 }
 const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-C2DTucKb.js")).surveyRuntime;
 const bundledRuntimeProviders = {
-  loadInterfaceScan: async () => (await import("./scan-CU3m7QRH.js")).scanner,
+  loadInterfaceScan: async () => (await import("./scan-BBoIM1EB.js")).scanner,
   experiences: {
     createLoader: (apiBase, siteId, session, trackEvent, geoAgent) => new ExperienceLoader(apiBase, siteId, session, trackEvent, geoAgent, async () => {
-      const { createGeoGuidance, mountGeoAgent } = await import("./widget-4v1ZhJoH.js");
+      const { createGeoGuidance, mountGeoAgent } = await import("./widget-BPZVWLnA.js");
       return { mount: (delivery, options) => mountGeoAgent(delivery, {
         ...options,
-        loadInterfaceReader: async () => (await import("./reader-DZqYxs3e.js").then((n) => n.g)).reader
+        loadInterfaceReader: async () => (await import("./reader-B19TXhfu.js").then((n) => n.g)).reader
       }), createGuidance: createGeoGuidance };
     }, loadSurveyRenderer)
   },
   loadEditor: async () => {
-    const { EditorModeController } = await import("./EditorModeController-C9XI5eq4.js");
+    const { EditorModeController } = await import("./EditorModeController-CpCV-Zae.js");
     return { createController: (apiBase) => new EditorModeController(apiBase, loadSurveyRenderer, async () => {
       const [{ SurveyEditor }, { applySurveyAiProposal, surveyAiContext }] = await Promise.all([
-        import("./SurveyEditor-B-FJKV7a.js"),
-        import("./SurveyAiEditing-DyPEg966.js")
+        import("./SurveyEditor-BvkBHcsc.js"),
+        import("./SurveyAiEditing-DHhFguNk.js")
       ]);
       return { SurveyEditor, applySurveyAiProposal, surveyAiContext };
     }) };
@@ -5044,45 +5044,46 @@ function createAnalytics(config) {
   return analytics;
 }
 export {
-  storeEditorContinuation as A,
-  safeScopedBuilderCss as B,
+  matchesGuideRoute as A,
+  storeEditorContinuation as B,
   ChecklistRenderer as C,
-  BUILDER_ALLOWED_TAGS as D,
+  safeScopedBuilderCss as D,
   ExperienceRenderer as E,
-  BUILDER_SURVEY_INPUT_TAGS as F,
-  BUILDER_ALLOWED_ATTRIBUTES as G,
-  builderInputTypeIsSafe as H,
-  ordinaryButtonActionErrors as I,
-  Analytics2 as J,
-  createAnalytics as K,
+  BUILDER_ALLOWED_TAGS as F,
+  BUILDER_SURVEY_INPUT_TAGS as G,
+  BUILDER_ALLOWED_ATTRIBUTES as H,
+  builderInputTypeIsSafe as I,
+  ordinaryButtonActionErrors as J,
+  Analytics2 as K,
+  createAnalytics as L,
   ORDINARY_ACTION_ID_PATTERN as O,
   RouteObserver as R,
   SensitiveElementDetector as S,
   applyThemeStyles as a,
-  setChecklistProgress as b,
+  setRect as b,
   computeElementRole as c,
-  surveyBundleUrl as d,
-  computeElementLabel as e,
-  findTarget as f,
-  builderLinkUrlIsSafe as g,
-  builderImageUrlIsSafe as h,
+  setChecklistProgress as d,
+  surveyBundleUrl as e,
+  computeElementLabel as f,
+  findTarget as g,
+  builderLinkUrlIsSafe as h,
   isGuideDefinition as i,
-  sanitizeBuilderHtml as j,
-  exchangeEditorSession as k,
+  builderImageUrlIsSafe as j,
+  sanitizeBuilderHtml as k,
   loadSdkBundle as l,
-  clearEditorContinuation as m,
-  isChecklistDefinition as n,
-  ordinaryButtonActionsFor as o,
-  EXPERIENCE_PRESETS as p,
-  authoringThemeSnapshot as q,
+  exchangeEditorSession as m,
+  clearEditorContinuation as n,
+  isChecklistDefinition as o,
+  ordinaryButtonActionsFor as p,
+  EXPERIENCE_PRESETS as q,
   resolvedTheme as r,
   sdkBundleUrl as s,
-  guideStepRequiresTarget as t,
-  guideInteractionTarget as u,
-  matchesGuideTargetPage as v,
-  readEditorContinuation as w,
-  getGuideStepPattern as x,
-  guideStepConfigurationErrors as y,
-  matchesGuideRoute as z
+  authoringThemeSnapshot as t,
+  guideStepRequiresTarget as u,
+  guideInteractionTarget as v,
+  matchesGuideTargetPage as w,
+  readEditorContinuation as x,
+  getGuideStepPattern as y,
+  guideStepConfigurationErrors as z
 };
-//# sourceMappingURL=module-KX49lAQ1.js.map
+//# sourceMappingURL=module-Drptny-Y.js.map

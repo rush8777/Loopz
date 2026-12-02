@@ -90,9 +90,9 @@
       this.available = availability;
       this.onChange();
     }
-    async request(credential, anchor, method, body, ticket = false, signal) {
+    async request(credential, anchor, method, body, ticket = false, signal, actionPath) {
       const suffix = ticket ? "/ticket" : "";
-      return fetch(`${this.base}/conversations/${encodeURIComponent(credential.conversationId)}/screen-access${suffix}?${new URLSearchParams({ url: anchor })}`, {
+      return fetch(`${this.base}/conversations/${encodeURIComponent(credential.conversationId)}${actionPath ?? "/screen-access" + suffix}?${new URLSearchParams({ url: anchor })}`, {
         method,
         credentials: "omit",
         headers: { Authorization: `Bearer ${credential.token}`, "Content-Type": "application/json" },
@@ -132,6 +132,26 @@
       });
       this.onChange();
     }
+    async authorizeHighlight(actionId, identityToken, signal) {
+      var _a;
+      const grant = this.grant;
+      if (!grant || this.state !== "enabled") return;
+      const response = await this.request(
+        grant,
+        grant.anchor,
+        "POST",
+        { actionId, consent: grant.consent, identityToken: identityToken ?? void 0 },
+        false,
+        AbortSignal.any([signal, this.pending.signal, AbortSignal.timeout(5e3)]),
+        "/highlight"
+      );
+      if (!response.ok || signal.aborted || this.grant !== grant || this.state !== "enabled") return;
+      const policy = await response.json();
+      if (policy.revision === ((_a = this.available) == null ? void 0 : _a.revision) && policy.page === this.available.page && policy.expiresAt > Date.now()) return policy;
+    }
+    reader() {
+      return this.loadReader ? this.loadReader() : loadSdkBundle(sdkBundleUrl("interface"), () => window.__movcuesInterfaceReader__, "interface reader", { timeoutMs: 4e3 });
+    }
     async capture(requestId, credential, sendSignal) {
       const grant = this.grant;
       if (!grant) return;
@@ -147,7 +167,7 @@
           return;
         }
         const data = await response.json();
-        const reader = this.loadReader ? await this.loadReader() : await loadSdkBundle(sdkBundleUrl("interface"), () => window.__movcuesInterfaceReader__, "interface reader", { timeoutMs: 4e3 });
+        const reader = await this.reader();
         if (signal.aborted || this.grant !== grant || grant.url !== location.href || !reader) return;
         const start = performance.now();
         const snapshot = reader.capture(data.policy, signal);
@@ -163,8 +183,11 @@
   function completedActions(value) {
     if (!Array.isArray(value)) return [];
     return value.slice(0, 4).flatMap((action) => {
-      if (!action || typeof action !== "object" || Object.keys(action).length !== 4 || action.type !== "start_guide" || action.label !== "Guide me" || typeof action.actionId !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(action.actionId) || !Number.isSafeInteger(action.expiresAt) || action.expiresAt <= 0) return [];
-      return [{ type: "start_guide", actionId: action.actionId, label: "Guide me", expiresAt: action.expiresAt }];
+      if (!action || typeof action !== "object" || Object.keys(action).length !== 4 || typeof action.actionId !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(action.actionId) || !Number.isSafeInteger(action.expiresAt) || action.expiresAt <= 0) return [];
+      const base = { actionId: action.actionId, expiresAt: action.expiresAt };
+      if (action.type === "start_guide" && action.label === "Guide me") return [{ ...base, type: "start_guide", label: "Guide me" }];
+      if (action.type === "highlight_element" && action.label === "Show me where") return [{ ...base, type: "highlight_element", label: "Show me where" }];
+      return [];
     }).slice(0, 1);
   }
   const controlNames = {
@@ -762,6 +785,7 @@ input:focus-visible{outline-offset:-2px}
       this.guidance = { state: "idle" };
       this.acceptedActions = /* @__PURE__ */ new Set();
       this.actionPending = false;
+      this.highlightVisible = false;
       this.hasStartedGuidance = false;
       this.announcement = create("span");
       this.input = create("input");
@@ -932,6 +956,7 @@ input:focus-visible{outline-offset:-2px}
     renderScreen() {
       if (this.destroyed) return;
       const state = this.screen.state;
+      if (state !== "enabled") this.endHighlight();
       const label = state === "unavailable" ? "Screen access unavailable" : state === "enabled" ? "Turn off screen access" : "Turn on screen access";
       this.screenButton.disabled = this.screenBusy || state === "unavailable";
       this.screenButton.setAttribute("aria-label", label);
@@ -978,6 +1003,7 @@ input:focus-visible{outline-offset:-2px}
     destroy(clearPersistence = false) {
       var _a;
       this.destroyed = true;
+      this.endHighlight();
       this.screen.clear(true);
       this.lifecycle.abort();
       (_a = this.pending) == null ? void 0 : _a.controller.abort();
@@ -1204,6 +1230,7 @@ input:focus-visible{outline-offset:-2px}
       if (this.destroyed) return;
       const wasLive = guidanceLive(this.guidance.state);
       this.guidance = status;
+      if (guidanceLive(status.state)) this.endHighlight();
       this.renderGuidance();
       this.render();
       this.updateControls();
@@ -1260,7 +1287,94 @@ input:focus-visible{outline-offset:-2px}
         });
         this.guidancePanel.append(cancel);
       }
+      if (this.highlightVisible) {
+        const dismiss = button("Dismiss highlight");
+        dismiss.addEventListener("click", () => this.endHighlight());
+        this.guidancePanel.append(dismiss);
+      }
       this.guidancePanel.hidden = !this.guidancePanel.childElementCount;
+    }
+    endHighlight() {
+      if (!this.highlight) return;
+      this.highlight.abort();
+      this.highlight = void 0;
+      this.highlightVisible = false;
+      if (!this.destroyed) this.renderGuidance();
+    }
+    async startHighlight(action) {
+      var _a, _b;
+      if (this.actionPending || guidanceLive(this.guidance.state) || this.destroyed) return;
+      if (action.expiresAt <= Date.now()) {
+        this.setStatus("This recommendation expired. Ask again.");
+        return;
+      }
+      if (this.screen.state !== "enabled") {
+        this.setStatus("Turn on screen access to highlight this control.");
+        return;
+      }
+      this.endHighlight();
+      const controller = new AbortController();
+      this.highlight = controller;
+      this.actionPending = true;
+      this.setStatus("Finding the control…");
+      this.render();
+      const unavailable = () => {
+        this.endHighlight();
+        this.setStatus("I couldn’t locate that control on this page. It may have moved or become unavailable.");
+      };
+      try {
+        const accept = async () => {
+          var _a2, _b2;
+          return this.screen.authorizeHighlight(
+            action.actionId,
+            await ((_b2 = (_a2 = this.options).identityToken) == null ? void 0 : _b2.call(_a2)),
+            controller.signal
+          );
+        };
+        const policy = await accept();
+        if (controller.signal.aborted) return;
+        if (!policy) {
+          unavailable();
+          return;
+        }
+        const reader = await this.screen.reader();
+        if (controller.signal.aborted || this.screen.state !== "enabled" || Date.now() >= policy.expiresAt) return;
+        const themeColor = ((_a = this.delivery.configuration.theme) == null ? void 0 : _a.colors.primary) ?? this.delivery.configuration.appearance.brandColor;
+        const shown = (_b = reader == null ? void 0 : reader.highlight) == null ? void 0 : _b.call(reader, policy.target, themeColor, controller.signal, (reason) => {
+          if (reason === "missing") unavailable();
+          else this.endHighlight();
+        });
+        if (!shown) {
+          unavailable();
+          return;
+        }
+        this.highlightVisible = true;
+        this.renderGuidance();
+        this.setStatus("Control highlighted.");
+        const expires = window.setTimeout(() => this.endHighlight(), Math.max(0, policy.expiresAt - Date.now()));
+        let validating = false;
+        const revalidate = window.setInterval(async () => {
+          if (validating) return;
+          validating = true;
+          try {
+            if (!await accept() && !controller.signal.aborted) unavailable();
+          } catch {
+            if (!controller.signal.aborted) unavailable();
+          } finally {
+            validating = false;
+          }
+        }, 5e3);
+        controller.signal.addEventListener("abort", () => {
+          window.clearTimeout(expires);
+          window.clearInterval(revalidate);
+        }, { once: true });
+      } catch {
+        if (!controller.signal.aborted) unavailable();
+      } finally {
+        if (!this.highlightVisible && this.highlight === controller) this.endHighlight();
+        this.actionPending = false;
+        if (!this.destroyed) this.render();
+      }
     }
     async startGuidance(action, replace = false) {
       if (this.actionPending || guidanceLive(this.guidance.state) || !this.options.guidance) return;
@@ -1335,7 +1449,15 @@ input:focus-visible{outline-offset:-2px}
         if (!this.options.preview && (turn.answer || turn.error)) {
           const actions = create("div", void 0, "actions");
           if (turn.answer) {
-            if (this.options.guidance) for (const action of completedActions(turn.answer.actions)) {
+            for (const action of completedActions(turn.answer.actions)) {
+              if (action.type === "highlight_element") {
+                const show = button(action.expiresAt <= Date.now() ? "Highlight expired" : action.label, "guide-action");
+                show.disabled = action.expiresAt <= Date.now() || this.actionPending || guidanceLive(this.guidance.state);
+                show.addEventListener("click", () => void this.startHighlight(action));
+                actions.append(show);
+                continue;
+              }
+              if (!this.options.guidance) continue;
               if (this.acceptedActions.has(action.actionId) || this.guidance.messageId === turn.answer.messageId) continue;
               const expired = action.expiresAt <= Date.now();
               const guide = button(expired ? "Guide recommendation expired" : action.label, "guide-action");

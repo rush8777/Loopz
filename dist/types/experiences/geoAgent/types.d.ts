@@ -61,6 +61,12 @@ export interface GuideRecommendationAction {
     label: "Guide me";
     expiresAt: number;
 }
+export interface HighlightRecommendationAction {
+    type: "highlight_element";
+    actionId: string;
+    label: "Show me where";
+    expiresAt: number;
+}
 export type GuidanceStart = {
     actionId: string;
     conversationId: string;

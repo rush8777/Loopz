@@ -121,7 +121,7 @@ function restoreProperty(style: CSSStyleDeclaration, property: string, captured:
   else style.removeProperty(property);
 }
 
-function setRect(element: HTMLElement, left: number, top: number, width: number, height: number): void {
+export function setRect(element: HTMLElement, left: number, top: number, width: number, height: number): void {
   element.style.left = `${left}px`;
   element.style.top = `${top}px`;
   element.style.width = `${width}px`;

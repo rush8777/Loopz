@@ -1,2 +1,2 @@
-import type { GuideRecommendationAction } from "./types";
-export declare function completedActions(value: unknown): GuideRecommendationAction[];
+import type { GuideRecommendationAction, HighlightRecommendationAction } from "./types";
+export declare function completedActions(value: unknown): (GuideRecommendationAction | HighlightRecommendationAction)[];

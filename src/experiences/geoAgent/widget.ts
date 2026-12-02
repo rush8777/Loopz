@@ -2,7 +2,7 @@ import { ScreenAccess, type ScreenAvailability } from "./screenAccess";
 import { completedActions } from "./actions";
 import { applyThemeStyles } from "../runtime/ThemeStyles";
 export { createGeoGuidance } from "../runtime/GeoGuidance";
-import type { DeliveredGeoAgent, GeoAgentMountOptions, GeoAgentRuntime, GuideRecommendationAction, GuidanceStatus } from "./types";
+import type { DeliveredGeoAgent, GeoAgentMountOptions, GeoAgentRuntime, GuideRecommendationAction, HighlightRecommendationAction, GuidanceStatus } from "./types";
 
 interface Citation { documentId: string; title: string; url: string | null }
 interface Answer { schemaVersion: number; messageId: string; message: string; citations: Citation[]; actions?: unknown }
@@ -200,6 +200,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private conflict?: GuideRecommendationAction;
   private acceptedActions = new Set<string>();
   private actionPending = false;
+  private highlight?: AbortController;
+  private highlightVisible = false;
   private hasStartedGuidance = false;
   private announcement = create("span");
   private input = create("input");
@@ -354,6 +356,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private renderScreen() {
     if (this.destroyed) return;
     const state = this.screen.state;
+    if (state !== "enabled") this.endHighlight();
     const label = state === "unavailable" ? "Screen access unavailable" : state === "enabled" ? "Turn off screen access" : "Turn on screen access";
     this.screenButton.disabled = this.screenBusy || state === "unavailable";
     this.screenButton.setAttribute("aria-label", label);
@@ -393,6 +396,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
 
   destroy(clearPersistence = false) {
     this.destroyed = true;
+    this.endHighlight();
     this.screen.clear(true);
     this.lifecycle.abort();
     this.pending?.controller.abort();
@@ -603,6 +607,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     if (this.destroyed) return;
     const wasLive = guidanceLive(this.guidance.state);
     this.guidance = status;
+    if (guidanceLive(status.state)) this.endHighlight();
     this.renderGuidance();
     this.render();
     this.updateControls();
@@ -648,7 +653,72 @@ class GeoAgentWidget implements GeoAgentRuntime {
       cancel.addEventListener("click", () => this.options.guidance?.cancel());
       this.guidancePanel.append(cancel);
     }
+    if (this.highlightVisible) {
+      const dismiss = button("Dismiss highlight");
+      dismiss.addEventListener("click", () => this.endHighlight());
+      this.guidancePanel.append(dismiss);
+    }
     this.guidancePanel.hidden = !this.guidancePanel.childElementCount;
+  }
+
+  private endHighlight() {
+    if (!this.highlight) return;
+    this.highlight.abort();
+    this.highlight = undefined;
+    this.highlightVisible = false;
+    if (!this.destroyed) this.renderGuidance();
+  }
+
+  private async startHighlight(action: HighlightRecommendationAction) {
+    if (this.actionPending || guidanceLive(this.guidance.state) || this.destroyed) return;
+    if (action.expiresAt <= Date.now()) { this.setStatus("This recommendation expired. Ask again."); return; }
+    if (this.screen.state !== "enabled") { this.setStatus("Turn on screen access to highlight this control."); return; }
+    this.endHighlight();
+    const controller = new AbortController();
+    this.highlight = controller;
+    this.actionPending = true;
+    this.setStatus("Finding the control…");
+    this.render();
+    const unavailable = () => {
+      this.endHighlight();
+      this.setStatus("I couldn’t locate that control on this page. It may have moved or become unavailable.");
+    };
+    try {
+      const accept = async () => this.screen.authorizeHighlight(action.actionId,
+        await this.options.identityToken?.(), controller.signal);
+      const policy = await accept();
+      if (controller.signal.aborted) return;
+      if (!policy) { unavailable(); return; }
+      const reader = await this.screen.reader();
+      if (controller.signal.aborted || this.screen.state !== "enabled" || Date.now() >= policy.expiresAt) return;
+      const themeColor = this.delivery.configuration.theme?.colors.primary ?? this.delivery.configuration.appearance.brandColor;
+      const shown = reader?.highlight?.(policy.target, themeColor, controller.signal, reason => {
+        if (reason === "missing") unavailable();
+        else this.endHighlight();
+      });
+      if (!shown) { unavailable(); return; }
+      this.highlightVisible = true;
+      this.renderGuidance();
+      this.setStatus("Control highlighted.");
+      const expires = window.setTimeout(() => this.endHighlight(), Math.max(0, policy.expiresAt - Date.now()));
+      let validating = false;
+      const revalidate = window.setInterval(async () => {
+        if (validating) return;
+        validating = true;
+        try { if (!await accept() && !controller.signal.aborted) unavailable(); }
+        catch { if (!controller.signal.aborted) unavailable(); }
+        finally { validating = false; }
+      }, 5000);
+      controller.signal.addEventListener("abort", () => {
+        window.clearTimeout(expires);
+        window.clearInterval(revalidate);
+      }, { once: true });
+    } catch { if (!controller.signal.aborted) unavailable(); }
+    finally {
+      if (!this.highlightVisible && this.highlight === controller) this.endHighlight();
+      this.actionPending = false;
+      if (!this.destroyed) this.render();
+    }
   }
 
   private async startGuidance(action: GuideRecommendationAction, replace = false) {
@@ -713,7 +783,15 @@ class GeoAgentWidget implements GeoAgentRuntime {
       if (!this.options.preview && (turn.answer || turn.error)) {
         const actions = create("div", undefined, "actions");
         if (turn.answer) {
-          if (this.options.guidance) for (const action of completedActions(turn.answer.actions)) {
+          for (const action of completedActions(turn.answer.actions)) {
+            if (action.type === "highlight_element") {
+              const show = button(action.expiresAt <= Date.now() ? "Highlight expired" : action.label, "guide-action");
+              show.disabled = action.expiresAt <= Date.now() || this.actionPending || guidanceLive(this.guidance.state);
+              show.addEventListener("click", () => void this.startHighlight(action));
+              actions.append(show);
+              continue;
+            }
+            if (!this.options.guidance) continue;
             if (this.acceptedActions.has(action.actionId) || this.guidance.messageId === turn.answer.messageId) continue;
             const expired = action.expiresAt <= Date.now();
             const guide = button(expired ? "Guide recommendation expired" : action.label, "guide-action");

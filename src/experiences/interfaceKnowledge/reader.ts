@@ -1,3 +1,4 @@
+import { showInterfaceHighlight } from "./highlight";
 import { composedParent, readStrictSemantics } from "../../dom/StrictSemantics";
 import { coarsePosition } from "./geometry";
 import type { InterfaceReader, ScreenPolicy, ScreenObservation } from "./types";
@@ -43,6 +44,7 @@ export function walkInterface(visit: (node: Element) => void, signal: AbortSigna
 }
 
 export const reader: InterfaceReader = {
+  highlight(target, color, signal, onEnd) { return showInterfaceHighlight(target, color, signal, onEnd, walkInterface); },
   capture(policy: ScreenPolicy, signal: AbortSignal) {
     const startPath = location.pathname;
     if (!matchesScreenPage(policy.page, startPath) || signal.aborted) return null;

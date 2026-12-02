@@ -26,8 +26,18 @@ export type ScreenObservation = {
         required?: boolean;
     }[];
 };
+export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "role" | "selectors" | "container"> & {
+    parentLabel?: string;
+};
+export type HighlightGrant = {
+    page: string;
+    revision: string;
+    target: HighlightTarget;
+    expiresAt: number;
+};
 export type InterfaceReader = {
     capture(policy: ScreenPolicy, signal: AbortSignal): ScreenObservation | null;
+    highlight?(target: HighlightTarget, color: string, signal: AbortSignal, onEnd: (reason: "dismissed" | "missing") => void): boolean;
 };
 export type ScanRuntime = {
     start(apiBase: string, token: string): Promise<{

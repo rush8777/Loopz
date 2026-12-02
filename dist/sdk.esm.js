@@ -1,6 +1,6 @@
-import { J, K } from "./module-CFIl8qfL.js";
+import { K, L } from "./module-Drptny-Y.js";
 export {
-  J as Analytics,
-  K as createAnalytics
+  K as Analytics,
+  L as createAnalytics
 };
 //# sourceMappingURL=sdk.esm.js.map
