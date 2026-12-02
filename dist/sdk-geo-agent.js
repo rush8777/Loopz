@@ -187,6 +187,7 @@
       const base = { actionId: action.actionId, expiresAt: action.expiresAt };
       if (action.type === "start_guide" && action.label === "Guide me") return [{ ...base, type: "start_guide", label: "Guide me" }];
       if (action.type === "highlight_element" && action.label === "Show me where") return [{ ...base, type: "highlight_element", label: "Show me where" }];
+      if (action.type === "start_task" && action.label === "Guide me through this") return [{ ...base, type: "start_task", label: "Guide me through this" }];
       return [];
     }).slice(0, 1);
   }
@@ -776,6 +777,7 @@ input:focus-visible{outline-offset:-2px}
   }
   class GeoAgentWidget {
     constructor(delivery, options) {
+      var _a;
       this.delivery = delivery;
       this.options = options;
       this.host = create("div");
@@ -807,13 +809,23 @@ input:focus-visible{outline-offset:-2px}
       this.opening = false;
       this.destroyed = false;
       const { appearance, persistence } = delivery.configuration;
-      this.storageKey = !options.preview && persistence === "tab" ? `movcues:geo-agent:${JSON.stringify([options.siteId, delivery.id, delivery.versionId, options.ownerKey])}` : null;
+      const scope = JSON.stringify([options.siteId, delivery.id, delivery.versionId, options.ownerKey]);
+      this.storageKey = !options.preview && persistence === "tab" ? "movcues:geo-agent:" + scope : null;
+      this.taskKey = !options.preview ? "movcues:geo-task:" + scope : null;
       this.base = `${options.apiBase.replace(/\/$/, "")}/public/sites/${encodeURIComponent(options.siteId)}/geo-agent/${encodeURIComponent(delivery.id)}`;
       this.screen = new ScreenAccess(this.base, () => this.renderScreen(), options.loadInterfaceReader);
       try {
         if (this.storageKey) {
           const data = JSON.parse(sessionStorage.getItem(this.storageKey) ?? "null");
           if (data && typeof data.token === "string") this.session = data;
+        }
+        if (this.taskKey) {
+          const saved = JSON.parse(sessionStorage.getItem(this.taskKey) ?? "null");
+          if ((saved == null ? void 0 : saved.task.expiresAt) > Date.now() && ((_a = saved.session) == null ? void 0 : _a.conversationId) && usable(saved.session)) {
+            this.task = saved.task;
+            this.session = saved.session;
+            this.armTaskExpiry();
+          } else if (saved) sessionStorage.removeItem(this.taskKey);
         }
       } catch {
       }
@@ -984,13 +996,29 @@ input:focus-visible{outline-offset:-2px}
         this.screenButton.focus();
       }
     }
+    hasAdaptiveTask() {
+      return Boolean(this.task);
+    }
     screenRouteChanged() {
+      var _a;
+      if (this.task && (this.taskRoute === location.href || this.taskArrival === location.href)) return;
       this.screen.clear(true);
       this.screenNotice.hidden = true;
       this.restored = false;
+      if (this.taskRoute !== location.href) (_a = this.taskRequest) == null ? void 0 : _a.abort();
+      if (this.task) {
+        if (this.taskRoute !== location.href) {
+          const { id, revision, expiresAt } = this.task;
+          this.task = { id, revision, expiresAt };
+          this.renderGuidance();
+          void this.updateTask("arrive");
+        }
+        return;
+      }
       if (!this.panel.hidden && !this.pending) void this.restore();
     }
     revokeGuidance() {
+      this.clearTask();
       this.screen.clear(true);
       const session = this.session;
       if (!(session == null ? void 0 : session.conversationId) || !session.token) return;
@@ -1003,12 +1031,15 @@ input:focus-visible{outline-offset:-2px}
       });
     }
     destroy(clearPersistence = false) {
-      var _a;
+      var _a, _b;
       this.destroyed = true;
       this.endHighlight();
       this.screen.clear(true);
       this.lifecycle.abort();
-      (_a = this.pending) == null ? void 0 : _a.controller.abort();
+      (_a = this.taskRequest) == null ? void 0 : _a.abort();
+      window.clearTimeout(this.taskExpiry);
+      if (clearPersistence) this.clearTask();
+      (_b = this.pending) == null ? void 0 : _b.controller.abort();
       this.pending = null;
       this.host.remove();
       if (clearPersistence && this.storageKey) {
@@ -1081,6 +1112,7 @@ input:focus-visible{outline-offset:-2px}
           }
         }
         this.restored = true;
+        if (this.task && !this.taskRequest && !this.task.status) void this.updateTask("arrive");
         this.setStatus("");
         this.render();
         if (!this.destroyed && !this.panel.hidden) {
@@ -1106,6 +1138,7 @@ input:focus-visible{outline-offset:-2px}
           const { screen, ...result } = await response.json();
           this.lifecycle.signal.throwIfAborted();
           if (result.verified && (prior == null ? void 0 : prior.verified) && prior.conversationId && tokenPayload(prior.token).sub === tokenPayload(result.token).sub) result.conversationId = prior.conversationId;
+          if (this.task && (prior == null ? void 0 : prior.conversationId) !== result.conversationId) this.clearTask();
           this.checkedIdentity = result.verified;
           this.session = result;
           this.screen.update(screen, url);
@@ -1217,7 +1250,7 @@ input:focus-visible{outline-offset:-2px}
       });
     }
     newConversation() {
-      if (this.pending || this.opening || guidanceLive(this.guidance.state)) return;
+      if (this.pending || this.opening || guidanceLive(this.guidance.state) || this.task) return;
       this.screen.clear();
       if (this.session) delete this.session.conversationId;
       this.persist();
@@ -1250,7 +1283,10 @@ input:focus-visible{outline-offset:-2px}
       if (this.destroyed) return;
       const wasLive = guidanceLive(this.guidance.state);
       this.guidance = status;
-      if (guidanceLive(status.state)) this.endHighlight();
+      if (guidanceLive(status.state)) {
+        this.endHighlight();
+        this.clearTask();
+      }
       this.renderGuidance();
       this.render();
       this.updateControls();
@@ -1262,6 +1298,80 @@ input:focus-visible{outline-offset:-2px}
       if (wasLive && !guidanceLive(status.state)) {
         this.hasStartedGuidance = false;
         if (((_b = this.delivery.configuration.guidance) == null ? void 0 : _b.reopenOnEnd) && this.panel.hidden) this.toggle(true);
+      }
+    }
+    clearTask() {
+      var _a;
+      (_a = this.taskRequest) == null ? void 0 : _a.abort();
+      window.clearTimeout(this.taskExpiry);
+      this.task = void 0;
+      this.taskRoute = this.taskArrival = void 0;
+      try {
+        if (this.taskKey) sessionStorage.removeItem(this.taskKey);
+      } catch {
+      }
+    }
+    armTaskExpiry() {
+      window.clearTimeout(this.taskExpiry);
+      if (this.task) this.taskExpiry = window.setTimeout(() => {
+        this.clearTask();
+        this.endHighlight();
+        this.renderGuidance();
+        this.updateControls();
+      }, Math.max(0, this.task.expiresAt - Date.now()));
+    }
+    async updateTask(event, offer) {
+      var _a, _b, _c, _d;
+      const taskId = offer ?? ((_a = this.task) == null ? void 0 : _a.id);
+      if (!taskId || this.destroyed || guidanceLive(this.guidance.state) || this.taskRequest && !this.taskRequest.signal.aborted) return;
+      const controller = new AbortController();
+      const url = location.href;
+      this.taskRequest = controller;
+      this.taskArrival = event === "arrive" ? url : void 0;
+      this.endHighlight();
+      try {
+        const session = await this.authenticate();
+        if (!session.conversationId) return;
+        const identityToken = session.verified ? await ((_c = (_b = this.options).identityToken) == null ? void 0 : _c.call(_b)) : void 0;
+        const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId)}/task`, "POST", {
+          event,
+          taskId,
+          ...event !== "accept" && { revision: (_d = this.task) == null ? void 0 : _d.revision },
+          ...identityToken && { identityToken }
+        }, controller.signal);
+        const state = await response.json();
+        if (controller.signal.aborted || url !== location.href || this.destroyed) return;
+        if (state.screen || event === "arrive") this.screen.update(state.screen, url);
+        this.taskRoute = url;
+        if (state.status === "completed" || state.status === "cancelled" || state.status === "expired") {
+          this.clearTask();
+          this.setStatus(state.instruction || (state.status === "expired" ? "Guidance expired." : "Guidance cancelled."));
+        } else {
+          this.task = state;
+          this.armTaskExpiry();
+          try {
+            if (this.taskKey) sessionStorage.setItem(this.taskKey, JSON.stringify({
+              session,
+              task: { id: state.id, revision: state.revision, expiresAt: state.expiresAt }
+            }));
+          } catch {
+          }
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          if (error instanceof GeoRequestError && (error.status === 404 || error.status === 401)) this.clearTask();
+          this.setStatus("Couldn’t continue guidance on this page.");
+        }
+      } finally {
+        if (this.taskRequest === controller) {
+          this.taskRequest = void 0;
+          this.taskArrival = void 0;
+          if (!this.destroyed) {
+            this.renderGuidance();
+            this.render();
+            this.updateControls();
+          }
+        }
       }
     }
     renderGuidance() {
@@ -1306,6 +1416,27 @@ input:focus-visible{outline-offset:-2px}
           return (_a = this.options.guidance) == null ? void 0 : _a.cancel();
         });
         this.guidancePanel.append(cancel);
+      }
+      const task = this.task;
+      if (task == null ? void 0 : task.status) {
+        this.guidancePanel.append(create("p", task.instruction || task.reason || "Guidance paused."));
+        if (task.status === "guiding" && task.highlight) {
+          const show = button("Show me where", "guide-action");
+          show.addEventListener("click", () => void this.startHighlight(task.highlight));
+          this.guidancePanel.append(show);
+        }
+        const next = task.status === "guiding" ? "continue" : "resume";
+        const controls = [
+          [next, next === "resume" ? "Resume guidance" : task.canConfirm ? "Continue" : "Check progress"],
+          ...task.status === "guiding" ? [["pause", "Pause guidance"]] : [],
+          ["cancel", "Cancel task"]
+        ];
+        for (const [event, label] of controls) {
+          if (event !== "continue" && event !== "resume" && event !== "pause" && event !== "cancel") continue;
+          const control = button(label);
+          control.addEventListener("click", () => void this.updateTask(event));
+          this.guidancePanel.append(control);
+        }
       }
       if (this.highlightVisible) {
         const dismiss = button("Dismiss highlight");
@@ -1470,6 +1601,13 @@ input:focus-visible{outline-offset:-2px}
           const actions = create("div", void 0, "actions");
           if (turn.answer) {
             for (const action of completedActions(turn.answer.actions)) {
+              if (action.type === "start_task") {
+                const guide2 = button(action.label, "guide-action");
+                guide2.disabled = !!this.task || !!this.taskRequest || guidanceLive(this.guidance.state) || action.expiresAt <= Date.now();
+                guide2.addEventListener("click", () => void this.updateTask("accept", action.actionId));
+                actions.append(guide2);
+                continue;
+              }
               if (action.type === "highlight_element") {
                 const show = button(action.expiresAt <= Date.now() ? "Highlight expired" : action.label, "guide-action");
                 show.disabled = action.expiresAt <= Date.now() || this.actionPending || guidanceLive(this.guidance.state);
@@ -1508,7 +1646,7 @@ input:focus-visible{outline-offset:-2px}
     }
     updateControls() {
       this.submitButton.disabled = Boolean(this.pending) || this.opening;
-      this.newButton.disabled = this.submitButton.disabled || guidanceLive(this.guidance.state);
+      this.newButton.disabled = this.submitButton.disabled || guidanceLive(this.guidance.state) || !!this.task;
       this.cancelButton.hidden = !this.pending;
     }
   }

@@ -147,7 +147,7 @@ export class ExperienceLoader {
   }
 
   private applyRouteChange(): void {
-    if (this.geoAgentDelivery?.configuration.persistence === "page") this.clearGeoAgent(true);
+    if (this.geoAgentDelivery?.configuration.persistence === "page" && !this.geoAgent?.hasAdaptiveTask?.()) this.clearGeoAgent(true);
     const activeGuide = this.activeGuide();
     if (activeGuide) {
       const advanced = activeGuide.stepEntryRoute !== location.href && this.advanceForRoute(activeGuide);

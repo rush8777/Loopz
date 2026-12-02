@@ -2,7 +2,7 @@ import { ScreenAccess, type ScreenAvailability } from "./screenAccess";
 import { completedActions } from "./actions";
 import { applyThemeStyles } from "../runtime/ThemeStyles";
 export { createGeoGuidance } from "../runtime/GeoGuidance";
-import type { DeliveredGeoAgent, GeoAgentMountOptions, GeoAgentRuntime, GuideRecommendationAction, HighlightRecommendationAction, GuidanceStatus } from "./types";
+import type { AdaptiveTaskView, DeliveredGeoAgent, GeoAgentMountOptions, GeoAgentRuntime, GuideRecommendationAction, HighlightRecommendationAction, GuidanceStatus } from "./types";
 
 interface Citation { documentId: string; title: string; url: string | null }
 interface Answer { schemaVersion: number; messageId: string; message: string; citations: Citation[]; actions?: unknown }
@@ -204,6 +204,12 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private actionPending = false;
   private highlight?: AbortController;
   private highlightVisible = false;
+  private taskKey: string | null;
+  private task?: Pick<AdaptiveTaskView, "id" | "revision" | "expiresAt"> & Partial<AdaptiveTaskView>;
+  private taskRequest?: AbortController;
+  private taskExpiry?: number;
+  private taskRoute?: string;
+  private taskArrival?: string;
   private hasStartedGuidance = false;
   private announcement = create("span");
   private input = create("input");
@@ -228,13 +234,23 @@ class GeoAgentWidget implements GeoAgentRuntime {
 
   constructor(private delivery: DeliveredGeoAgent, private options: GeoAgentMountOptions) {
     const { appearance, persistence } = delivery.configuration;
-    this.storageKey = !options.preview && persistence === "tab" ? `movcues:geo-agent:${JSON.stringify([options.siteId, delivery.id, delivery.versionId, options.ownerKey])}` : null;
+    const scope = JSON.stringify([options.siteId, delivery.id, delivery.versionId, options.ownerKey]);
+    this.storageKey = !options.preview && persistence === "tab" ? "movcues:geo-agent:" + scope : null;
+    this.taskKey = !options.preview ? "movcues:geo-task:" + scope : null;
     this.base = `${options.apiBase.replace(/\/$/, "")}/public/sites/${encodeURIComponent(options.siteId)}/geo-agent/${encodeURIComponent(delivery.id)}`;
     this.screen = new ScreenAccess(this.base, () => this.renderScreen(), options.loadInterfaceReader);
     try {
       if (this.storageKey) {
         const data = JSON.parse(sessionStorage.getItem(this.storageKey) ?? "null");
         if (data && typeof data.token === "string") this.session = data;
+      }
+      if (this.taskKey) {
+        const saved = JSON.parse(sessionStorage.getItem(this.taskKey) ?? "null");
+        if (saved?.task.expiresAt > Date.now() && saved.session?.conversationId && usable(saved.session)) {
+          this.task = saved.task;
+          this.session = saved.session;
+          this.armTaskExpiry();
+        } else if (saved) sessionStorage.removeItem(this.taskKey);
       }
     } catch { /* Storage may be unavailable. */ }
     this.session ??= options.guidanceVisitor ?? null;
@@ -380,14 +396,28 @@ class GeoAgentWidget implements GeoAgentRuntime {
     finally { this.screenBusy = false; this.screenNotice.hidden = true; this.renderScreen(); this.screenButton.focus(); }
   }
 
+  hasAdaptiveTask() { return Boolean(this.task); }
+
   screenRouteChanged() {
+    if (this.task && (this.taskRoute === location.href || this.taskArrival === location.href)) return;
     this.screen.clear(true);
     this.screenNotice.hidden = true;
     this.restored = false;
+    if (this.taskRoute !== location.href) this.taskRequest?.abort();
+    if (this.task) {
+      if (this.taskRoute !== location.href) {
+        const { id, revision, expiresAt } = this.task;
+        this.task = { id, revision, expiresAt };
+        this.renderGuidance();
+        void this.updateTask("arrive");
+      }
+      return;
+    }
     if (!this.panel.hidden && !this.pending) void this.restore();
   }
 
   revokeGuidance() {
+    this.clearTask();
     this.screen.clear(true);
     const session = this.session;
     if (!session?.conversationId || !session.token) return;
@@ -401,6 +431,9 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.endHighlight();
     this.screen.clear(true);
     this.lifecycle.abort();
+    this.taskRequest?.abort();
+    window.clearTimeout(this.taskExpiry);
+    if (clearPersistence) this.clearTask();
     this.pending?.controller.abort();
     this.pending = null;
     this.host.remove();
@@ -473,6 +506,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
         }
       }
       this.restored = true;
+      if (this.task && !this.taskRequest && !this.task.status) void this.updateTask("arrive");
       this.setStatus("");
       this.render();
       if (!this.destroyed && !this.panel.hidden) {
@@ -496,6 +530,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
         // A verified identity can renew its authority without creating a new conversation.
         if (result.verified && prior?.verified && prior.conversationId
           && tokenPayload(prior.token).sub === tokenPayload(result.token).sub) result.conversationId = prior.conversationId;
+        if (this.task && prior?.conversationId !== result.conversationId) this.clearTask();
         this.checkedIdentity = result.verified;
         this.session = result;
         this.screen.update(screen, url);
@@ -595,7 +630,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   }
 
   private newConversation() {
-    if (this.pending || this.opening || guidanceLive(this.guidance.state)) return;
+    if (this.pending || this.opening || guidanceLive(this.guidance.state) || this.task) return;
     this.screen.clear();
     if (this.session) delete this.session.conversationId;
     this.persist();
@@ -626,7 +661,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     if (this.destroyed) return;
     const wasLive = guidanceLive(this.guidance.state);
     this.guidance = status;
-    if (guidanceLive(status.state)) this.endHighlight();
+    if (guidanceLive(status.state)) { this.endHighlight(); this.clearTask(); }
     this.renderGuidance();
     this.render();
     this.updateControls();
@@ -638,6 +673,69 @@ class GeoAgentWidget implements GeoAgentRuntime {
     if (wasLive && !guidanceLive(status.state)) {
       this.hasStartedGuidance = false;
       if (this.delivery.configuration.guidance?.reopenOnEnd && this.panel.hidden) this.toggle(true);
+    }
+  }
+
+  private clearTask() {
+    this.taskRequest?.abort();
+    window.clearTimeout(this.taskExpiry);
+    this.task = undefined;
+    this.taskRoute = this.taskArrival = undefined;
+    try { if (this.taskKey) sessionStorage.removeItem(this.taskKey); } catch { /* Storage may be unavailable. */ }
+  }
+
+  private armTaskExpiry() {
+    window.clearTimeout(this.taskExpiry);
+    if (this.task) this.taskExpiry = window.setTimeout(() => {
+      this.clearTask();
+      this.endHighlight();
+      this.renderGuidance();
+      this.updateControls();
+    }, Math.max(0, this.task.expiresAt - Date.now()));
+  }
+
+  private async updateTask(event: "accept" | "arrive" | "pause" | "resume" | "continue" | "cancel", offer?: string) {
+    const taskId = offer ?? this.task?.id;
+    if (!taskId || this.destroyed || guidanceLive(this.guidance.state) || this.taskRequest && !this.taskRequest.signal.aborted) return;
+    const controller = new AbortController();
+    const url = location.href;
+    this.taskRequest = controller;
+    this.taskArrival = event === "arrive" ? url : undefined;
+    this.endHighlight();
+    try {
+      const session = await this.authenticate();
+      if (!session.conversationId) return;
+      const identityToken = session.verified ? await this.options.identityToken?.() : undefined;
+      const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId)}/task`, "POST", {
+        event, taskId, ...(event !== "accept" && { revision: this.task?.revision }), ...(identityToken && { identityToken }),
+      }, controller.signal);
+      const state = await response.json() as AdaptiveTaskView;
+      if (controller.signal.aborted || url !== location.href || this.destroyed) return;
+      if (state.screen || event === "arrive") this.screen.update(state.screen, url);
+      this.taskRoute = url;
+      if (state.status === "completed" || state.status === "cancelled" || state.status === "expired") {
+        this.clearTask();
+        this.setStatus(state.instruction || (state.status === "expired" ? "Guidance expired." : "Guidance cancelled."));
+      } else {
+        this.task = state;
+        this.armTaskExpiry();
+        try {
+          if (this.taskKey) sessionStorage.setItem(this.taskKey, JSON.stringify({
+            session, task: { id: state.id, revision: state.revision, expiresAt: state.expiresAt },
+          }));
+        } catch { /* Storage may be unavailable. */ }
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (error instanceof GeoRequestError && (error.status === 404 || error.status === 401)) this.clearTask();
+        this.setStatus("Couldn’t continue guidance on this page.");
+      }
+    } finally {
+      if (this.taskRequest === controller) {
+        this.taskRequest = undefined;
+        this.taskArrival = undefined;
+        if (!this.destroyed) { this.renderGuidance(); this.render(); this.updateControls(); }
+      }
     }
   }
 
@@ -671,6 +769,24 @@ class GeoAgentWidget implements GeoAgentRuntime {
       const cancel = button("Cancel walkthrough");
       cancel.addEventListener("click", () => this.options.guidance?.cancel());
       this.guidancePanel.append(cancel);
+    }
+    const task = this.task;
+    if (task?.status) {
+      this.guidancePanel.append(create("p", task.instruction || task.reason || "Guidance paused."));
+      if (task.status === "guiding" && task.highlight) {
+        const show = button("Show me where", "guide-action");
+        show.addEventListener("click", () => void this.startHighlight(task.highlight!));
+        this.guidancePanel.append(show);
+      }
+      const next = task.status === "guiding" ? "continue" : "resume";
+      const controls = [[next, next === "resume" ? "Resume guidance" : task.canConfirm ? "Continue" : "Check progress"],
+        ...(task.status === "guiding" ? [["pause", "Pause guidance"]] as const : []), ["cancel", "Cancel task"]] as const;
+      for (const [event, label] of controls) {
+        if (event !== "continue" && event !== "resume" && event !== "pause" && event !== "cancel") continue;
+        const control = button(label);
+        control.addEventListener("click", () => void this.updateTask(event));
+        this.guidancePanel.append(control);
+      }
     }
     if (this.highlightVisible) {
       const dismiss = button("Dismiss highlight");
@@ -803,6 +919,13 @@ class GeoAgentWidget implements GeoAgentRuntime {
         const actions = create("div", undefined, "actions");
         if (turn.answer) {
           for (const action of completedActions(turn.answer.actions)) {
+            if (action.type === "start_task") {
+              const guide = button(action.label, "guide-action");
+              guide.disabled = !!this.task || !!this.taskRequest || guidanceLive(this.guidance.state) || action.expiresAt <= Date.now();
+              guide.addEventListener("click", () => void this.updateTask("accept", action.actionId));
+              actions.append(guide);
+              continue;
+            }
             if (action.type === "highlight_element") {
               const show = button(action.expiresAt <= Date.now() ? "Highlight expired" : action.label, "guide-action");
               show.disabled = action.expiresAt <= Date.now() || this.actionPending || guidanceLive(this.guidance.state);
@@ -840,7 +963,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private setStatus(text: string) { if (!this.destroyed) this.status.textContent = text; }
   private updateControls() {
     this.submitButton.disabled = Boolean(this.pending) || this.opening;
-    this.newButton.disabled = this.submitButton.disabled || guidanceLive(this.guidance.state);
+    this.newButton.disabled = this.submitButton.disabled || guidanceLive(this.guidance.state) || !!this.task;
     this.cancelButton.hidden = !this.pending;
   }
 }

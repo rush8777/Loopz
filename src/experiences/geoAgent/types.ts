@@ -34,6 +34,7 @@ export interface GeoAgentMountOptions extends GeoAgentOptions {
 export interface GeoAgentRuntime {
   destroy(clearPersistence?: boolean): void;
   screenRouteChanged?(): void;
+  hasAdaptiveTask?(): boolean;
   revokeGuidance?(): void;
   guidanceChanged?(status: GuidanceStatus): void;
 }
@@ -56,6 +57,15 @@ export interface HighlightRecommendationAction {
   label: "Show me where";
   expiresAt: number;
 }
+
+export type AdaptiveTaskAction = { type: "start_task"; actionId: string; label: "Guide me through this"; expiresAt: number };
+export type AdaptiveTaskView = {
+  id: string; revision: number; expiresAt: number;
+  status: "guiding" | "paused" | "blocked" | "completed" | "cancelled" | "expired";
+  instruction: string; reason?: string; step?: number; canConfirm?: boolean;
+  highlight?: HighlightRecommendationAction;
+  screen?: { page: string; revision: string };
+};
 
 export type GuidanceStart = {
   actionId: string;

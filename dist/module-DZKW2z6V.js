@@ -4375,8 +4375,8 @@ class ExperienceLoader {
     } else this.applyRouteChange();
   }
   applyRouteChange() {
-    var _a;
-    if (((_a = this.geoAgentDelivery) == null ? void 0 : _a.configuration.persistence) === "page") this.clearGeoAgent(true);
+    var _a, _b, _c;
+    if (((_a = this.geoAgentDelivery) == null ? void 0 : _a.configuration.persistence) === "page" && !((_c = (_b = this.geoAgent) == null ? void 0 : _b.hasAdaptiveTask) == null ? void 0 : _c.call(_b))) this.clearGeoAgent(true);
     const activeGuide = this.activeGuide();
     if (activeGuide) {
       const advanced = activeGuide.stepEntryRoute !== location.href && this.advanceForRoute(activeGuide);
@@ -5001,24 +5001,24 @@ class ExperienceLoader {
 function currentPagePath() {
   return `${location.pathname}${location.search}${location.hash}`;
 }
-const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-C__tzdvj.js")).surveyRuntime;
+const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-C2DTucKb.js")).surveyRuntime;
 const bundledRuntimeProviders = {
-  loadInterfaceScan: async () => (await import("./scan-DEJ7RSvV.js")).scanner,
+  loadInterfaceScan: async () => (await import("./scan-BubHk3wt.js")).scanner,
   experiences: {
     createLoader: (apiBase, siteId, session, trackEvent, geoAgent) => new ExperienceLoader(apiBase, siteId, session, trackEvent, geoAgent, async () => {
-      const { createGeoGuidance, mountGeoAgent } = await import("./widget-BAZR3vON.js");
+      const { createGeoGuidance, mountGeoAgent } = await import("./widget-CkFdcT_b.js");
       return { mount: (delivery, options) => mountGeoAgent(delivery, {
         ...options,
-        loadInterfaceReader: async () => (await import("./reader-B-rujZhm.js").then((n) => n.g)).reader
+        loadInterfaceReader: async () => (await import("./reader-C24cD5xe.js").then((n) => n.g)).reader
       }), createGuidance: createGeoGuidance };
     }, loadSurveyRenderer)
   },
   loadEditor: async () => {
-    const { EditorModeController } = await import("./EditorModeController-TIYBpEl-.js");
+    const { EditorModeController } = await import("./EditorModeController-DgL_JEQ-.js");
     return { createController: (apiBase) => new EditorModeController(apiBase, loadSurveyRenderer, async () => {
       const [{ SurveyEditor }, { applySurveyAiProposal, surveyAiContext }] = await Promise.all([
-        import("./SurveyEditor-D1xg-Rs2.js"),
-        import("./SurveyAiEditing-dVaVaYcR.js")
+        import("./SurveyEditor-Cw0SZ4gF.js"),
+        import("./SurveyAiEditing-C4QtSfgH.js")
       ]);
       return { SurveyEditor, applySurveyAiProposal, surveyAiContext };
     }) };
@@ -5086,4 +5086,4 @@ export {
   getGuideStepPattern as y,
   guideStepConfigurationErrors as z
 };
-//# sourceMappingURL=module-C0nlYyue.js.map
+//# sourceMappingURL=module-DZKW2z6V.js.map

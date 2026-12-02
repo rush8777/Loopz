@@ -2292,8 +2292,8 @@ ${ISOLATION_CSS}`;
       } else this.applyRouteChange();
     }
     applyRouteChange() {
-      var _a;
-      if (((_a = this.geoAgentDelivery) == null ? void 0 : _a.configuration.persistence) === "page") this.clearGeoAgent(true);
+      var _a, _b, _c;
+      if (((_a = this.geoAgentDelivery) == null ? void 0 : _a.configuration.persistence) === "page" && !((_c = (_b = this.geoAgent) == null ? void 0 : _b.hasAdaptiveTask) == null ? void 0 : _c.call(_b))) this.clearGeoAgent(true);
       const activeGuide = this.activeGuide();
       if (activeGuide) {
         const advanced = activeGuide.stepEntryRoute !== location.href && this.advanceForRoute(activeGuide);
