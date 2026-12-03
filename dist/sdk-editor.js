@@ -5945,7 +5945,7 @@
   .movcues-checklist--minimal-layout [data-movcues-checklist-role="items"] > .movcues-cell + .movcues-cell {
     border-top:1px solid var(--movcues-border,#e2e8f0);
   }
-  .movcues-widget.movcues-checklist--minimal-layout .movcues-checklist__item {
+  .movcues-widget:where(.movcues-checklist--minimal-layout) .movcues-checklist__item {
     align-items:flex-start;
     gap:10px;
     padding:10px 4px;
@@ -6153,7 +6153,7 @@
   .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-fill {
     background:var(--movcues-progress-fg,var(--movcues-primary));
   }
-  .movcues-widget[data-movcues-theme="2"] .movcues-checklist__item {
+  .movcues-widget:where([data-movcues-theme="2"]) .movcues-checklist__item {
     min-height:var(--movcues-checklist-item-height,36px);border-radius:var(--movcues-checklist-item-radius,var(--movcues-button-radius));
     background:var(--movcues-checklist-item-bg,var(--movcues-surface));color:var(--movcues-checklist-item-fg,var(--movcues-fg));
   }

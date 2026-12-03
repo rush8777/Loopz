@@ -20,7 +20,7 @@ export const MINIMAL_CHECKLIST_CSS = `
   .movcues-checklist--minimal-layout [data-movcues-checklist-role="items"] > .movcues-cell + .movcues-cell {
     border-top:1px solid var(--movcues-border,#e2e8f0);
   }
-  .movcues-widget.movcues-checklist--minimal-layout .movcues-checklist__item {
+  .movcues-widget:where(.movcues-checklist--minimal-layout) .movcues-checklist__item {
     align-items:flex-start;
     gap:10px;
     padding:10px 4px;

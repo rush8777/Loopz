@@ -2390,7 +2390,7 @@ const THEME_RUNTIME_CSS = `
   .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-fill {
     background:var(--movcues-progress-fg,var(--movcues-primary));
   }
-  .movcues-widget[data-movcues-theme="2"] .movcues-checklist__item {
+  .movcues-widget:where([data-movcues-theme="2"]) .movcues-checklist__item {
     min-height:var(--movcues-checklist-item-height,36px);border-radius:var(--movcues-checklist-item-radius,var(--movcues-button-radius));
     background:var(--movcues-checklist-item-bg,var(--movcues-surface));color:var(--movcues-checklist-item-fg,var(--movcues-fg));
   }
@@ -4003,7 +4003,7 @@ const MINIMAL_CHECKLIST_CSS = `
   .movcues-checklist--minimal-layout [data-movcues-checklist-role="items"] > .movcues-cell + .movcues-cell {
     border-top:1px solid var(--movcues-border,#e2e8f0);
   }
-  .movcues-widget.movcues-checklist--minimal-layout .movcues-checklist__item {
+  .movcues-widget:where(.movcues-checklist--minimal-layout) .movcues-checklist__item {
     align-items:flex-start;
     gap:10px;
     padding:10px 4px;
@@ -5110,24 +5110,24 @@ class ExperienceLoader {
 function currentPagePath() {
   return `${location.pathname}${location.search}${location.hash}`;
 }
-const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-CZYFMPlM.js")).surveyRuntime;
+const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-Di5N_zDZ.js")).surveyRuntime;
 const bundledRuntimeProviders = {
-  loadInterfaceScan: async () => (await import("./scan-CAkVrJjT.js")).scanner,
+  loadInterfaceScan: async () => (await import("./scan-DQf32D6j.js")).scanner,
   experiences: {
     createLoader: (apiBase, siteId, session, trackEvent, geoAgent) => new ExperienceLoader(apiBase, siteId, session, trackEvent, geoAgent, async () => {
-      const { createGeoGuidance, mountGeoAgent } = await import("./widget-BRnmbC1O.js");
+      const { createGeoGuidance, mountGeoAgent } = await import("./widget-cLvemM14.js");
       return { mount: (delivery, options) => mountGeoAgent(delivery, {
         ...options,
-        loadInterfaceReader: async () => (await import("./reader-ARae1FgG.js").then((n) => n.g)).reader
+        loadInterfaceReader: async () => (await import("./reader-qNEQCtZ9.js").then((n) => n.g)).reader
       }), createGuidance: createGeoGuidance };
     }, loadSurveyRenderer)
   },
   loadEditor: async () => {
-    const { EditorModeController } = await import("./EditorModeController-DCf3F1Tc.js");
+    const { EditorModeController } = await import("./EditorModeController-Mg8Kbh8H.js");
     return { createController: (apiBase) => new EditorModeController(apiBase, loadSurveyRenderer, async () => {
       const [{ SurveyEditor }, { applySurveyAiProposal, surveyAiContext }] = await Promise.all([
-        import("./SurveyEditor-ZHcUcSqy.js"),
-        import("./SurveyAiEditing-D7FHuRgp.js")
+        import("./SurveyEditor-B5X7wivv.js"),
+        import("./SurveyAiEditing-DxcJqlf5.js")
       ]);
       return { SurveyEditor, applySurveyAiProposal, surveyAiContext };
     }) };
@@ -5196,4 +5196,4 @@ export {
   readEditorContinuation as y,
   getGuideStepPattern as z
 };
-//# sourceMappingURL=module-2kDtV9no.js.map
+//# sourceMappingURL=module-DQkjr8Ij.js.map
