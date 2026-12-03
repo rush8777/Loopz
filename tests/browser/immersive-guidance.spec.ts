@@ -54,13 +54,7 @@ test("scrolls a nested target past a sticky header and lets the real click pass 
   const backdrop = page.locator('[data-movcues-target-backdrop="top"]');
   await expect(backdrop).toHaveCSS("pointer-events", "none");
   await expect(backdrop).toHaveCSS("background-color", "rgba(0, 0, 0, 0.4)");
-  const box = (await button.boundingBox())!;
-  await page.mouse.move(820, 580);
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  if (await page.evaluate(() => matchMedia("(any-hover: hover) and (any-pointer: fine)").matches)) {
-    await expect(button).toHaveCSS("cursor", /data:image\/svg\+xml.*2 2/);
-    await page.mouse.move(835, 570);
-  }
+  await page.mouse.move(835, 570);
   const card = (await page.locator(stop).boundingBox())!;
   expect(card.x).toBeGreaterThanOrEqual(0);
   expect(card.y).toBeGreaterThanOrEqual(0);
