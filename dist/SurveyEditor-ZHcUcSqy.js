@@ -1,4 +1,4 @@
-import { c as cloneOnsite, I as newSurveyQuestion, o as onsiteId, R as newSurveyStep, T as duplicateSurveyStep, Q as QUESTION_TYPES, i as isSourceAuthored, q as onsiteDocumentFromBuilder, L as applyOnsiteDocument } from "./SurveyEditing-BgKw0rt7.js";
+import { c as cloneOnsite, I as newSurveyQuestion, o as onsiteId, R as newSurveyStep, T as duplicateSurveyStep, Q as QUESTION_TYPES, i as isSourceAuthored, q as onsiteDocumentFromBuilder, L as applyOnsiteDocument } from "./SurveyEditing-sJNZeL7o.js";
 import { b as surveyBranchErrors } from "./SurveyLogic-tBHPXudV.js";
 const LABELS = { single_choice: "Single choice", multiple_choice: "Multiple choice", short_text: "Short text", long_text: "Long text", rating: "Rating", nps: "NPS" };
 class SurveyEditor {
@@ -261,4 +261,4 @@ function escape(value) {
 export {
   SurveyEditor
 };
-//# sourceMappingURL=SurveyEditor-2tCrmkM5.js.map
+//# sourceMappingURL=SurveyEditor-ZHcUcSqy.js.map

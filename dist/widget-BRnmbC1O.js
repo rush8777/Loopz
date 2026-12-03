@@ -1,4 +1,4 @@
-import { l as loadSdkBundle, s as sdkBundleUrl, i as isGuideDefinition, a as applyThemeStyles, m as mountThemePresentation } from "./module-Bm0wtljT.js";
+import { l as loadSdkBundle, s as sdkBundleUrl, i as isGuideDefinition, a as applyThemeStyles, m as mountThemePresentation } from "./module-2kDtV9no.js";
 const revoked = () => new DOMException("Screen access ended", "AbortError");
 class ScreenAccess {
   constructor(base, onChange, loadReader) {
@@ -1518,4 +1518,4 @@ export {
   createGeoGuidance,
   mountGeoAgent
 };
-//# sourceMappingURL=widget-QQxH41-u.js.map
+//# sourceMappingURL=widget-BRnmbC1O.js.map

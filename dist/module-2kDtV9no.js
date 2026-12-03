@@ -2228,12 +2228,13 @@ function safeScopedBuilderCss(input) {
   return css;
 }
 const themePaint = /^(?:background(?:-color|-image|-position|-size|-repeat)?|color|border(?:-(?:top|bottom|left|right|color|width|style|radius))?|border-(?:top|bottom)-(?:left|right)-radius|box-shadow|text-shadow|outline(?:-color|-width|-style|-offset)?|accent-color|backdrop-filter)$/;
-const themeType = /^(?:font(?:-family|-size|-weight|-style)?|line-height|letter-spacing|text-(?:align|transform|decoration|wrap)|white-space|overflow-wrap)$/;
+const themeType = /^(?:font(?:-family|-size|-weight|-style)?|line-height|letter-spacing|text-(?:align|transform|decoration|wrap|underline-offset)|white-space|overflow-wrap)$/;
 const themeLayout = /^(?:display|box-sizing|gap|row-gap|column-gap|padding(?:-(?:inline|block|left|right|top|bottom))?|margin(?:-(?:inline|block|left|right|top|bottom))?|grid-template-(?:columns|rows|areas)|grid-(?:column|row|area|auto-columns|auto-rows)|(?:align|justify|place)-(?:items|content|self)|flex(?:-direction|-wrap|-grow|-shrink|-basis)?|min-(?:width|height)|max-width|width|aspect-ratio)$/;
 function themeCssIsSafe(input) {
-  if (input.length > 5e3 || /[\\<@]|\/\*|!\s*important|(?:url|image(?:-set)?|src|attr|element|paint|expression)\s*\(/i.test(input.replace(/@media\s*(?=\()/g, ""))) return false;
+  const stripped = input.replace(/\/\*[\s\S]*?\*\//g, " ");
+  if (input.length > 5e3 || /[\\<@]|\/\*|!\s*important|(?:url|image(?:-set)?|src|attr|element|paint|expression)\s*\(/i.test(stripped.replace(/@media\s*(?=\()/g, ""))) return false;
   const media = /@media\s*\(\s*(?:(?:min|max)-width:\s*\d{2,4}px|prefers-reduced-motion:\s*reduce)\s*\)\s*\{/g;
-  const css = input.replace(media, "\n");
+  const css = stripped.replace(media, "\n");
   if (css.includes("@")) return false;
   const rule = /([^{}]+)\{([^{}]*)\}/g;
   if (css.replace(rule, "").replace(/}/g, "").trim()) return false;
@@ -2250,6 +2251,8 @@ function themeCssIsSafe(input) {
       const [, property2, value] = match2;
       if (/[!{}@]|\b(?:inherit|initial|unset|revert(?:-layer)?)\b/i.test(value)) return false;
       if (property2 === "content" && selectorList.every((selector) => /::(?:before|after)\s*$/.test(selector)) && /^(?:""|'')$/.test(value)) continue;
+      if (property2 === "position" && value === "relative") continue;
+      if (property2 === "height" && /^\d{1,3}px$/.test(value) && parseFloat(value) > 0 && parseFloat(value) <= 240 && selectorList.every((value2) => /::(?:before|after)\s*$/.test(value2))) continue;
       if (!themePaint.test(property2) && !themeType.test(property2) && !themeLayout.test(property2)) return false;
       if (property2 === "display" && !/^(?:block|inline-block|inline|flex|inline-flex|grid|inline-grid)$/.test(value)) return false;
       if (property2 === "font-size" && (value.match(/\d+(?:\.\d+)?px/g) ?? []).some((size) => parseFloat(size) < 10)) return false;
@@ -5107,24 +5110,24 @@ class ExperienceLoader {
 function currentPagePath() {
   return `${location.pathname}${location.search}${location.hash}`;
 }
-const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-ELIlVgT4.js")).surveyRuntime;
+const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-CZYFMPlM.js")).surveyRuntime;
 const bundledRuntimeProviders = {
-  loadInterfaceScan: async () => (await import("./scan-DMsg5uuw.js")).scanner,
+  loadInterfaceScan: async () => (await import("./scan-CAkVrJjT.js")).scanner,
   experiences: {
     createLoader: (apiBase, siteId, session, trackEvent, geoAgent) => new ExperienceLoader(apiBase, siteId, session, trackEvent, geoAgent, async () => {
-      const { createGeoGuidance, mountGeoAgent } = await import("./widget-QQxH41-u.js");
+      const { createGeoGuidance, mountGeoAgent } = await import("./widget-BRnmbC1O.js");
       return { mount: (delivery, options) => mountGeoAgent(delivery, {
         ...options,
-        loadInterfaceReader: async () => (await import("./reader-CqDaEZMK.js").then((n) => n.g)).reader
+        loadInterfaceReader: async () => (await import("./reader-ARae1FgG.js").then((n) => n.g)).reader
       }), createGuidance: createGeoGuidance };
     }, loadSurveyRenderer)
   },
   loadEditor: async () => {
-    const { EditorModeController } = await import("./EditorModeController-I7N8HURz.js");
+    const { EditorModeController } = await import("./EditorModeController-DCf3F1Tc.js");
     return { createController: (apiBase) => new EditorModeController(apiBase, loadSurveyRenderer, async () => {
       const [{ SurveyEditor }, { applySurveyAiProposal, surveyAiContext }] = await Promise.all([
-        import("./SurveyEditor-2tCrmkM5.js"),
-        import("./SurveyAiEditing-BlTq54rU.js")
+        import("./SurveyEditor-ZHcUcSqy.js"),
+        import("./SurveyAiEditing-D7FHuRgp.js")
       ]);
       return { SurveyEditor, applySurveyAiProposal, surveyAiContext };
     }) };
@@ -5193,4 +5196,4 @@ export {
   readEditorContinuation as y,
   getGuideStepPattern as z
 };
-//# sourceMappingURL=module-Bm0wtljT.js.map
+//# sourceMappingURL=module-2kDtV9no.js.map

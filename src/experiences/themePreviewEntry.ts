@@ -54,10 +54,20 @@ function reportCanvasBounds(renderId: number, anchored: boolean) {
     const bottom = Math.min(innerHeight, Math.ceil(Math.max(...boxes.map(item => item.bottom)) + 12));
     if (right <= x || bottom <= y) return;
     const bounds = { x, y, width: right - x, height: bottom - y };
-    const key = JSON.stringify(bounds);
+    const surface = component.querySelector<HTMLElement>(".movcues-widget") ?? component;
+    const horizontalOverflow = [component, surface].some(node => node.getBoundingClientRect().width > innerWidth + 4 || node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 4);
+    const hiddenControl = Array.from(component.querySelectorAll<HTMLElement>("button,input,select,textarea")).some(control => {
+      if (control.closest('[hidden],[aria-hidden="true"],[data-movcues-checklist-view]:not(.is-active)')) return false;
+      if (!control.parentElement?.getClientRects().length) return false;
+      const rect = control.getBoundingClientRect();
+      const style = getComputedStyle(control);
+      return style.display === "none" || style.visibility === "hidden" || rect.width === 0 || rect.height === 0;
+    });
+    const inspection = { horizontalOverflow, hiddenControl };
+    const key = JSON.stringify({ bounds, inspection });
     if (key === previous) return;
     previous = key;
-    window.parent.postMessage({ type: "movcues:theme-preview-rendered", renderId, bounds }, "*");
+    window.parent.postMessage({ type: "movcues:theme-preview-rendered", renderId, bounds, inspection }, "*");
   }
   // An opaque-origin iframe below the fold may not get animation frames.
   // The first measurement uses the runtime DOM that has just been mounted.
@@ -142,7 +152,7 @@ if (window.parent !== window) window.addEventListener("message", event => {
   if (sample.kind === "checklist") {
     const completedOnLoad = studio && sample.definition.items.length > 1 ? [sample.definition.items[0].id] : [];
     const render = (collapsed = false, completed: string[] = []): void => {
-      checklist.render({
+      const mounted = checklist.render({
       ...sample,
       kind: "checklist",
       definition: sample.definition,
@@ -162,7 +172,8 @@ if (window.parent !== window) window.addEventListener("message", event => {
       onAcknowledge: () => render(false, completedOnLoad),
       onItemClick: id => render(false, [...new Set([...completed, id])]),
       });
-      if (canvas) reportCanvasBounds(event.data.renderId, false);
+      if (canvas && mounted) reportCanvasBounds(event.data.renderId, false);
+      if (canvas && !mounted) window.parent.postMessage({ type: "movcues:theme-preview-unrenderable", renderId: event.data.renderId }, "*");
     };
     render(canvas && !studio && sample.definition.behavior.initialState === "collapsed", completedOnLoad);
   } else {
@@ -172,7 +183,7 @@ if (window.parent !== window) window.addEventListener("message", event => {
       if (canvas) reportCanvasBounds(event.data.renderId, false);
       else window.parent.postMessage({ type: "movcues:theme-preview-rendered", renderId: event.data.renderId }, "*");
     };
-    experience.render(sample, {
+    const mounted = experience.render(sample, {
       onVisible: ignore, onDismiss: interactive ? () => experience.destroy() : ignore, onAction: ignore, onComplete: ignore,
       onSurveyMounted: rendered,
       onSurveySubmit: interactive ? () => {
@@ -180,6 +191,10 @@ if (window.parent !== window) window.addEventListener("message", event => {
         if (card) { const status = document.createElement("p"); status.setAttribute("role", "status"); status.textContent = "Preview complete"; card.replaceChildren(status); }
       } : ignore,
     }, sample.stepId);
+    if (!mounted && canvas) {
+      window.parent.postMessage({ type: "movcues:theme-preview-unrenderable", renderId: event.data.renderId }, "*");
+      return;
+    }
     if (survey) return;
     if (sample.widgetType === "hotspot") document.querySelector("[data-movcues-experience-root]")?.shadowRoot
       ?.querySelector<HTMLButtonElement>(".hotspot")?.click();

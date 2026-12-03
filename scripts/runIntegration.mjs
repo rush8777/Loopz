@@ -12,7 +12,7 @@ for (const browser of ['chromium', 'firefox', 'webkit']) for (const spec of spec
     ? { ...process.env, GUIDE_CAPTURE_ENABLED: 'true' }
     : ["geo-agent.spec.ts", "geo-guidance.spec.ts"].includes(spec)
       ? { ...process.env, GEO_AGENT_INTEGRATION: "true", KNOWLEDGE_WORKER_ENABLED: "true" }
-      : process.env;
+      : spec === "theme-studio.spec.ts" ? { ...process.env, THEME_STUDIO_INTEGRATION: "true" } : process.env;
   const result = spawnSync(process.execPath, [cli, 'test', '--config', config, `--project=${browser}`, `tests/integration/${spec}`, ...process.argv.slice(2)], { cwd: root, env, stdio: 'inherit' });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);
