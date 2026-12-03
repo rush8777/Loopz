@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EXPERIENCE_PRESETS, resolvedTheme, snapshotTheme } from "../src/themes/ExperienceTheme";
+import { mountBuilderContent } from "../src/experiences/runtime/BuilderContent";
+import { defaultThemeLayoutKey } from "../src/experiences/runtime/BuilderContentContract";
 import { applyThemeStyles } from "../src/experiences/runtime/ThemeStyles";
 import type { VisualThemeState } from "../src/themes/types";
 
@@ -42,6 +44,39 @@ describe("experience visual themes", () => {
     expect(result.typography.headingFontSize).toBe(32);
     expect(result.radii).toEqual({ sm: 5, md: 10, lg: 15 });
     expect(base).toEqual(EXPERIENCE_PRESETS.modern);
+  });
+
+  it("mounts reusable source with original content, action identities and local overrides", () => {
+    const html = '<section class="movcues-widget movcues-widget--modal" data-movcues-widget-type="modal"><h2 data-movcues-content="heading">This workspace</h2>'
+      + '<div data-movcues-content="body">Customer copy <strong>stays rich</strong></div><button data-movcues-action-id="primary">Start</button></section>';
+    const css = ".movcues-widget{color:blue}";
+    const builder = { version: 1 as const, html, css, projectData: { defaultThemeLayout: defaultThemeLayoutKey(html, css) } };
+    const layout = '<section class="movcues-widget editorial" data-movcues-widget-type="modal" data-movcues-document-version="1"><div class="copy">'
+      + ["heading", "body", "primary", "secondary", "image"].map(slot => `<div data-movcues-content="${slot}"></div>`).join("")
+      + '</div><span class="ornament" aria-hidden="true"></span></section>';
+    const presentation = { version: 1 as const, html: layout, css: ".movcues-widget{display:grid;gap:12px}.movcues-widget .ornament{background:linear-gradient(45deg,red,blue)}" };
+    const root = document.createElement("div").attachShadow({ mode: "open" });
+    const card = document.createElement("article");
+    root.append(card);
+    const onPrimary = vi.fn();
+    const callbacks = { onPrimary, onSecondary: vi.fn(), onDismiss: vi.fn() };
+    expect(mountBuilderContent(root, card, builder, callbacks, false, "widget", presentation)).toBe(true);
+    expect(card.querySelector(".copy h2")?.textContent).toBe("This workspace");
+    expect(card.querySelector(".copy strong")?.textContent).toBe("stays rich");
+    expect(card.querySelector('.copy [data-movcues-content="secondary"]')).toBeNull();
+    card.querySelector("button")?.click();
+    expect(onPrimary).toHaveBeenCalledOnce();
+
+    const localCard = document.createElement("article");
+    expect(mountBuilderContent(root, localCard, { ...builder, css: ".movcues-widget{color:red}" },
+      callbacks, false, "widget", presentation)).toBe(true);
+    expect(localCard.querySelector(".ornament")).toBeNull();
+    expect(root.querySelector("style")?.textContent).toContain("color:red");
+
+    const invalidCard = document.createElement("article");
+    expect(mountBuilderContent(root, invalidCard, builder, callbacks, false, "widget",
+      { ...presentation, html: layout.replace('<div class="copy">', '<div class="copy" onclick="return false">') })).toBe(true);
+    expect(invalidCard.querySelector(".ornament")).toBeNull();
   });
 
   it("restores template defaults by clearing only experience overrides", () => {

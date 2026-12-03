@@ -1,4 +1,4 @@
-import { l as loadSdkBundle, s as sdkBundleUrl, i as isGuideDefinition, a as applyThemeStyles } from "./module-DZKW2z6V.js";
+import { l as loadSdkBundle, s as sdkBundleUrl, i as isGuideDefinition, a as applyThemeStyles, m as mountThemePresentation } from "./module-Bm0wtljT.js";
 const revoked = () => new DOMException("Screen access ended", "AbortError");
 class ScreenAccess {
   constructor(base, onChange, loadReader) {
@@ -635,7 +635,7 @@ function onBrand(color) {
 }
 class GeoAgentWidget {
   constructor(delivery, options) {
-    var _a;
+    var _a, _b;
     this.delivery = delivery;
     this.options = options;
     this.host = create("div");
@@ -823,6 +823,9 @@ class GeoAgentWidget {
     this.render();
     if (options.guidance) this.guidanceChanged(options.guidance.status(), false);
     root.append(style, this.panel, this.launcher);
+    this.panel.classList.add("panel");
+    mountThemePresentation(this.panel, root, (_b = theme == null ? void 0 : theme.presentations) == null ? void 0 : _b.geo_agent);
+    if (this.panel.classList.contains("movcues-widget")) this.launcher.classList.add("movcues-widget");
     (document.body ?? document.documentElement).append(this.host);
   }
   renderScreen() {
@@ -1515,4 +1518,4 @@ export {
   createGeoGuidance,
   mountGeoAgent
 };
-//# sourceMappingURL=widget-CkFdcT_b.js.map
+//# sourceMappingURL=widget-QQxH41-u.js.map

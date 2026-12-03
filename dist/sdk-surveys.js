@@ -1,5 +1,45 @@
 (function() {
   "use strict";
+  const themePaint = /^(?:background(?:-color|-image|-position|-size|-repeat)?|color|border(?:-(?:top|bottom|left|right|color|width|style|radius))?|border-(?:top|bottom)-(?:left|right)-radius|box-shadow|text-shadow|outline(?:-color|-width|-style|-offset)?|accent-color|backdrop-filter)$/;
+  const themeType = /^(?:font(?:-family|-size|-weight|-style)?|line-height|letter-spacing|text-(?:align|transform|decoration|wrap)|white-space|overflow-wrap)$/;
+  const themeLayout = /^(?:display|box-sizing|gap|row-gap|column-gap|padding(?:-(?:inline|block|left|right|top|bottom))?|margin(?:-(?:inline|block|left|right|top|bottom))?|grid-template-(?:columns|rows|areas)|grid-(?:column|row|area|auto-columns|auto-rows)|(?:align|justify|place)-(?:items|content|self)|flex(?:-direction|-wrap|-grow|-shrink|-basis)?|min-(?:width|height)|max-width|width|aspect-ratio)$/;
+  function themeCssIsSafe(input) {
+    if (input.length > 5e3 || /[\\<@]|\/\*|!\s*important|(?:url|image(?:-set)?|src|attr|element|paint|expression)\s*\(/i.test(input.replace(/@media\s*(?=\()/g, ""))) return false;
+    const media = /@media\s*\(\s*(?:(?:min|max)-width:\s*\d{2,4}px|prefers-reduced-motion:\s*reduce)\s*\)\s*\{/g;
+    const css = input.replace(media, "\n");
+    if (css.includes("@")) return false;
+    const rule = /([^{}]+)\{([^{}]*)\}/g;
+    if (css.replace(rule, "").replace(/}/g, "").trim()) return false;
+    let count = 0;
+    let match;
+    while ((match = rule.exec(css)) !== null) {
+      const [, selectors, body] = match;
+      const selectorList = selectors.trim().split(",");
+      if (selectorList.some((selector) => !/^\.movcues-widget(?=$|[\s.:[>])(?:[\w\s.:[\]="'>-]|::(?:before|after))*$/.test(selector.trim()) || /:(?:host|has|not|is|where|slotted|part|visited)\b/i.test(selector))) return false;
+      for (const declaration of body.split(";")) {
+        if (!declaration.trim()) continue;
+        const match2 = /^\s*([a-z-]+)\s*:\s*([^;]+?)\s*$/.exec(declaration);
+        if (!match2 || ++count > 100) return false;
+        const [, property, value] = match2;
+        if (/[!{}@]|\b(?:inherit|initial|unset|revert(?:-layer)?)\b/i.test(value)) return false;
+        if (property === "content" && selectorList.every((selector) => /::(?:before|after)\s*$/.test(selector)) && /^(?:""|'')$/.test(value)) continue;
+        if (!themePaint.test(property) && !themeType.test(property) && !themeLayout.test(property)) return false;
+        if (property === "display" && !/^(?:block|inline-block|inline|flex|inline-flex|grid|inline-grid)$/.test(value)) return false;
+        if (property === "font-size" && (value.match(/\d+(?:\.\d+)?px/g) ?? []).some((size) => parseFloat(size) < 10)) return false;
+        if (/^(?:font|line-height|flex)/.test(property) && /\b(?:0(?:[a-z%]+)?|reverse)\b/i.test(value)) return false;
+        if (themeLayout.test(property) && (/(?:^|[^\w-])-\d|\b(?:calc|clamp|var)\s*\(|\d(?:vw|vh|dvh|svh|lvh)\b/i.test(value) || (value.match(/\d+(?:\.\d+)?/g) ?? []).some((number) => Number(number) > 960))) return false;
+      }
+    }
+    return count > 0;
+  }
+  function mountThemePresentation(surface, root, presentation) {
+    if ((presentation == null ? void 0 : presentation.version) !== 1 || presentation.html !== void 0 || typeof presentation.css !== "string" || !themeCssIsSafe(presentation.css)) return;
+    surface.classList.add("movcues-widget");
+    const style = document.createElement("style");
+    style.textContent = `${presentation.css}
+.movcues-widget[hidden],.movcues-widget [hidden]{display:none!important}`;
+    root.append(style);
+  }
   function nextSurveyStep(survey, index, answers) {
     var _a, _b;
     const step = survey.steps[index];
@@ -263,7 +303,7 @@
       return card;
     }
     renderStep(focus = false) {
-      var _a, _b, _c, _d, _e;
+      var _a, _b, _c, _d, _e, _f, _g;
       const root = this.root;
       const step = this.survey.steps[this.stepIndex];
       (_b = (_a = this.callbacks).onStepChange) == null ? void 0 : _b.call(_a, step.id);
@@ -275,7 +315,9 @@
             onSecondary: this.dismiss
           }, void 0, "survey");
           (_c = card3.querySelector(".legacy-content")) == null ? void 0 : _c.remove();
-          this.shell = { card: card3, surface: createSurveySurface(card3, this.survey.instructions) };
+          const surface3 = createSurveySurface(card3, this.survey.instructions);
+          mountThemePresentation(surface3, card3, (_e = (_d = this.design.theme.siteTheme) == null ? void 0 : _d.presentations) == null ? void 0 : _e.survey);
+          this.shell = { card: card3, surface: surface3 };
         }
         const { card: card2, surface: surface2 } = this.shell;
         surface2.dataset.movcuesSurveyStepId = step.id;
@@ -298,7 +340,7 @@
       const card = this.modal.render(root, content, stepDesign, this.behavior, { onDismiss: this.dismiss, onPrimary: this.dismiss, onSecondary: this.dismiss }, step.builder, "survey");
       let surface = card.querySelector(".movcues-widget");
       if (!surface) {
-        (_d = card.querySelector(".legacy-content")) == null ? void 0 : _d.remove();
+        (_f = card.querySelector(".legacy-content")) == null ? void 0 : _f.remove();
         surface = document.createElement("section");
         surface.className = "movcues-widget movcues-widget--survey";
         card.appendChild(surface);
@@ -310,7 +352,7 @@
         status.className = "movcues-survey-validation";
         surface.append(status);
       }
-      (_e = surface.querySelector(".movcues-survey-validation")) == null ? void 0 : _e.setAttribute("role", "alert");
+      (_g = surface.querySelector(".movcues-survey-validation")) == null ? void 0 : _g.setAttribute("role", "alert");
       this.syncNavigation(surface);
       return card;
     }

@@ -8,3 +8,5 @@ export declare function builderImageUrlIsSafe(value: string): boolean;
 export declare function builderLinkUrlIsSafe(value: string): boolean;
 export declare function builderInputTypeIsSafe(value: string): boolean;
 export declare function safeScopedBuilderCss(input: string): string | null;
+export declare function themeCssIsSafe(input: string): boolean;
+export declare function defaultThemeLayoutKey(html: string, css: string): number;

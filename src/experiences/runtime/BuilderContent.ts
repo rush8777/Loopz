@@ -1,17 +1,24 @@
+import type { ThemePresentation } from "../../themes/types";
 import type { WidgetBuilderState } from "../types";
 import type { RenderCallbacks } from "./AnchoredCardRenderer";
-import { BUILDER_ALLOWED_ATTRIBUTES, BUILDER_ALLOWED_TAGS, BUILDER_BLOCKED_TAGS, BUILDER_SURVEY_INPUT_TAGS, builderImageUrlIsSafe, builderInputTypeIsSafe, builderLinkUrlIsSafe, safeScopedBuilderCss } from "./BuilderContentContract";
+import { BUILDER_ALLOWED_ATTRIBUTES, BUILDER_ALLOWED_TAGS, BUILDER_BLOCKED_TAGS, BUILDER_SURVEY_INPUT_TAGS, builderImageUrlIsSafe, builderInputTypeIsSafe, builderLinkUrlIsSafe, defaultThemeLayoutKey, safeScopedBuilderCss, themeCssIsSafe } from "./BuilderContentContract";
 import { resolveOrdinaryButtonAction, type OrdinaryButtonAction as BuilderAction, type OrdinaryButtonContext } from "../OrdinaryButtonAction";
 export type { OrdinaryButtonAction as BuilderAction } from "../OrdinaryButtonAction";
 export type BuilderRenderCallbacks = RenderCallbacks & { onActionId?: (action: BuilderAction, label: string) => void };
 
-export function mountBuilderContent(root: ShadowRoot, card: HTMLElement, builder: WidgetBuilderState, callbacks: BuilderRenderCallbacks, allowSurveyInputs = false, actionContext: OrdinaryButtonContext = "widget"): boolean {
+export function mountBuilderContent(root: ShadowRoot, card: HTMLElement, builder: WidgetBuilderState, callbacks: BuilderRenderCallbacks, allowSurveyInputs = false, actionContext: OrdinaryButtonContext = "widget", presentation?: ThemePresentation): boolean {
   const html = sanitizeBuilderHtml(builder.html, allowSurveyInputs);
   const css = safeBuilderCss(builder.css);
   if (!html || css === null) return false;
   let style = root.querySelector<HTMLStyleElement>("style[data-movcues-builder-style]");
   if (!style) { style = document.createElement("style"); style.dataset.movcuesBuilderStyle = ""; root.appendChild(style); }
-  style.textContent = `${css}\n${ISOLATION_CSS}`;
+  const themeCss = presentation?.version === 1 && typeof presentation.css === "string" && themeCssIsSafe(presentation.css) ? presentation.css : "";
+  const metadata = builder.projectData.movcues as { authoringSurface?: string } | undefined;
+  const isDefaultLayout = themeCss && metadata?.authoringSurface !== "source" &&
+    builder.projectData.defaultThemeLayout === defaultThemeLayoutKey(builder.html, builder.css);
+  const surface = html.find((node): node is HTMLElement => node instanceof HTMLElement && node.matches(".movcues-widget"));
+  const applied = isDefaultLayout && surface && presentation?.html && actionContext === "widget" ? applyThemeLayout(surface, presentation.html) : false;
+  style.textContent = `${css}\n${isDefaultLayout && (!presentation?.html || applied) ? themeCss : ""}\n${ISOLATION_CSS}`;
   const content = document.createElement("div");
   content.className = "builder-content";
   content.dataset.movcuesBuilderSurface = "";
@@ -32,11 +39,50 @@ export function mountBuilderContent(root: ShadowRoot, card: HTMLElement, builder
   return true;
 }
 
+function applyThemeLayout(source: HTMLElement, html: string): boolean {
+  if (typeof html !== "string" || html.length > 2400) return false;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const layout = template.content.firstElementChild;
+  if (!(layout instanceof HTMLElement) || template.content.childElementCount !== 1 ||
+    !layout.matches(".movcues-widget") || layout.dataset.movcuesWidgetType !== source.dataset.movcuesWidgetType ||
+    layout.dataset.movcuesDocumentVersion !== "1" || template.content.textContent?.trim()) return false;
+  const elements = Array.from(template.content.querySelectorAll<HTMLElement>("*"));
+  if (elements.length > 32 || elements.some(element => !/^(?:DIV|SECTION|HEADER|H[1-4]|P|SPAN|BR|HR)$/.test(element.tagName) ||
+    element.getAttributeNames().some(name => !/^(?:class|aria-hidden|data-movcues-(?:content|widget-type|document-version))$/.test(name)) ||
+    element.hasAttribute("aria-hidden") && (element === layout || element.childNodes.length || element.hasAttribute("data-movcues-content")))) return false;
+  const slots = ["heading", "body", "image", "primary", "secondary"] as const;
+  const containers = slots.map(slot => layout.querySelectorAll<HTMLElement>(`[data-movcues-content="${slot}"]`));
+  if (containers.some(nodes => nodes.length !== 1 || nodes[0].childNodes.length || !nodes[0].matches("div,span")) ||
+    layout.querySelectorAll("[data-movcues-content]").length !== slots.length) return false;
+  const sources = [
+    source.querySelector('[data-movcues-content="heading"]'),
+    source.querySelector('[data-movcues-content="body"]'),
+    source.querySelector("img"),
+    ...Array.from(source.querySelectorAll("button[data-movcues-action-id]")),
+  ];
+  if (sources.length > slots.length || Array.from(source.querySelectorAll("a[href],img,button")).some(node =>
+    !sources.some(content => content === node || content?.contains(node)))) return false;
+  containers.forEach((nodes, index) => {
+    const slot = nodes[0];
+    const node = sources[index];
+    if (!node) { slot.remove(); return; }
+    // Leave semantic content markers on the runtime nodes for Live Editor selection.
+    slot.dataset.movcuesThemeSlot = slot.dataset.movcuesContent;
+    delete slot.dataset.movcuesContent;
+    slot.append(node);
+  });
+  source.classList.add(...layout.classList);
+  source.setAttribute("data-movcues-themed-presentation", "");
+  source.replaceChildren(...layout.childNodes);
+  return true;
+}
+
 // Keep the builder surface scoped, but do not clip its visual overflow. The
 // authored widget owns internal scrolling (`.movcues-widget { overflow: … }`)
 // while shadows, outlines, and corner decorations must be able to paint beyond
 // its layout box just as they do in the GrapesJS canvas.
-const ISOLATION_CSS = `[data-movcues-builder-surface]{position:relative;overflow:visible;contain:layout style}[data-movcues-builder-surface]>.movcues-widget{position:relative!important;inset:auto!important}`;
+const ISOLATION_CSS = `[data-movcues-themed-presentation] [hidden]{display:none!important}[data-movcues-builder-surface]{position:relative;overflow:visible;contain:layout style}[data-movcues-builder-surface]>.movcues-widget{position:relative!important;inset:auto!important}`;
 
 export function sanitizeBuilderHtml(input: string, allowSurveyInputs = false): ChildNode[] | null {
   const template = document.createElement("template");

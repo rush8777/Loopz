@@ -1,3 +1,4 @@
+import { m as mountThemePresentation } from "./module-Bm0wtljT.js";
 import { n as nextSurveyStep, s as surveyPath, a as answersOnSurveyPath } from "./SurveyLogic-tBHPXudV.js";
 const LEGACY_SURVEY_STYLES = `
   [data-movcues-theme="2"] .movcues-widget .movcues-survey-input {
@@ -230,7 +231,7 @@ class SurveyRenderer {
     return card;
   }
   renderStep(focus = false) {
-    var _a, _b, _c, _d, _e;
+    var _a, _b, _c, _d, _e, _f, _g;
     const root = this.root;
     const step = this.survey.steps[this.stepIndex];
     (_b = (_a = this.callbacks).onStepChange) == null ? void 0 : _b.call(_a, step.id);
@@ -242,7 +243,9 @@ class SurveyRenderer {
           onSecondary: this.dismiss
         }, void 0, "survey");
         (_c = card3.querySelector(".legacy-content")) == null ? void 0 : _c.remove();
-        this.shell = { card: card3, surface: createSurveySurface(card3, this.survey.instructions) };
+        const surface3 = createSurveySurface(card3, this.survey.instructions);
+        mountThemePresentation(surface3, card3, (_e = (_d = this.design.theme.siteTheme) == null ? void 0 : _d.presentations) == null ? void 0 : _e.survey);
+        this.shell = { card: card3, surface: surface3 };
       }
       const { card: card2, surface: surface2 } = this.shell;
       surface2.dataset.movcuesSurveyStepId = step.id;
@@ -265,7 +268,7 @@ class SurveyRenderer {
     const card = this.modal.render(root, content, stepDesign, this.behavior, { onDismiss: this.dismiss, onPrimary: this.dismiss, onSecondary: this.dismiss }, step.builder, "survey");
     let surface = card.querySelector(".movcues-widget");
     if (!surface) {
-      (_d = card.querySelector(".legacy-content")) == null ? void 0 : _d.remove();
+      (_f = card.querySelector(".legacy-content")) == null ? void 0 : _f.remove();
       surface = document.createElement("section");
       surface.className = "movcues-widget movcues-widget--survey";
       card.appendChild(surface);
@@ -277,7 +280,7 @@ class SurveyRenderer {
       status.className = "movcues-survey-validation";
       surface.append(status);
     }
-    (_e = surface.querySelector(".movcues-survey-validation")) == null ? void 0 : _e.setAttribute("role", "alert");
+    (_g = surface.querySelector(".movcues-survey-validation")) == null ? void 0 : _g.setAttribute("role", "alert");
     this.syncNavigation(surface);
     return card;
   }
@@ -612,4 +615,4 @@ const surveyRuntime = {
 export {
   surveyRuntime
 };
-//# sourceMappingURL=SurveyRuntimeProvider-C2DTucKb.js.map
+//# sourceMappingURL=SurveyRuntimeProvider-ELIlVgT4.js.map

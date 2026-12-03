@@ -7,6 +7,12 @@ export interface ThemeComponentStyle {
   background?: string; surface?: string; text?: string; shadow?: ThemeShadow;
 }
 
+export interface ThemePresentation {
+  version: 1;
+  css: string;
+  html?: string;
+}
+
 export interface SiteThemeTokens {
   version: 1 | 2;
   colors: { background: string; surface: string; text: string; mutedText: string; primary: string; primaryForeground: string; border: string };
@@ -20,6 +26,7 @@ export interface SiteThemeTokens {
   focusColor?: string;
   shared?: Partial<Record<ThemeControl, ThemeControlStyle>>;
   components?: Partial<Record<ThemeComponent, ThemeComponentStyle>>;
+  presentations?: Partial<Record<ThemeComponent, ThemePresentation>>;
 }
 export type ThemeComponent = "modal" | "anchored_card" | "survey" | "checklist" | "banner" | "slideout" | "toast" | "hotspot" | "cursor_follow" | "guide" | "geo_agent";
 

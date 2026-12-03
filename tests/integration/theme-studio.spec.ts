@@ -20,7 +20,7 @@ test("renders real SDK previews, edits a saved theme and preserves a published s
   await expect(page).toHaveURL(/\/analytics$/);
   await page.goto("/settings/themes");
   await expect(page).toHaveURL(/\/experiences\/themes$/);
-  await expect(page.getByRole("heading", { name: "Themes", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Theme Studio", exact: true })).toBeVisible();
   const modal = page.frameLocator('iframe[title="Modal runtime preview"]');
   const modalButton = modal.getByRole("button", { name: "Show me around" });
   const otherFormats = ["Anchored card", "Guide tooltip", "Survey", "Checklist", "Banner", "Slideout", "Toast", "Hotspot", "Cursor follower"];
@@ -28,21 +28,65 @@ test("renders real SDK previews, edits a saved theme and preserves a published s
   for (const format of otherFormats) {
     await expect(page.frameLocator(`iframe[title="${format} runtime preview"]`).locator(".movcues-widget").first()).toBeVisible();
   }
-  await page.getByRole("button", { name: "New theme", exact: true }).click();
-  await page.getByLabel("Theme name").fill("Ocean");
-  await page.getByLabel("primary color value", { exact: true }).fill("#007788");
+  const scopes: unknown[] = [];
+  await page.route("**/theme-proposals", async route => {
+    const draft = route.request().postDataJSON();
+    if (route.request().method() === "OPTIONS") { await route.continue(); return; }
+    scopes.push(draft.scope);
+    const html = '<section class="movcues-widget editorial" data-movcues-widget-type="modal" data-movcues-document-version="1"><div class="copy">'
+      + ["heading", "body", "primary", "secondary", "image"].map(slot => `<div data-movcues-content="${slot}"></div>`).join("") + "</div></section>";
+    const css = ".movcues-widget .movcues-button--primary{background:#007788}.movcues-widget.editorial{background:linear-gradient(45deg,#dff1ea,#f7f2df);display:grid;gap:16px}";
+    const tokens = draft.scope === "modal" ? { ...draft.tokens, presentations: { modal: { version: 1, html, css } } }
+      : { ...draft.tokens, colors: { ...draft.tokens.colors, primary: "#007788" } };
+    await route.fulfill({ json: { scope: draft.scope, revision: draft.revision, tokens, explanation: "Updated the design." } });
+  });
+  await page.getByRole("button", { name: "Modal", exact: true }).click();
+  await expect(page.getByText("Editing · Modal", { exact: true })).toBeVisible();
+  const surveyTile = page.getByRole("button", { name: "Survey", exact: true });
+  await surveyTile.click({ modifiers: ["Shift"] });
+  await expect(page.getByText("Editing · Modal, Survey", { exact: true })).toBeVisible();
+  await surveyTile.click({ modifiers: ["Shift"] });
+  await modal.getByRole("heading").click({ modifiers: ["Shift"] });
+  await expect(page.getByText("Editing · Modal · Heading", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Clear selection" }).click();
+  await page.getByRole("button", { name: "Modal", exact: true }).click();
+  await page.getByLabel("Design request").fill("Make this modal editorial");
+  await page.getByRole("button", { name: "Ask Geo", exact: true }).click();
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(modal.locator(".editorial .copy")).toBeVisible();
   await expect(modalButton).toHaveCSS("background-color", "rgb(0, 119, 136)");
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(modal.locator(".editorial")).toHaveCount(0);
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(modal.locator(".editorial")).toBeVisible();
+  await page.getByRole("button", { name: "Clear selection" }).click();
+  await page.getByLabel("Design request").fill("Use teal across the theme");
+  await page.getByRole("button", { name: "Ask Geo", exact: true }).click();
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  expect(scopes).toEqual(["modal", "theme"]);
+  await page.getByLabel("Theme name").fill("Ocean");
   await page.getByRole("button", { name: "Save theme", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Theme saved" })).toBeVisible();
-  await page.getByRole("button", { name: "Activate as default" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Site default activated" })).toBeVisible();
+  await page.getByLabel("Theme actions").click();
+  await page.getByRole("button", { name: "Set as default", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Site default set" })).toBeVisible();
 
   const created = await request.post(`${base}/experiences`, { headers, data: { kind: "widget", widgetType: "modal", builderMode: "onsite", name: "Published snapshot", buildUrl: `${host}/tests/integration/host.html?site=${setup.site.siteId}` } });
   expect(created.status(), await created.text()).toBe(201);
   const draft = await created.json();
   expect(draft.draftVersion.definition.design.theme.primary).toBe("#007788");
+  expect(draft.draftVersion.definition.design.theme.siteTheme.presentations.modal.html).toContain("editorial");
+  expect(draft.draftVersion.definition.builder.html).not.toContain("editorial");
   const published = await request.post(`${base}/experiences/${draft.id}/publish`, { headers, data: { draftVersionId: draft.draftVersion.id, revision: draft.draftVersion.revision } });
   expect(published.status(), await published.text()).toBe(200);
+  const visitor = await context.newPage();
+  await visitor.goto(`${host}/tests/integration/host.html?site=${setup.site.siteId}`);
+  const live = visitor.locator("[data-movcues-experience-root] .editorial");
+  await expect(live.getByRole("heading", { name: "A helpful message" })).toBeVisible();
+  await live.getByRole("button", { name: "Got it" }).click();
+  await expect(live).toHaveCount(0);
+  await visitor.close();
   await page.goto(`/experiences/${draft.id}/edit`);
   await page.getByRole("button", { name: "Editor options" }).click();
   await page.getByRole("menuitem", { name: "Save as template" }).click();
@@ -70,10 +114,12 @@ test("renders real SDK previews, edits a saved theme and preserves a published s
   await expect(appearance.getByLabel("Theme", { exact: true })).toHaveValue("site");
   await editor.close();
   await page.goto("/experiences/themes");
-  await page.getByLabel("Preview theme").selectOption({ label: "Ocean" });
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
-  await page.getByRole("button", { name: "Delete saved theme" }).click();
-  await page.getByRole("button", { name: "Clear default" }).click();
+  await page.getByLabel("Theme", { exact: true }).selectOption({ label: "Ocean" });
+  await page.getByLabel("Theme actions").click();
+  await page.getByRole("button", { name: "Delete theme", exact: true }).click();
+  await page.getByRole("button", { name: "Delete theme", exact: true }).click();
+  await page.getByLabel("Theme actions").click();
+  await page.getByRole("button", { name: "Clear default", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Site default cleared" })).toBeVisible();
   const persisted = await (await request.get(`${base}/experiences/${draft.id}`, { headers })).json();
   expect(persisted.publishedVersion.definition.design.theme.primary).toBe("#007788");

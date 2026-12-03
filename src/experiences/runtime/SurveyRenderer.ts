@@ -1,3 +1,4 @@
+import { mountThemePresentation } from "./ThemeStyles";
 import { answersOnSurveyPath, nextSurveyStep, surveyPath } from "../survey/SurveyLogic";
 import type { ExperienceBehavior, ExperienceContent, ExperienceDesign, SurveyAnswers, SurveyConfig, SurveyQuestion } from "../types";
 import type { ModalRenderer } from "./ModalRenderer";
@@ -63,7 +64,9 @@ export class SurveyRenderer {
           onDismiss: this.dismiss, onPrimary: this.dismiss, onSecondary: this.dismiss,
         }, undefined, "survey");
         card.querySelector(".legacy-content")?.remove();
-        this.shell = { card, surface: createSurveySurface(card, this.survey.instructions) };
+        const surface = createSurveySurface(card, this.survey.instructions);
+        mountThemePresentation(surface, card, this.design.theme.siteTheme?.presentations?.survey);
+        this.shell = { card, surface };
       }
       const { card, surface } = this.shell;
       surface.dataset.movcuesSurveyStepId = step.id;

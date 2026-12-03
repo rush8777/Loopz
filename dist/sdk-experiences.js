@@ -109,7 +109,10 @@
   }
   function snapshotTheme(tokens, component) {
     var _a, _b;
-    const { components, ...base } = structuredClone(tokens);
+    const { components, presentations, ...foundation } = structuredClone(tokens);
+    const base = foundation;
+    const presentation = presentations == null ? void 0 : presentations[component];
+    if (presentation) base.presentations = { [component]: presentation };
     const defaults = components == null ? void 0 : components[component];
     if (!defaults) return base;
     base.spacing = defaults.spacing ?? base.spacing;
@@ -129,6 +132,72 @@
     if (defaults.text !== void 0) base.colors.text = defaults.text;
     if (defaults.shadow !== void 0) base.shadows.md = defaults.shadow;
     return base;
+  }
+  const BUILDER_ALLOWED_TAGS = /* @__PURE__ */ new Set(["DIV", "SECTION", "HEADER", "H1", "H2", "H3", "H4", "P", "SPAN", "BR", "BUTTON", "IMG", "HR", "LABEL", "STRONG", "EM", "U", "A", "UL", "OL", "LI"]);
+  const BUILDER_SURVEY_INPUT_TAGS = /* @__PURE__ */ new Set(["INPUT", "TEXTAREA"]);
+  const BUILDER_ALLOWED_ATTRIBUTES = /* @__PURE__ */ new Set(["class", "id", "title", "role", "aria-label", "aria-live", "aria-hidden", "aria-pressed", "aria-required", "alt", "src", "href", "target", "rel", "width", "height", "type", "placeholder", "maxlength", "data-movcues-action-id", "data-movcues-content", "data-movcues-widget-type", "data-movcues-document-version", "data-movcues-node-id", "data-movcues-block-id", "data-movcues-sizing", "data-movcues-responsive-stack", "data-movcues-question-id", "data-movcues-question-type", "data-movcues-question-input", "data-movcues-option-id", "data-movcues-survey-action", "data-movcues-survey-controls", "data-movcues-survey-progress", "data-movcues-survey-progress-bar", "data-movcues-survey-step-id", "data-movcues-checklist-role", "data-movcues-checklist-item-id", "data-movcues-checklist-item-role", "data-movcues-checklist-view"]);
+  const BUILDER_BLOCKED_TAGS = /^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|FORM|INPUT|TEXTAREA|SELECT|VIDEO|AUDIO|SOURCE)$/i;
+  const BUILDER_UNSAFE_CSS = /@(?:import|charset|namespace|layer|supports|keyframes)\b|expression\s*\(|javascript\s*:|behavior\s*:|-moz-binding|(?:^|[;{}])\s*(?:animation|transition)\s*:|url\s*\(/i;
+  function builderImageUrlIsSafe(value) {
+    return !value || !/[\u0000-\u0020\u007f]/.test(value) && /^(https?:\/\/|data:image\/(?:png|gif|jpeg|webp);base64,|\/)/i.test(value);
+  }
+  function builderLinkUrlIsSafe(value) {
+    return !/[\u0000-\u001f\u007f]/.test(value) && /^(https?:\/\/|mailto:|tel:|\/|#|\?|\.\.?\/)/i.test(value.trim());
+  }
+  function builderInputTypeIsSafe(value) {
+    return ["text", "radio", "checkbox", "number"].includes(value.toLowerCase());
+  }
+  function safeScopedBuilderCss(input) {
+    const css = input.replace(/\/\*[\s\S]*?\*\//g, "").trim();
+    if (BUILDER_UNSAFE_CSS.test(css)) return null;
+    const rule = /([^{}]+)\{/g;
+    let match;
+    while ((match = rule.exec(css)) !== null) {
+      const prelude = match[1].trim();
+      if (!prelude || prelude.startsWith("@")) continue;
+      if (prelude.split(",").some((selector) => !selector.trim().includes(".movcues-widget"))) return null;
+    }
+    return css;
+  }
+  const themePaint = /^(?:background(?:-color|-image|-position|-size|-repeat)?|color|border(?:-(?:top|bottom|left|right|color|width|style|radius))?|border-(?:top|bottom)-(?:left|right)-radius|box-shadow|text-shadow|outline(?:-color|-width|-style|-offset)?|accent-color|backdrop-filter)$/;
+  const themeType = /^(?:font(?:-family|-size|-weight|-style)?|line-height|letter-spacing|text-(?:align|transform|decoration|wrap)|white-space|overflow-wrap)$/;
+  const themeLayout = /^(?:display|box-sizing|gap|row-gap|column-gap|padding(?:-(?:inline|block|left|right|top|bottom))?|margin(?:-(?:inline|block|left|right|top|bottom))?|grid-template-(?:columns|rows|areas)|grid-(?:column|row|area|auto-columns|auto-rows)|(?:align|justify|place)-(?:items|content|self)|flex(?:-direction|-wrap|-grow|-shrink|-basis)?|min-(?:width|height)|max-width|width|aspect-ratio)$/;
+  function themeCssIsSafe(input) {
+    if (input.length > 5e3 || /[\\<@]|\/\*|!\s*important|(?:url|image(?:-set)?|src|attr|element|paint|expression)\s*\(/i.test(input.replace(/@media\s*(?=\()/g, ""))) return false;
+    const media = /@media\s*\(\s*(?:(?:min|max)-width:\s*\d{2,4}px|prefers-reduced-motion:\s*reduce)\s*\)\s*\{/g;
+    const css = input.replace(media, "\n");
+    if (css.includes("@")) return false;
+    const rule = /([^{}]+)\{([^{}]*)\}/g;
+    if (css.replace(rule, "").replace(/}/g, "").trim()) return false;
+    let count = 0;
+    let match;
+    while ((match = rule.exec(css)) !== null) {
+      const [, selectors, body] = match;
+      const selectorList = selectors.trim().split(",");
+      if (selectorList.some((selector) => !/^\.movcues-widget(?=$|[\s.:[>])(?:[\w\s.:[\]="'>-]|::(?:before|after))*$/.test(selector.trim()) || /:(?:host|has|not|is|where|slotted|part|visited)\b/i.test(selector))) return false;
+      for (const declaration of body.split(";")) {
+        if (!declaration.trim()) continue;
+        const match2 = /^\s*([a-z-]+)\s*:\s*([^;]+?)\s*$/.exec(declaration);
+        if (!match2 || ++count > 100) return false;
+        const [, property2, value] = match2;
+        if (/[!{}@]|\b(?:inherit|initial|unset|revert(?:-layer)?)\b/i.test(value)) return false;
+        if (property2 === "content" && selectorList.every((selector) => /::(?:before|after)\s*$/.test(selector)) && /^(?:""|'')$/.test(value)) continue;
+        if (!themePaint.test(property2) && !themeType.test(property2) && !themeLayout.test(property2)) return false;
+        if (property2 === "display" && !/^(?:block|inline-block|inline|flex|inline-flex|grid|inline-grid)$/.test(value)) return false;
+        if (property2 === "font-size" && (value.match(/\d+(?:\.\d+)?px/g) ?? []).some((size) => parseFloat(size) < 10)) return false;
+        if (/^(?:font|line-height|flex)/.test(property2) && /\b(?:0(?:[a-z%]+)?|reverse)\b/i.test(value)) return false;
+        if (themeLayout.test(property2) && (/(?:^|[^\w-])-\d|\b(?:calc|clamp|var)\s*\(|\d(?:vw|vh|dvh|svh|lvh)\b/i.test(value) || (value.match(/\d+(?:\.\d+)?/g) ?? []).some((number) => Number(number) > 960))) return false;
+      }
+    }
+    return count > 0;
+  }
+  function defaultThemeLayoutKey(html, css) {
+    let key = 2166136261;
+    const structure = html.replace(/>[^<]+</g, "><");
+    for (const value of [structure, css]) for (let index = 0; index < value.length; index++) {
+      key = Math.imul(key ^ value.charCodeAt(index), 16777619);
+    }
+    return key >>> 0;
   }
   const controlNames = {
     primaryButton: "primary",
@@ -198,6 +267,14 @@
       setVariable(element, name === "primary" ? "primary-fg" : `${name}-fg`, settings.foreground);
     }
   }
+  function mountThemePresentation(surface, root, presentation) {
+    if ((presentation == null ? void 0 : presentation.version) !== 1 || presentation.html !== void 0 || typeof presentation.css !== "string" || !themeCssIsSafe(presentation.css)) return;
+    surface.classList.add("movcues-widget");
+    const style = document.createElement("style");
+    style.textContent = `${presentation.css}
+.movcues-widget[hidden],.movcues-widget [hidden]{display:none!important}`;
+    root.append(style);
+  }
   function styleRuntimeClose(button, theme) {
     var _a;
     const control = (theme == null ? void 0 : theme.version) === 2 ? (_a = theme.shared) == null ? void 0 : _a.closeButton : void 0;
@@ -256,32 +333,6 @@
   [data-movcues-motion="off"] *,[data-movcues-motion="off"]::after {animation:none!important;transition:none!important}
   @media(prefers-reduced-motion:reduce){[data-movcues-theme="2"] *,[data-movcues-theme="2"]::after{animation:none!important;transition:none!important}}
 `;
-  const BUILDER_ALLOWED_TAGS = /* @__PURE__ */ new Set(["DIV", "SECTION", "HEADER", "H1", "H2", "H3", "H4", "P", "SPAN", "BR", "BUTTON", "IMG", "HR", "LABEL", "STRONG", "EM", "U", "A", "UL", "OL", "LI"]);
-  const BUILDER_SURVEY_INPUT_TAGS = /* @__PURE__ */ new Set(["INPUT", "TEXTAREA"]);
-  const BUILDER_ALLOWED_ATTRIBUTES = /* @__PURE__ */ new Set(["class", "id", "title", "role", "aria-label", "aria-live", "aria-hidden", "aria-pressed", "aria-required", "alt", "src", "href", "target", "rel", "width", "height", "type", "placeholder", "maxlength", "data-movcues-action-id", "data-movcues-content", "data-movcues-widget-type", "data-movcues-document-version", "data-movcues-node-id", "data-movcues-block-id", "data-movcues-sizing", "data-movcues-responsive-stack", "data-movcues-question-id", "data-movcues-question-type", "data-movcues-question-input", "data-movcues-option-id", "data-movcues-survey-action", "data-movcues-survey-controls", "data-movcues-survey-progress", "data-movcues-survey-progress-bar", "data-movcues-survey-step-id", "data-movcues-checklist-role", "data-movcues-checklist-item-id", "data-movcues-checklist-item-role", "data-movcues-checklist-view"]);
-  const BUILDER_BLOCKED_TAGS = /^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|FORM|INPUT|TEXTAREA|SELECT|VIDEO|AUDIO|SOURCE)$/i;
-  const BUILDER_UNSAFE_CSS = /@(?:import|charset|namespace|layer|supports|keyframes)\b|expression\s*\(|javascript\s*:|behavior\s*:|-moz-binding|(?:^|[;{}])\s*(?:animation|transition)\s*:|url\s*\(/i;
-  function builderImageUrlIsSafe(value) {
-    return !value || !/[\u0000-\u0020\u007f]/.test(value) && /^(https?:\/\/|data:image\/(?:png|gif|jpeg|webp);base64,|\/)/i.test(value);
-  }
-  function builderLinkUrlIsSafe(value) {
-    return !/[\u0000-\u001f\u007f]/.test(value) && /^(https?:\/\/|mailto:|tel:|\/|#|\?|\.\.?\/)/i.test(value.trim());
-  }
-  function builderInputTypeIsSafe(value) {
-    return ["text", "radio", "checkbox", "number"].includes(value.toLowerCase());
-  }
-  function safeScopedBuilderCss(input) {
-    const css = input.replace(/\/\*[\s\S]*?\*\//g, "").trim();
-    if (BUILDER_UNSAFE_CSS.test(css)) return null;
-    const rule = /([^{}]+)\{/g;
-    let match;
-    while ((match = rule.exec(css)) !== null) {
-      const prelude = match[1].trim();
-      if (!prelude || prelude.startsWith("@")) continue;
-      if (prelude.split(",").some((selector) => !selector.trim().includes(".movcues-widget"))) return null;
-    }
-    return css;
-  }
   const ORDINARY_BUTTON_ACTIONS = [
     { type: "dismiss", label: "Dismiss", contexts: ["widget", "guide"], requiredConfiguration: [], runtimeRequirement: "dismiss" },
     { type: "next_step", label: "Next step", contexts: ["guide"], requiredConfiguration: [], runtimeRequirement: "guide_advance" },
@@ -308,7 +359,7 @@
     if (candidate.type === "track_event") return { id, type: "track_event", eventName: candidate.eventName };
     return { id, type: candidate.type };
   }
-  function mountBuilderContent(root, card, builder, callbacks, allowSurveyInputs = false, actionContext = "widget") {
+  function mountBuilderContent(root, card, builder, callbacks, allowSurveyInputs = false, actionContext = "widget", presentation) {
     const html = sanitizeBuilderHtml(builder.html, allowSurveyInputs);
     const css = safeBuilderCss(builder.css);
     if (!html || css === null) return false;
@@ -318,7 +369,13 @@
       style.dataset.movcuesBuilderStyle = "";
       root.appendChild(style);
     }
+    const themeCss = (presentation == null ? void 0 : presentation.version) === 1 && typeof presentation.css === "string" && themeCssIsSafe(presentation.css) ? presentation.css : "";
+    const metadata = builder.projectData.movcues;
+    const isDefaultLayout = themeCss && (metadata == null ? void 0 : metadata.authoringSurface) !== "source" && builder.projectData.defaultThemeLayout === defaultThemeLayoutKey(builder.html, builder.css);
+    const surface = html.find((node) => node instanceof HTMLElement && node.matches(".movcues-widget"));
+    const applied = isDefaultLayout && surface && (presentation == null ? void 0 : presentation.html) && actionContext === "widget" ? applyThemeLayout(surface, presentation.html) : false;
     style.textContent = `${css}
+${isDefaultLayout && (!(presentation == null ? void 0 : presentation.html) || applied) ? themeCss : ""}
 ${ISOLATION_CSS}`;
     const content = document.createElement("div");
     content.className = "builder-content";
@@ -340,7 +397,42 @@ ${ISOLATION_CSS}`;
     });
     return true;
   }
-  const ISOLATION_CSS = `[data-movcues-builder-surface]{position:relative;overflow:visible;contain:layout style}[data-movcues-builder-surface]>.movcues-widget{position:relative!important;inset:auto!important}`;
+  function applyThemeLayout(source, html) {
+    var _a;
+    if (typeof html !== "string" || html.length > 2400) return false;
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    const layout = template.content.firstElementChild;
+    if (!(layout instanceof HTMLElement) || template.content.childElementCount !== 1 || !layout.matches(".movcues-widget") || layout.dataset.movcuesWidgetType !== source.dataset.movcuesWidgetType || layout.dataset.movcuesDocumentVersion !== "1" || ((_a = template.content.textContent) == null ? void 0 : _a.trim())) return false;
+    const elements = Array.from(template.content.querySelectorAll("*"));
+    if (elements.length > 32 || elements.some((element) => !/^(?:DIV|SECTION|HEADER|H[1-4]|P|SPAN|BR|HR)$/.test(element.tagName) || element.getAttributeNames().some((name) => !/^(?:class|aria-hidden|data-movcues-(?:content|widget-type|document-version))$/.test(name)) || element.hasAttribute("aria-hidden") && (element === layout || element.childNodes.length || element.hasAttribute("data-movcues-content")))) return false;
+    const slots = ["heading", "body", "image", "primary", "secondary"];
+    const containers = slots.map((slot) => layout.querySelectorAll(`[data-movcues-content="${slot}"]`));
+    if (containers.some((nodes) => nodes.length !== 1 || nodes[0].childNodes.length || !nodes[0].matches("div,span")) || layout.querySelectorAll("[data-movcues-content]").length !== slots.length) return false;
+    const sources = [
+      source.querySelector('[data-movcues-content="heading"]'),
+      source.querySelector('[data-movcues-content="body"]'),
+      source.querySelector("img"),
+      ...Array.from(source.querySelectorAll("button[data-movcues-action-id]"))
+    ];
+    if (sources.length > slots.length || Array.from(source.querySelectorAll("a[href],img,button")).some((node) => !sources.some((content) => content === node || (content == null ? void 0 : content.contains(node))))) return false;
+    containers.forEach((nodes, index) => {
+      const slot = nodes[0];
+      const node = sources[index];
+      if (!node) {
+        slot.remove();
+        return;
+      }
+      slot.dataset.movcuesThemeSlot = slot.dataset.movcuesContent;
+      delete slot.dataset.movcuesContent;
+      slot.append(node);
+    });
+    source.classList.add(...layout.classList);
+    source.setAttribute("data-movcues-themed-presentation", "");
+    source.replaceChildren(...layout.childNodes);
+    return true;
+  }
+  const ISOLATION_CSS = `[data-movcues-themed-presentation] [hidden]{display:none!important}[data-movcues-builder-surface]{position:relative;overflow:visible;contain:layout style}[data-movcues-builder-surface]>.movcues-widget{position:relative!important;inset:auto!important}`;
   function sanitizeBuilderHtml(input, allowSurveyInputs = false) {
     const template = document.createElement("template");
     template.innerHTML = input;
@@ -643,21 +735,25 @@ ${ISOLATION_CSS}`;
     return stop;
   }
   function buildCard(root, content, design, behavior, callbacks, builder, widgetType) {
-    var _a, _b;
+    var _a, _b, _c, _d;
     const card = document.createElement("section");
     card.className = "card";
     applyThemeStyles(card, design);
     card.dataset.width = design.width;
     card.dataset.radius = design.theme.borderRadius;
     if (widgetType) applyWidgetSizeEnvelope(card, widgetType, design);
-    const mountedBuilder = Boolean(builder && mountBuilderContent(root, card, builder, callbacks, widgetType === "survey", callbacks.ordinaryActionContext ?? "widget"));
+    const theme = design.theme.siteTheme;
+    const presentation = callbacks.ordinaryActionContext === "guide" ? (_a = theme == null ? void 0 : theme.presentations) == null ? void 0 : _a.guide : widgetType ? (_b = theme == null ? void 0 : theme.presentations) == null ? void 0 : _b[widgetType] : void 0;
+    const mountedBuilder = Boolean(builder && mountBuilderContent(root, card, builder, callbacks, widgetType === "survey", callbacks.ordinaryActionContext ?? "widget", presentation));
     if (mountedBuilder && widgetType) applyBuilderSizeContent(card, widgetType, design);
     if (!mountedBuilder) {
       const primary = content.primaryAction ? `<button class="primary" data-primary>${escapeText(content.primaryAction.label)}</button>` : "";
       const secondary = content.secondaryAction ? `<button class="secondary" data-secondary>${escapeText(content.secondaryAction.label)}</button>` : "";
       card.insertAdjacentHTML("beforeend", `<div class="legacy-content"><h2>${escapeText(content.heading)}</h2><p>${escapeText(content.body)}</p><footer>${secondary}${primary}</footer></div>`);
-      (_a = card.querySelector("[data-primary]")) == null ? void 0 : _a.addEventListener("click", callbacks.onPrimary);
-      (_b = card.querySelector("[data-secondary]")) == null ? void 0 : _b.addEventListener("click", callbacks.onSecondary);
+      (_c = card.querySelector("[data-primary]")) == null ? void 0 : _c.addEventListener("click", callbacks.onPrimary);
+      (_d = card.querySelector("[data-secondary]")) == null ? void 0 : _d.addEventListener("click", callbacks.onSecondary);
+      const surface = card.querySelector(".legacy-content");
+      if (surface && widgetType !== "survey" && !(presentation == null ? void 0 : presentation.html)) mountThemePresentation(surface, root, presentation);
     }
     if (behavior.dismissible && behavior.showCloseButton !== false) mountRuntimeDismissControl(card, callbacks.onDismiss, design.theme.siteTheme);
     root.appendChild(card);
@@ -1478,7 +1574,7 @@ ${ISOLATION_CSS}`;
       return true;
     }
     renderGuide(experience, definition, callbacks, guideStepId) {
-      var _a, _b;
+      var _a, _b, _c;
       const stepIndex = guideStepId ? definition.steps.findIndex((item) => item.id === guideStepId) : 0;
       const step = definition.steps[stepIndex];
       if (!step) return false;
@@ -1507,9 +1603,11 @@ ${ISOLATION_CSS}`;
       const guarded = { ...callbacks, onGuideAdvance: advance, onGuideBack: back, onDismiss: dismiss };
       let stepDesign = step.size ? { ...definition.design, size: step.size } : definition.design;
       const theme = stepDesign.theme.siteTheme;
-      if ((theme == null ? void 0 : theme.version) === 2 && theme.components) {
+      if ((theme == null ? void 0 : theme.version) === 2 && (theme.components || theme.presentations)) {
         const state = definition.visualTheme;
         const base = snapshotTheme((state == null ? void 0 : state.baseTokens) ?? theme, getGuideStepPattern(step) === "modal" ? "modal" : "guide");
+        const guidePresentation = (_a = ((state == null ? void 0 : state.baseTokens) ?? theme).presentations) == null ? void 0 : _a.guide;
+        base.presentations = guidePresentation ? { guide: guidePresentation } : void 0;
         const resolved = state ? resolvedTheme({ ...state, baseTokens: base }) : base;
         stepDesign = { ...stepDesign, theme: {
           ...stepDesign.theme,
@@ -1596,14 +1694,14 @@ ${ISOLATION_CSS}`;
         };
         resolve(step.target, (target) => {
           const mount = (interaction2) => {
-            var _a3, _b3, _c, _d, _e;
+            var _a3, _b3, _c2, _d, _e;
             if (!alive()) return;
             ensureGuideTargetInView(target);
             const root = this.root(experience.id, { layer: step.behavior.layer ?? ((_a3 = definition.behavior) == null ? void 0 : _a3.layer) }, target);
             const renderer = new AnchoredCardRenderer();
             this.renderer = renderer;
             const behavior = { ...step.behavior, dismissible: step.behavior.dismissible ?? true };
-            const reconnect = ((_c = (_b3 = step.target) == null ? void 0 : _b3.targetContext) == null ? void 0 : _c.match) === "path" ? () => {
+            const reconnect = ((_c2 = (_b3 = step.target) == null ? void 0 : _b3.targetContext) == null ? void 0 : _c2.match) === "path" ? () => {
               if (alive()) this.render(experience, callbacks, step.id);
             } : void 0;
             const card = renderer.render(root, target, step.content, stepDesign, behavior, { ...stepCallbacks, onTargetDetached: reconnect }, step.builder, "anchored_card");
@@ -1616,9 +1714,9 @@ ${ISOLATION_CSS}`;
           else mount(interaction ? target : void 0);
         });
       };
-      const delay = Math.max(0, Math.min(3e4, ((_a = step.presentation) == null ? void 0 : _a.delayMs) ?? 0));
+      const delay = Math.max(0, Math.min(3e4, ((_b = step.presentation) == null ? void 0 : _b.delayMs) ?? 0));
       if (delay) {
-        (_b = callbacks.onGuideStatus) == null ? void 0 : _b.call(callbacks, "delay");
+        (_c = callbacks.onGuideStatus) == null ? void 0 : _c.call(callbacks, "delay");
         this.guideTimer = window.setTimeout(run, delay);
       } else run();
       return true;
@@ -1908,7 +2006,7 @@ ${ISOLATION_CSS}`;
       this.host = null;
     }
     render(checklist, callbacks, forceLauncher = false) {
-      var _a;
+      var _a, _b, _c;
       this.destroy();
       const nodes = sanitizeBuilderHtml(checklist.definition.builder.html);
       const css = safeBuilderCss(checklist.definition.builder.css);
@@ -1936,7 +2034,11 @@ ${ISOLATION_CSS}`;
       themeStyle.textContent = THEME_RUNTIME_CSS + (minimal ? MINIMAL_CHECKLIST_CSS : "");
       root.insertBefore(themeStyle, surface);
       const design = checklist.definition.design;
-      if (design) applyThemeStyles(authoredRoot, design, true);
+      if (design) {
+        applyThemeStyles(authoredRoot, design, true);
+        const source = checklist.definition.builder.projectData.movcues;
+        if ((source == null ? void 0 : source.authoringSurface) !== "source") mountThemePresentation(authoredRoot, root, (_b = (_a = design.theme.siteTheme) == null ? void 0 : _a.presentations) == null ? void 0 : _b.checklist);
+      }
       const requiredRoles = ["title", "description", "progress", "items", "launcher-label", "remaining-count", "completion-title", "completion-description", "completion-acknowledge"];
       const requiredViews = ["expanded", "launcher", "completion"];
       if (requiredRoles.some((role) => authoredRoot.querySelectorAll(`[data-movcues-checklist-role="${role}"]`).length !== 1) || requiredViews.some((view2) => authoredRoot.querySelectorAll(`[data-movcues-checklist-view="${view2}"]`).length !== 1)) {
@@ -1991,7 +2093,7 @@ ${ISOLATION_CSS}`;
       if (minimal && launcher && launcher.tagName !== "BUTTON") {
         launcher.setAttribute("role", "button");
         launcher.tabIndex = 0;
-        (_a = launcher.querySelector(".movcues-icon")) == null ? void 0 : _a.setAttribute("aria-hidden", "true");
+        (_c = launcher.querySelector(".movcues-icon")) == null ? void 0 : _c.setAttribute("aria-hidden", "true");
         launcher.addEventListener("keydown", (event) => {
           if (event.target !== launcher || event.key !== "Enter" && event.key !== " ") return;
           event.preventDefault();

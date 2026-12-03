@@ -1,4 +1,4 @@
-import { applyThemeStyles, THEME_RUNTIME_CSS } from "./ThemeStyles";
+import { applyThemeStyles, mountThemePresentation, THEME_RUNTIME_CSS } from "./ThemeStyles";
 import type { DeliveredChecklist } from "../types";
 import { sanitizeBuilderHtml, safeBuilderCss } from "./BuilderContent";
 import { ALWAYS_ON_TOP_Z_INDEX } from "./layering/LayerManager";
@@ -33,7 +33,11 @@ export class ChecklistRenderer {
     themeStyle.textContent = THEME_RUNTIME_CSS + (minimal ? MINIMAL_CHECKLIST_CSS : "");
     root.insertBefore(themeStyle, surface);
     const design = checklist.definition.design;
-    if (design) applyThemeStyles(authoredRoot, design, true);
+    if (design) {
+      applyThemeStyles(authoredRoot, design, true);
+      const source = checklist.definition.builder.projectData.movcues as { authoringSurface?: string } | undefined;
+      if (source?.authoringSurface !== "source") mountThemePresentation(authoredRoot, root, design.theme.siteTheme?.presentations?.checklist);
+    }
     const requiredRoles = ["title", "description", "progress", "items", "launcher-label", "remaining-count", "completion-title", "completion-description", "completion-acknowledge"];
     const requiredViews = ["expanded", "launcher", "completion"];
     if (requiredRoles.some(role => authoredRoot.querySelectorAll(`[data-movcues-checklist-role="${role}"]`).length !== 1) || requiredViews.some(view => authoredRoot.querySelectorAll(`[data-movcues-checklist-view="${view}"]`).length !== 1)) { this.destroy(); return false; }

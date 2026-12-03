@@ -69,6 +69,41 @@ function reportCanvasBounds(renderId: number, anchored: boolean) {
   }
 }
 
+const themeElementSelectors = {
+  heading: '[data-movcues-content="heading"]',
+  description: '[data-movcues-content="body"]',
+  image: 'img',
+  primary: '.movcues-button--primary',
+  secondary: '.movcues-button--secondary',
+  surveyHeading: '.survey-heading h2',
+  surveyOptions: '.movcues-survey-option',
+  surveyInput: '.movcues-survey-input',
+  surveyProgress: '[data-movcues-survey-progress-bar]',
+  surveyNavigation: '[data-movcues-survey-action]',
+  checklistTitle: '[data-movcues-checklist-role="title"]',
+  checklistProgress: '.movcues-checklist-progress-track',
+  checklistItems: '.movcues-checklist__item',
+  geoMessages: '.messages',
+  geoComposer: 'form',
+  geoSuggestion: '.suggestions button',
+} as const;
+
+let studioRenderId: number | undefined;
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && studioRenderId !== undefined) {
+    window.parent.postMessage({ type: "movcues:theme-preview-clear", renderId: studioRenderId }, "*");
+  }
+}, true);
+document.addEventListener("click", event => {
+  if (!event.shiftKey || studioRenderId === undefined) return;
+  const path = event.composedPath().filter((node): node is Element => node instanceof Element);
+  const selection = Object.entries(themeElementSelectors).find(([, selector]) => path.some(node => node.matches(selector)));
+  if (!selection) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  window.parent.postMessage({ type: "movcues:theme-preview-element", renderId: studioRenderId, element: selection[0] }, "*");
+}, true);
+
 // Loaded only in the dashboard preview iframe. No SDK initialization,
 // analytics, storage, navigation, or visitor requests are needed.
 if (window.parent !== window) window.addEventListener("message", event => {
@@ -77,6 +112,7 @@ if (window.parent !== window) window.addEventListener("message", event => {
   if (!requested?.definition) return;
   const canvas = event.data.canvas === true && Number.isSafeInteger(event.data.renderId);
   const studio = canvas && event.data.studio === true;
+  studioRenderId = studio ? event.data.renderId : undefined;
   observer?.disconnect();
   geoAgent?.destroy();
   geoAgent = undefined;

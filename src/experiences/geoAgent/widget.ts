@@ -1,6 +1,6 @@
 import { ScreenAccess, type ScreenAvailability } from "./screenAccess";
 import { completedActions } from "./actions";
-import { applyThemeStyles } from "../runtime/ThemeStyles";
+import { applyThemeStyles, mountThemePresentation } from "../runtime/ThemeStyles";
 export { createGeoGuidance } from "../runtime/GeoGuidance";
 import type { AdaptiveTaskView, DeliveredGeoAgent, GeoAgentMountOptions, GeoAgentRuntime, GuideRecommendationAction, HighlightRecommendationAction, GuidanceStatus } from "./types";
 
@@ -368,6 +368,9 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.render();
     if (options.guidance) this.guidanceChanged(options.guidance.status(), false);
     root.append(style, this.panel, this.launcher);
+    this.panel.classList.add("panel");
+    mountThemePresentation(this.panel, root, theme?.presentations?.geo_agent);
+    if (this.panel.classList.contains("movcues-widget")) this.launcher.classList.add("movcues-widget");
     (document.body ?? document.documentElement).append(this.host);
   }
 

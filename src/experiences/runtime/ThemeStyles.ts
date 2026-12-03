@@ -1,4 +1,5 @@
-import type { SiteThemeTokens, ThemeControl } from "../../themes/types";
+import { themeCssIsSafe } from "./BuilderContentContract";
+import type { SiteThemeTokens, ThemeControl, ThemePresentation } from "../../themes/types";
 import type { ExperienceDesign } from "../types";
 
 const controlNames: Record<ThemeControl, string> = {
@@ -65,6 +66,14 @@ export function applyThemeStyles(element: HTMLElement, design: ExperienceDesign,
     setVariable(element, `${name}-bg`, settings.background);
     setVariable(element, name === "primary" ? "primary-fg" : `${name}-fg`, settings.foreground);
   }
+}
+
+export function mountThemePresentation(surface: HTMLElement, root: ParentNode, presentation: ThemePresentation | undefined) {
+  if (presentation?.version !== 1 || presentation.html !== undefined || typeof presentation.css !== "string" || !themeCssIsSafe(presentation.css)) return;
+  surface.classList.add("movcues-widget");
+  const style = document.createElement("style");
+  style.textContent = `${presentation.css}\n.movcues-widget[hidden],.movcues-widget [hidden]{display:none!important}`;
+  root.append(style);
 }
 
 type ControlStyles = NonNullable<SiteThemeTokens["shared"]>;

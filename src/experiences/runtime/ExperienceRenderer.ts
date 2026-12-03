@@ -161,9 +161,11 @@ export class ExperienceRenderer {
     const guarded = { ...callbacks, onGuideAdvance: advance, onGuideBack: back, onDismiss: dismiss };
     let stepDesign = step.size ? { ...definition.design, size: step.size } : definition.design;
     const theme = stepDesign.theme.siteTheme;
-    if (theme?.version === 2 && theme.components) {
+    if (theme?.version === 2 && (theme.components || theme.presentations)) {
       const state = definition.visualTheme;
       const base = snapshotTheme(state?.baseTokens ?? theme, getGuideStepPattern(step) === "modal" ? "modal" : "guide");
+      const guidePresentation = (state?.baseTokens ?? theme).presentations?.guide;
+      base.presentations = guidePresentation ? { guide: guidePresentation } : undefined;
       const resolved = state ? resolvedTheme({ ...state, baseTokens: base }) : base;
       stepDesign = { ...stepDesign, theme: { ...stepDesign.theme, background: resolved.colors.background,
         foreground: resolved.colors.text, primary: resolved.colors.primary, spacing: state?.overrides.spacing ?? resolved.spacing, siteTheme: resolved } };

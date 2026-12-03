@@ -86,7 +86,10 @@ export function resolvedTheme(state:VisualThemeState):SiteThemeTokens{
 }
 
 export function snapshotTheme(tokens: SiteThemeTokens, component: ThemeComponent): SiteThemeTokens {
-  const { components, ...base } = structuredClone(tokens);
+  const { components, presentations, ...foundation } = structuredClone(tokens);
+  const base: SiteThemeTokens = foundation;
+  const presentation = presentations?.[component];
+  if (presentation) base.presentations = { [component]: presentation };
   const defaults = components?.[component];
   if (!defaults) return base;
   base.spacing = defaults.spacing ?? base.spacing;
@@ -111,5 +114,6 @@ export function snapshotTheme(tokens: SiteThemeTokens, component: ThemeComponent
 
 export function authoringThemeSnapshot(tokens: SiteThemeTokens, component: ThemeComponent): SiteThemeTokens {
   if (tokens.version !== 2 || component !== "guide") return snapshotTheme(tokens, component);
-  return structuredClone({ ...tokens, components: { guide: tokens.components?.guide, modal: tokens.components?.modal } });
+  return structuredClone({ ...tokens, components: { guide: tokens.components?.guide, modal: tokens.components?.modal },
+    ...(tokens.presentations ? { presentations: { guide: tokens.presentations.guide } } : {}) });
 }

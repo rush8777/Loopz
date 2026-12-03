@@ -1,4 +1,4 @@
-import { applyThemeStyles, styleRuntimeClose } from "./ThemeStyles";
+import { applyThemeStyles, mountThemePresentation, styleRuntimeClose } from "./ThemeStyles";
 import type { ExperienceBehavior, ExperienceContent, ExperienceDesign, ExperienceTarget, WidgetBuilderState, WidgetType } from "../types";
 import { mountBuilderContent } from "./BuilderContent";
 import { applyBuilderSizeContent, applyWidgetSizeEnvelope } from "./WidgetSizing";
@@ -41,7 +41,9 @@ export function buildCard(root: ShadowRoot, content: ExperienceContent, design: 
   applyThemeStyles(card, design);
   card.dataset.width = design.width; card.dataset.radius = design.theme.borderRadius;
   if (widgetType) applyWidgetSizeEnvelope(card, widgetType, design);
-  const mountedBuilder = Boolean(builder && mountBuilderContent(root, card, builder, callbacks, widgetType === "survey", callbacks.ordinaryActionContext ?? "widget"));
+  const theme = design.theme.siteTheme;
+  const presentation = callbacks.ordinaryActionContext === "guide" ? theme?.presentations?.guide : widgetType ? theme?.presentations?.[widgetType] : undefined;
+  const mountedBuilder = Boolean(builder && mountBuilderContent(root, card, builder, callbacks, widgetType === "survey", callbacks.ordinaryActionContext ?? "widget", presentation));
   if (mountedBuilder && widgetType) applyBuilderSizeContent(card, widgetType, design);
   if (!mountedBuilder) {
     const primary = content.primaryAction ? `<button class="primary" data-primary>${escapeText(content.primaryAction.label)}</button>` : "";
@@ -49,6 +51,8 @@ export function buildCard(root: ShadowRoot, content: ExperienceContent, design: 
     card.insertAdjacentHTML("beforeend", `<div class="legacy-content"><h2>${escapeText(content.heading)}</h2><p>${escapeText(content.body)}</p><footer>${secondary}${primary}</footer></div>`);
     card.querySelector("[data-primary]")?.addEventListener("click", callbacks.onPrimary);
     card.querySelector("[data-secondary]")?.addEventListener("click", callbacks.onSecondary);
+    const surface = card.querySelector<HTMLElement>(".legacy-content");
+    if (surface && widgetType !== "survey" && !presentation?.html) mountThemePresentation(surface, root, presentation);
   }
   if (behavior.dismissible && behavior.showCloseButton !== false) mountRuntimeDismissControl(card, callbacks.onDismiss, design.theme.siteTheme);
   root.appendChild(card);
