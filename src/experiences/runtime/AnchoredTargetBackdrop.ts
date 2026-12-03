@@ -1,6 +1,6 @@
 import type { ExperienceBehavior, ExperienceDesign } from "../types";
 
-const PANEL_NAMES = ["top", "right", "bottom", "left"] as const;
+import { PANEL_NAMES, positionSpotlight, setRect } from "./SpotlightGeometry";
 const SCROLL_KEYS = new Set(["ArrowDown", "ArrowLeft", "ArrowRight", "ArrowUp", "End", "Home", "PageDown", "PageUp", " "]);
 
 let scrollLockCount = 0;
@@ -35,18 +35,7 @@ export class AnchoredTargetBackdrop {
   }
 
   update(rect: DOMRect): void {
-    const viewportWidth = Math.max(0, innerWidth);
-    const viewportHeight = Math.max(0, innerHeight);
-    const left = finiteClamp(rect.left, 0, viewportWidth);
-    const right = finiteClamp(rect.right, 0, viewportWidth);
-    const top = finiteClamp(rect.top, 0, viewportHeight);
-    const bottom = finiteClamp(rect.bottom, 0, viewportHeight);
-    const middleHeight = Math.max(0, bottom - top);
-
-    setRect(this.panels[0], 0, 0, viewportWidth, top);
-    setRect(this.panels[1], right, top, Math.max(0, viewportWidth - right), middleHeight);
-    setRect(this.panels[2], 0, bottom, viewportWidth, Math.max(0, viewportHeight - bottom));
-    setRect(this.panels[3], 0, top, left, middleHeight);
+    positionSpotlight(this.panels, rect);
     setRect(this.highlight, rect.left, rect.top, Math.max(0, rect.width), Math.max(0, rect.height));
   }
 
@@ -119,13 +108,6 @@ function captureProperty(style: CSSStyleDeclaration, property: string): Captured
 function restoreProperty(style: CSSStyleDeclaration, property: string, captured: CapturedProperty): void {
   if (captured.value) style.setProperty(property, captured.value, captured.priority);
   else style.removeProperty(property);
-}
-
-export function setRect(element: HTMLElement, left: number, top: number, width: number, height: number): void {
-  element.style.left = `${left}px`;
-  element.style.top = `${top}px`;
-  element.style.width = `${width}px`;
-  element.style.height = `${height}px`;
 }
 
 function finiteClamp(value: number, minimum: number, maximum: number): number {

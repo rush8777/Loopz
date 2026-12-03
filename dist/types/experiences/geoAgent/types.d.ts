@@ -1,3 +1,4 @@
+import type { GuidancePreferences } from "../interfaceKnowledge/types";
 import type { SiteThemeTokens } from "../../themes/types";
 import type { createGeoGuidance } from "../runtime/GeoGuidance";
 export interface DeliveredGeoAgent {
@@ -19,6 +20,7 @@ export interface DeliveredGeoAgent {
         };
         persistence: "page" | "tab";
         theme?: SiteThemeTokens;
+        guidancePresentation?: GuidancePreferences;
         guidance?: {
             enabled: boolean;
             collapseOnStart: boolean;

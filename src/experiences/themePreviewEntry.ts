@@ -1,3 +1,5 @@
+import { presentGuidance } from "./interfaceKnowledge/GuidancePresentation";
+import type { GuidancePresentationOptions } from "./interfaceKnowledge/types";
 import { mountGeoAgent } from "./geoAgent/widget";
 import type { DeliveredGeoAgent, GeoAgentRuntime } from "./geoAgent/types";
 import { ChecklistRenderer } from "./runtime/ChecklistRenderer";
@@ -113,6 +115,21 @@ document.addEventListener("click", event => {
   event.stopImmediatePropagation();
   window.parent.postMessage({ type: "movcues:theme-preview-element", renderId: studioRenderId, element: selection[0] }, "*");
 }, true);
+
+let guidancePreview: AbortController | undefined;
+if (window.parent !== window) window.addEventListener("message", event => {
+  if (event.source !== window.parent || event.data?.type !== "movcues:guidance-preview") return;
+  const target = document.getElementById("geo-guidance-preview-target");
+  const presentation = event.data.presentation as GuidancePresentationOptions | undefined;
+  if (!target || !presentation?.preferences) return;
+  guidancePreview?.abort();
+  guidancePreview = new AbortController();
+  const preferences = event.data.touch && presentation.preferences.mode === "cursor_follow"
+    ? { ...presentation.preferences, mode: "anchored" as const } : presentation.preferences;
+  const rendered = presentGuidance(target, { ...presentation, preferences }, guidancePreview.signal,
+    () => target.isConnected, ignore);
+  if (rendered) window.parent.postMessage({ type: "movcues:guidance-preview-ready", renderId: event.data.renderId }, "*");
+});
 
 // Loaded only in the dashboard preview iframe. No SDK initialization,
 // analytics, storage, navigation, or visitor requests are needed.

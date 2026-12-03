@@ -1,3 +1,4 @@
+import type { SiteThemeTokens } from "../../themes/types";
 export type ScreenPolicy = {
     revision: string;
     page: string;
@@ -36,9 +37,30 @@ export type HighlightGrant = {
     target: HighlightTarget;
     expiresAt: number;
 };
+export type GuidancePreferences = {
+    mode: "highlight" | "cursor_follow" | "anchored";
+    autoScroll: boolean;
+    outline: boolean;
+    backdrop: {
+        enabled: boolean;
+        opacity: number;
+    };
+};
+export type GuidancePresentationOptions = {
+    preferences?: GuidancePreferences;
+    appearance: {
+        name: string;
+        brandColor: string;
+        theme: "light" | "dark" | "system";
+    };
+    theme?: SiteThemeTokens;
+    label: string;
+    instruction?: string;
+    dismissOnTargetClick?: boolean;
+};
 export type InterfaceReader = {
     capture(policy: ScreenPolicy, signal: AbortSignal): ScreenObservation | null;
-    highlight?(target: HighlightTarget, color: string, signal: AbortSignal, onEnd: (reason: "dismissed" | "missing") => void): boolean;
+    highlight?(target: HighlightTarget, color: string, signal: AbortSignal, onEnd: (reason: "dismissed" | "missing") => void, presentation?: GuidancePresentationOptions): boolean;
 };
 export type ScanRuntime = {
     start(apiBase: string, token: string): Promise<{

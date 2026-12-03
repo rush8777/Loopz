@@ -1,1 +1,1 @@
-export declare function coarsePosition(element: Element): "dialog" | "center" | "top-left" | "top-right" | "sidebar" | "footer" | "top-center" | undefined;
+export declare function coarsePosition(element: Element): "dialog" | "sidebar" | "footer" | "center" | "top-left" | "top-right" | "top-center" | undefined;

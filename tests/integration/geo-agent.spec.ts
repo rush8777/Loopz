@@ -56,7 +56,7 @@ test("indexes knowledge, configures and publishes Geo Agent, and chats on the cu
   const navigateAgent = async (name: string) => {
     await page.getByRole("navigation", { name: "Agent navigation" }).getByRole("link", { name, exact: true }).click();
   };
-  await navigateAgent("Appearance");
+  await navigateAgent("Settings");
   await page.getByRole("textbox", { name: "Assistant name" }).fill("Invoice assistant");
   await navigateAgent("Knowledge");
   await expect(page.getByRole("heading", { name: "Knowledge", exact: true })).toBeVisible();
@@ -65,13 +65,27 @@ test("indexes knowledge, configures and publishes Geo Agent, and chats on the cu
   await page.getByRole("textbox", { name: "Preview question" }).fill("How do I create an invoice?");
   await page.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(page.getByText("Open Billing and choose New invoice.")).toBeVisible();
-  await navigateAgent("Behaviour");
-  await page.getByLabel("Page paths, one per line").fill("/integration");
+  await navigateAgent("Settings");
+  await page.getByRole("button", { name: "Advanced" }).click();
+  const guidance = page.getByLabel("Presentation style");
+  await expect(guidance).toHaveValue("cursor_follow");
+  const preview = page.frameLocator('iframe[title="Guidance preview"]');
+  const instruction = preview.locator("[data-movcues-guidance-instruction]");
+  await expect(instruction).toContainText("Invoice assistant");
+  await guidance.selectOption("anchored");
+  await page.getByRole("checkbox", { name: "Enable backdrop" }).check();
+  await expect(preview.locator("[data-movcues-target-backdrop]")).toHaveCount(4);
+  await guidance.selectOption("cursor_follow");
+  await page.getByLabel("Preview touch fallback").check();
+  await expect(instruction).toContainText("Select Create project");
+  await page.getByRole("button", { name: "Launcher", exact: true }).click();
+  await page.getByLabel("Product page").selectOption("custom");
+  await page.getByLabel("Page rule 1 path").fill("/integration");
   await page.getByRole("button", { name: "Review & publish" }).click();
   await page.getByRole("button", { name: "Publish now" }).click();
   await expect(page.getByText("Geo Agent published.")).toBeVisible();
-  await navigateAgent("Conversations");
-  await expect(page.getByRole("heading", { name: "Conversation activity" })).toBeVisible();
+  await navigateAgent("Activity");
+  await expect(page.getByRole("heading", { name: "Statistics" })).toBeVisible();
   await navigateAgent("Overview");
 
   await visitor.reload();
@@ -141,7 +155,7 @@ test("indexes knowledge, configures and publishes Geo Agent, and chats on the cu
   await settings.getByRole("button", { name: /Test host/ }).click();
   await settings.getByRole("button", { name: "Close settings" }).click();
   await expect(page.getByRole("heading", { name: "Billing assistant" })).toBeVisible();
-  await navigateAgent("Appearance");
+  await navigateAgent("Settings");
   await expect(page.getByRole("textbox", { name: "Assistant name" })).toHaveValue("Invoice assistant");
   await expect(page.getByText("paused", { exact: true })).toBeVisible();
   console.log(`Local mock provider: ${activity.averageFirstDeltaMs} ms to first delta, 60 AI tokens for the completed answer`);

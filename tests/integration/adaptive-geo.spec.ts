@@ -44,7 +44,9 @@ test("restores a documented task across full navigation and reload without scree
     expect(approved.status(), await approved.text()).toBe(200);
   }
 
-  await approve("Settings", "/interface-settings");
+  await approve("Billing", "/interface-billing");
+  await approve("Settings", "/interface-settings", [{ id: crypto.randomUUID(), label: "Billing", role: "link",
+    category: "Navigation", readable: true, destination: "/interface-billing", selectors: [], description: "" }]);
   await approve("Dashboard", "/interface-fixture/example", [{ id: crypto.randomUUID(), label: "Workspace settings", role: "link",
     category: "Navigation", readable: true, destination: "/interface-settings", selectors: ['[data-testid="workspace-settings"]'], description: "" }]);
 
@@ -76,8 +78,12 @@ test("restores a documented task across full navigation and reload without scree
   await page.getByRole("button", { name: "Turn on screen access" }).click();
   await page.getByRole("button", { name: "Allow for this page" }).click();
   await expect(page.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
-  await page.getByRole("button", { name: "Show me where" }).click();
   await expect(page.locator("[data-movcues-target-highlight]")).toBeAttached();
+  await expect(page.locator("[data-movcues-guidance-instruction]")).toContainText("Open Workspace settings.");
+  await page.getByRole("button", { name: "Pause guidance" }).click();
+  await expect(page.locator("[data-movcues-target-highlight]")).toHaveCount(0);
+  await page.getByRole("button", { name: "Resume guidance" }).click();
+  await expect(page.locator("[data-movcues-guidance-instruction]")).toContainText("Open Workspace settings.");
   await page.getByRole("link", { name: "Workspace settings" }).click();
   await expect(page).toHaveURL(/\/interface-settings$/);
   await open();
@@ -85,20 +91,23 @@ test("restores a documented task across full navigation and reload without scree
   await expect(page.getByText("Select Billing.", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Turn on screen access" })).toBeVisible();
   await expect(page.locator("[data-movcues-target-highlight]")).toHaveCount(0);
-  expect(taskRequests).toHaveLength(2);
+  expect(taskRequests).toHaveLength(4);
 
   await page.reload();
   await open();
   await expect(page.getByRole("button", { name: "Pause guidance" })).toBeVisible();
   await page.evaluate(() => history.pushState({}, "", "/interface-settings?view=advanced"));
-  await expect.poll(() => taskRequests.length).toBe(4);
-  await expect(page.getByText("Select Billing.", { exact: true })).toBeVisible();
+  await expect.poll(() => taskRequests.length).toBe(6);
+  await expect(page.getByText("Select Billing.", { exact: true }).first()).toBeVisible();
+  await expect(page.locator("[data-movcues-guidance-instruction]")).toHaveCount(0);
+  await page.getByRole("button", { name: "Turn on screen access" }).click();
+  await page.getByRole("button", { name: "Allow for this page" }).click();
+  await expect(page.locator("[data-movcues-guidance-instruction]")).toContainText("Select Billing.");
   await page.getByRole("link", { name: "Billing", exact: true }).click();
   await expect(page).toHaveURL(/\/interface-billing$/);
   await open();
-  await expect(page.getByRole("button", { name: "Screen access unavailable" })).toBeVisible();
-  await expect(page.getByText("Select Billing.", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Turn on screen access" })).toBeVisible();
+  await expect(page.locator("[data-movcues-guidance-instruction]")).toHaveCount(0);
   await expect(page.getByText("Find Subscription settings.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByText("You confirmed the documented steps.")).toBeVisible();

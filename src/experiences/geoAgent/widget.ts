@@ -204,6 +204,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private actionPending = false;
   private highlight?: AbortController;
   private highlightVisible = false;
+  private collapsedForHighlight = false;
   private taskKey: string | null;
   private task?: Pick<AdaptiveTaskView, "id" | "revision" | "expiresAt"> & Partial<AdaptiveTaskView>;
   private taskRequest?: AbortController;
@@ -394,7 +395,10 @@ class GeoAgentWidget implements GeoAgentRuntime {
     try {
       const conversationId = await this.conversation();
       await this.screen.enable({ conversationId, token: this.session!.token }, url);
-      if (this.screen.state === "enabled") this.setStatus("Screen access enabled for this page.");
+      if (this.screen.state === "enabled") {
+        this.setStatus("Screen access enabled for this page.");
+        this.resumeTaskPresentation();
+      }
     } catch { this.setStatus("Screen access is unavailable. You can still ask a question."); }
     finally { this.screenBusy = false; this.screenNotice.hidden = true; this.renderScreen(); this.screenButton.focus(); }
   }
@@ -445,20 +449,21 @@ class GeoAgentWidget implements GeoAgentRuntime {
     }
   }
 
-  private toggle(open: boolean) {
+  private toggle(open: boolean, automatic = false) {
+    if (!automatic) this.collapsedForHighlight = false;
     this.launcher.getAnimations().forEach(animation => animation.cancel());
     this.launcher.querySelector("span")?.getAnimations().forEach(animation => animation.cancel());
     if (!open) {
       this.setLauncherExpanded(false);
-      this.launcher.focus();
+      if (!automatic || this.panel.contains(this.host.shadowRoot?.activeElement ?? null)) this.launcher.focus({ preventScroll: automatic });
     }
     this.panel.inert = !open;
     this.panel.hidden = !open;
     if (open) {
-      this.input.focus();
+      if (!automatic) this.input.focus();
       this.setLauncherExpanded(true);
       if (!this.restored) void this.restore();
-      else void this.event("opened");
+      else if (!automatic) void this.event("opened");
     } else {
       if (window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
         const label = this.launcher.querySelector("span");
@@ -475,7 +480,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
           { opacity: 1, whiteSpace: "nowrap", flexShrink: "0", offset: 1 },
         ], { duration: 500, easing: "linear" });
       }
-      void this.event("closed");
+      if (!automatic) void this.event("closed");
     }
   }
 
@@ -680,6 +685,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   }
 
   private clearTask() {
+    if (this.task) this.endHighlight();
     this.taskRequest?.abort();
     window.clearTimeout(this.taskExpiry);
     this.task = undefined;
@@ -727,6 +733,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
             session, task: { id: state.id, revision: state.revision, expiresAt: state.expiresAt },
           }));
         } catch { /* Storage may be unavailable. */ }
+        this.resumeTaskPresentation();
       }
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -778,7 +785,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
       this.guidancePanel.append(create("p", task.instruction || task.reason || "Guidance paused."));
       if (task.status === "guiding" && task.highlight) {
         const show = button("Show me where", "guide-action");
-        show.addEventListener("click", () => void this.startHighlight(task.highlight!));
+        show.addEventListener("click", () => void this.startHighlight(task.highlight!, task.instruction));
         this.guidancePanel.append(show);
       }
       const next = task.status === "guiding" ? "continue" : "resume";
@@ -792,7 +799,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
       }
     }
     if (this.highlightVisible) {
-      const dismiss = button("Dismiss highlight");
+      const dismiss = button(this.delivery.configuration.guidancePresentation ? "Dismiss guidance" : "Dismiss highlight");
       dismiss.addEventListener("click", () => this.endHighlight());
       this.guidancePanel.append(dismiss);
     }
@@ -804,10 +811,21 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.highlight.abort();
     this.highlight = undefined;
     this.highlightVisible = false;
-    if (!this.destroyed) this.renderGuidance();
+    const reopen = this.collapsedForHighlight && this.delivery.configuration.guidance?.reopenOnEnd;
+    this.collapsedForHighlight = false;
+    if (!this.destroyed) {
+      this.renderGuidance();
+      if (reopen && this.panel.hidden) this.toggle(true, true);
+    }
   }
 
-  private async startHighlight(action: HighlightRecommendationAction) {
+  private resumeTaskPresentation() {
+    if (this.delivery.configuration.guidancePresentation && this.screen.state === "enabled" && this.task?.status === "guiding" && this.task.highlight) {
+      void this.startHighlight(this.task.highlight, this.task.instruction);
+    }
+  }
+
+  private async startHighlight(action: HighlightRecommendationAction, instruction?: string) {
     if (this.actionPending || guidanceLive(this.guidance.state) || this.destroyed) return;
     if (action.expiresAt <= Date.now()) { this.setStatus("This recommendation expired. Ask again."); return; }
     if (this.screen.state !== "enabled") { this.setStatus("Turn on screen access to highlight this control."); return; }
@@ -829,21 +847,30 @@ class GeoAgentWidget implements GeoAgentRuntime {
       if (!policy) { unavailable(); return; }
       const reader = await this.screen.reader();
       if (controller.signal.aborted || this.screen.state !== "enabled" || Date.now() >= policy.expiresAt) return;
-      const themeColor = this.delivery.configuration.theme?.colors.primary ?? this.delivery.configuration.appearance.brandColor;
+      const { appearance, theme, guidancePresentation, guidance } = this.delivery.configuration;
+      const themeColor = theme?.colors.primary ?? appearance.brandColor;
+      if (guidancePresentation && guidance?.collapseOnStart && !this.panel.hidden) {
+        this.toggle(false, true);
+        this.collapsedForHighlight = true;
+      }
       const shown = reader?.highlight?.(policy.target, themeColor, controller.signal, reason => {
         if (reason === "missing") unavailable();
         else this.endHighlight();
-      });
+      }, guidancePresentation && { appearance, theme, preferences: guidancePresentation, label: policy.target.label, instruction, dismissOnTargetClick: !instruction });
       if (!shown) { unavailable(); return; }
       this.highlightVisible = true;
       this.renderGuidance();
-      this.setStatus("Control highlighted.");
+      this.setStatus(guidancePresentation ? "Guidance active. Press Escape to dismiss." : "Control highlighted.");
       const expires = window.setTimeout(() => this.endHighlight(), Math.max(0, policy.expiresAt - Date.now()));
       let validating = false;
       const revalidate = window.setInterval(async () => {
         if (validating) return;
         validating = true;
-        try { if (!await accept() && !controller.signal.aborted) unavailable(); }
+        try {
+          const renewed = await accept();
+          if (!controller.signal.aborted && (!renewed || renewed.page !== policy.page ||
+            renewed.revision !== policy.revision || JSON.stringify(renewed.target) !== JSON.stringify(policy.target))) unavailable();
+        }
         catch { if (!controller.signal.aborted) unavailable(); }
         finally { validating = false; }
       }, 5000);

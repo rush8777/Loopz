@@ -233,12 +233,386 @@
       ...expanded === "true" || expanded === "false" ? { expanded: expanded === "true" } : {}
     };
   }
+  function positionFrame(render) {
+    let frame = 0;
+    return {
+      request() {
+        if (!frame) frame = requestAnimationFrame(() => {
+          frame = 0;
+          render();
+        });
+      },
+      cancel() {
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+      }
+    };
+  }
+  class FloatingPosition {
+    constructor(card, onResize) {
+      this.card = card;
+      this.width = 0;
+      this.height = 0;
+      this.transform = "";
+      this.measure();
+      if (typeof ResizeObserver !== "undefined") {
+        this.observer = new ResizeObserver(onResize);
+        this.observer.observe(card);
+      }
+    }
+    measure() {
+      this.width = this.card.offsetWidth;
+      this.height = this.card.offsetHeight;
+    }
+    move(x, y) {
+      const transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0)`;
+      if (this.transform === transform) return;
+      this.transform = transform;
+      this.card.style.transform = transform;
+    }
+    destroy() {
+      var _a;
+      (_a = this.observer) == null ? void 0 : _a.disconnect();
+    }
+  }
+  const clampPosition = (value, min, max) => Math.max(min, Math.min(value, max));
+  const PANEL_NAMES = ["top", "right", "bottom", "left"];
   function setRect(element, left, top, width, height) {
     element.style.left = `${left}px`;
     element.style.top = `${top}px`;
     element.style.width = `${width}px`;
     element.style.height = `${height}px`;
   }
+  function positionSpotlight(panels, rect) {
+    const viewportWidth = Math.max(0, innerWidth);
+    const viewportHeight = Math.max(0, innerHeight);
+    const left = clampPosition(rect.left, 0, viewportWidth);
+    const right = clampPosition(rect.right, 0, viewportWidth);
+    const top = clampPosition(rect.top, 0, viewportHeight);
+    const bottom = clampPosition(rect.bottom, 0, viewportHeight);
+    const middleHeight = Math.max(0, bottom - top);
+    setRect(panels[0], 0, 0, viewportWidth, top);
+    setRect(panels[1], right, top, Math.max(0, viewportWidth - right), middleHeight);
+    setRect(panels[2], 0, bottom, viewportWidth, Math.max(0, viewportHeight - bottom));
+    setRect(panels[3], 0, top, left, middleHeight);
+  }
+  const special = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[draggable="true"],:disabled,[aria-disabled="true"],[aria-busy="true"],[data-movcues-private],[data-private],[data-movcues-no-capture]';
+  const guidanceColor = (color) => /^#[0-9a-f]{6}$/i.test(color) ? color : "#2563eb";
+  function guidanceCursor(color) {
+    return `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cpath d='M2 2l17 7-7 3-3 7Z' fill='%23${guidanceColor(color).slice(1)}' stroke='white' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E") 2 2`;
+  }
+  function manageGuidanceCursor(color, signal) {
+    let restore;
+    const reset = () => {
+      restore == null ? void 0 : restore();
+      restore = void 0;
+    };
+    const cursor = guidanceCursor(color);
+    const apply = (element) => {
+      reset();
+      if (!(element instanceof HTMLElement || element instanceof SVGElement) || element.closest(special)) return;
+      const current = getComputedStyle(element).cursor;
+      if (!["auto", "default", "pointer"].includes(current)) return;
+      const before = element.style.cursor;
+      const priority = element.style.getPropertyPriority("cursor");
+      element.style.cursor = `${cursor}, ${current}`;
+      const applied = element.style.cursor;
+      restore = () => {
+        if (element.style.cursor !== applied || element.style.getPropertyPriority("cursor")) return;
+        if (before) element.style.setProperty("cursor", before, priority);
+        else element.style.removeProperty("cursor");
+      };
+    };
+    window.addEventListener("pointerover", (event) => {
+      if (!event.buttons && event.pointerType !== "touch") {
+        const path = event.composedPath();
+        if (path.some((node) => node instanceof Element && node.matches(special))) reset();
+        else apply(path.find((node) => node instanceof Element));
+      }
+    }, { passive: true, signal });
+    window.addEventListener("pointerout", (event) => {
+      if (!event.relatedTarget) reset();
+    }, { passive: true, signal });
+    window.addEventListener("pointerdown", reset, { passive: true, signal });
+    window.addEventListener("pointerup", (event) => {
+      if (event.pointerType !== "touch") apply(document.elementFromPoint(event.clientX, event.clientY) ?? void 0);
+    }, { passive: true, signal });
+    signal.addEventListener("abort", reset, { once: true });
+    return apply;
+  }
+  function contains(target, element) {
+    for (let node = element; node; node = composedParent(node)) if (node === target) return true;
+    return false;
+  }
+  function reachable(element, rect) {
+    var _a, _b;
+    const left = Math.max(0, rect.left);
+    const right = Math.min(innerWidth, rect.right);
+    const top = Math.max(0, rect.top);
+    const bottom = Math.min(innerHeight, rect.bottom);
+    if (right - left < Math.min(rect.width, 24) || bottom - top < Math.min(rect.height, 24)) return false;
+    const x = (left + right) / 2;
+    const y = (top + bottom) / 2;
+    let hit = document.elementFromPoint(x, y);
+    while (hit == null ? void 0 : hit.shadowRoot) {
+      const child = (_b = (_a = hit.shadowRoot).elementFromPoint) == null ? void 0 : _b.call(_a, x, y);
+      if (!child || child === hit) break;
+      hit = child;
+    }
+    return contains(element, hit);
+  }
+  function presentGuidance(element, options, signal, validate, onEnd) {
+    var _a, _b, _c;
+    const settings = options.preferences;
+    const legacy = !settings;
+    const initial = element.getBoundingClientRect();
+    if (signal.aborted || !initial.width || !initial.height || !document.body) return false;
+    const { appearance, theme } = options;
+    const color = guidanceColor((theme == null ? void 0 : theme.colors.primary) ?? appearance.brandColor);
+    const listeners = new AbortController();
+    const events = { passive: true, signal: listeners.signal };
+    const host = document.createElement("div");
+    host.dataset.movcuesGuidance = "";
+    host.dataset.movcuesTargetHighlight = "";
+    host.dataset.private = "";
+    host.dataset.movcuesNoCapture = "";
+    host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147480999;pointer-events:none";
+    const root = host.attachShadow({ mode: "open" });
+    const panels = (settings == null ? void 0 : settings.backdrop.enabled) ? PANEL_NAMES.map((name) => {
+      const panel = document.createElement("div");
+      panel.dataset.movcuesTargetBackdrop = name;
+      const opacity = settings.backdrop.opacity;
+      panel.style.cssText = `position:fixed;background:rgba(0,0,0,${Number.isFinite(opacity) ? clampPosition(opacity, 0, 0.75) : 0.4});pointer-events:none`;
+      root.append(panel);
+      return panel;
+    }) : [];
+    const outline = document.createElement("div");
+    if (((settings == null ? void 0 : settings.outline) ?? true) || (settings == null ? void 0 : settings.mode) === "highlight" && !panels.length) {
+      outline.style.cssText = `position:fixed;pointer-events:none;border-radius:4px;outline:2px solid ${color};outline-offset:4px`;
+      root.append(outline);
+    }
+    const card = document.createElement("div");
+    const hasCard = settings && settings.mode !== "highlight";
+    const media = typeof matchMedia === "function" ? matchMedia("(any-hover: hover) and (any-pointer: fine)") : void 0;
+    const dark = appearance.theme === "dark" || appearance.theme === "system" && typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+    if (hasCard) {
+      const component = (_a = theme == null ? void 0 : theme.components) == null ? void 0 : _a.geo_agent;
+      card.dataset.movcuesGuidanceInstruction = "";
+      card.setAttribute("role", "status");
+      card.style.cssText = "position:fixed;left:0;top:0;box-sizing:border-box;width:max-content;max-width:min(256px,calc(100vw - 16px));padding:8px 11px;overflow-wrap:anywhere;border:1px solid;font:14px/1.4 system-ui,sans-serif;pointer-events:none";
+      card.style.background = (component == null ? void 0 : component.background) ?? (theme == null ? void 0 : theme.colors.background) ?? (dark ? "#18181b" : "#fff");
+      card.style.color = (component == null ? void 0 : component.text) ?? (theme == null ? void 0 : theme.colors.text) ?? (dark ? "#fafafa" : "#18181b");
+      card.style.borderColor = (theme == null ? void 0 : theme.colors.border) ?? (dark ? "#52525b" : "#d4d4d8");
+      card.style.borderRadius = `${clampPosition((component == null ? void 0 : component.radius) ?? (theme == null ? void 0 : theme.radii.md) ?? 10, 0, 24)}px`;
+      if (theme == null ? void 0 : theme.typography.bodyFontFamily) card.style.fontFamily = theme.typography.bodyFontFamily;
+      const identity = document.createElement("strong");
+      identity.style.display = "block";
+      identity.textContent = appearance.name;
+      card.append(identity);
+      root.append(card);
+    }
+    let size;
+    let target = initial;
+    let visible = true;
+    let drawn;
+    let geometryDirty = false;
+    let measure = false;
+    let waiting = false;
+    let scrollTimeout = 0;
+    let viewportWidth = innerWidth;
+    let viewportHeight = innerHeight;
+    let viewportX = 0;
+    let viewportY = 0;
+    let cursorEvents;
+    let pointer;
+    const frame = positionFrame(update);
+    function stop() {
+      if (listeners.signal.aborted) return;
+      listeners.abort();
+      cursorEvents == null ? void 0 : cursorEvents.abort();
+      observer == null ? void 0 : observer.disconnect();
+      size == null ? void 0 : size.destroy();
+      frame.cancel();
+      clearTimeout(scrollTimeout);
+      clearInterval(timer);
+      signal.removeEventListener("abort", stop);
+      host.remove();
+    }
+    function finish(reason) {
+      stop();
+      onEnd(reason);
+    }
+    function positionCard() {
+      if (!size) return;
+      const gap = 12;
+      const { width, height } = size;
+      const x = (pointer == null ? void 0 : pointer.x) ?? target.left;
+      const y = (pointer == null ? void 0 : pointer.y) ?? target.top;
+      const right = viewportX + viewportWidth - gap;
+      const bottom = viewportY + viewportHeight - gap;
+      const left = viewportX + gap;
+      const top = viewportY + gap;
+      const fits = (a, b) => a >= left && b >= top && a + width <= right && b + height <= bottom && (!pointer || !(a <= x && x <= a + width && b <= y && y <= b + height)) && (!visible || a + width <= target.left || a >= target.right || b + height <= target.top || b >= target.bottom);
+      const anchored = [
+        [clampPosition(target.left, left, right - width), target.bottom + gap],
+        [clampPosition(target.left, left, right - width), target.top - height - gap],
+        [target.right + gap, clampPosition(target.top, top, bottom - height)],
+        [target.left - width - gap, clampPosition(target.top, top, bottom - height)]
+      ];
+      const candidates = pointer ? [[x + gap, y + gap], [x - width - gap, y + gap], [x + gap, y - height - gap], [x - width - gap, y - height - gap]] : anchored;
+      const point = candidates.find(([a, b]) => fits(a, b)) ?? (pointer && anchored.find(([a, b]) => fits(a, b))) ?? [[left, top], [right - width, top], [left, bottom - height], [right - width, bottom - height]].find(([a, b]) => fits(a, b));
+      size.move((point == null ? void 0 : point[0]) ?? left, (point == null ? void 0 : point[1]) ?? (target.top < viewportY + viewportHeight / 2 ? Math.max(top, bottom - height) : top));
+    }
+    function update() {
+      if (geometryDirty) {
+        geometryDirty = false;
+        if (!element.isConnected) {
+          finish("missing");
+          return;
+        }
+        target = element.getBoundingClientRect();
+        if (!target.width || !target.height) {
+          finish("missing");
+          return;
+        }
+        visible = legacy || reachable(element, target);
+        if (waiting && !visible) return;
+        if (waiting) {
+          settleScroll();
+          return;
+        }
+        drawTarget();
+      }
+      if (measure && size) {
+        measure = false;
+        size.measure();
+      }
+      positionCard();
+    }
+    function drawTarget() {
+      if ((drawn == null ? void 0 : drawn.visible) === visible && drawn.width === innerWidth && drawn.height === innerHeight && drawn.rect.x === target.x && drawn.rect.y === target.y && drawn.rect.width === target.width && drawn.rect.height === target.height) return;
+      drawn = { rect: target, visible, width: innerWidth, height: innerHeight };
+      if (outline.isConnected) {
+        outline.style.visibility = visible ? "" : "hidden";
+        setRect(outline, target.left, target.top, target.width, target.height);
+      }
+      for (const panel of panels) panel.style.visibility = visible ? "" : "hidden";
+      if (visible && panels.length) positionSpotlight(panels, target);
+    }
+    function enablePointer() {
+      if (!hasCard || settings.mode !== "cursor_follow" || !(media == null ? void 0 : media.matches) || cursorEvents) return;
+      cursorEvents = new AbortController();
+      const cursorSignal = cursorEvents.signal;
+      const apply = manageGuidanceCursor(color, cursorSignal);
+      if (visible) apply(element);
+      window.addEventListener("pointermove", (event) => {
+        if (event.pointerType === "touch") return;
+        pointer = { x: event.clientX, y: event.clientY };
+        frame.request();
+      }, { passive: true, signal: cursorSignal });
+    }
+    function useAnchor() {
+      cursorEvents == null ? void 0 : cursorEvents.abort();
+      cursorEvents = void 0;
+      pointer = void 0;
+      frame.request();
+    }
+    function settleScroll() {
+      if (!validate()) {
+        finish("missing");
+        return;
+      }
+      clearTimeout(scrollTimeout);
+      waiting = false;
+      show();
+    }
+    function show() {
+      host.style.visibility = "";
+      if (hasCard && !size) {
+        card.append(document.createTextNode(options.instruction || `Select “${options.label}”.`));
+        size = new FloatingPosition(card, () => {
+          measure = true;
+          frame.request();
+        });
+        measure = false;
+      }
+      drawTarget();
+      positionCard();
+      enablePointer();
+    }
+    const markGeometry = () => {
+      geometryDirty = true;
+      frame.request();
+    };
+    const viewportChanged = () => {
+      const viewport = window.visualViewport;
+      viewportWidth = (viewport == null ? void 0 : viewport.width) ?? innerWidth;
+      viewportHeight = (viewport == null ? void 0 : viewport.height) ?? innerHeight;
+      viewportX = (viewport == null ? void 0 : viewport.offsetLeft) ?? 0;
+      viewportY = (viewport == null ? void 0 : viewport.offsetTop) ?? 0;
+      if (hasCard) card.style.maxWidth = `${Math.max(1, Math.min(256, viewportWidth - 24))}px`;
+      measure = true;
+      markGeometry();
+    };
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(markGeometry) : void 0;
+    observer == null ? void 0 : observer.observe(element);
+    window.addEventListener("scroll", markGeometry, { ...events, capture: true });
+    window.addEventListener("resize", viewportChanged, events);
+    (_b = window.visualViewport) == null ? void 0 : _b.addEventListener("resize", viewportChanged, events);
+    (_c = window.visualViewport) == null ? void 0 : _c.addEventListener("scroll", viewportChanged, events);
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") finish("dismissed");
+      else if (event.key === "Tab") useAnchor();
+    }, events);
+    if ((settings == null ? void 0 : settings.mode) === "cursor_follow") {
+      media == null ? void 0 : media.addEventListener("change", () => {
+        if (media.matches && !waiting) enablePointer();
+        else useAnchor();
+      }, events);
+      window.addEventListener("pointerdown", (event) => {
+        if (event.pointerType === "touch") useAnchor();
+      }, events);
+      window.addEventListener("pointerover", (event) => {
+        if (event.pointerType !== "touch" && !waiting) enablePointer();
+      }, events);
+    }
+    if (options.dismissOnTargetClick) window.addEventListener("click", (event) => {
+      if (event.isTrusted && event.composedPath().includes(element)) finish("dismissed");
+    }, { ...events, capture: true });
+    const timer = window.setInterval(() => {
+      if (!validate()) finish("missing");
+      else markGeometry();
+    }, 500);
+    signal.addEventListener("abort", stop, { once: true });
+    visible = legacy ? initial.bottom > 0 && initial.top < innerHeight && initial.right > 0 && initial.left < innerWidth : reachable(element, initial);
+    const shouldScroll = !visible && ((settings == null ? void 0 : settings.autoScroll) ?? true) && typeof element.scrollIntoView === "function";
+    if (shouldScroll) {
+      const reduced = legacy || (theme == null ? void 0 : theme.motion) === "off" || typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+      waiting = !reduced;
+      element.scrollIntoView({ block: "center", inline: "nearest", behavior: reduced ? "instant" : "smooth" });
+      target = element.getBoundingClientRect();
+      visible = legacy || reachable(element, target);
+      if (waiting) {
+        const interrupt = () => {
+          if (waiting) settleScroll();
+        };
+        window.addEventListener("wheel", interrupt, { ...events, once: true });
+        window.addEventListener("touchstart", interrupt, { ...events, once: true });
+        scrollTimeout = window.setTimeout(() => {
+          if (waiting) settleScroll();
+        }, 650);
+      } else if (!validate()) {
+        stop();
+        return false;
+      }
+    }
+    if (waiting) host.style.visibility = "hidden";
+    document.body.append(host);
+    if (hasCard) viewportChanged();
+    if (!waiting) show();
+    return true;
+  }
+  const guidanceConflict = "[data-movcues-experience-root],[data-movcues-editor]";
   const trustedSelector = /^\[data-(?:qa|testid|movcues-target)="[a-z][a-z-]{0,29}"\]$/i;
   function resolveHighlightTarget(target, signal, walkInterface2) {
     if (signal.aborted || target.selectors.some((selector) => !trustedSelector.test(selector))) return null;
@@ -272,71 +646,15 @@
     }, signal);
     return complete && matchesByMeaning.length === 1 ? matchesByMeaning[0] : null;
   }
-  function showInterfaceHighlight(target, color, signal, onEnd, walkInterface2) {
+  function showInterfaceHighlight(target, color, signal, onEnd, walkInterface2, presentation) {
+    if (document.querySelector(guidanceConflict)) return false;
     const element = resolveHighlightTarget(target, signal, walkInterface2);
     if (!element) return false;
-    const host = document.createElement("div");
-    host.dataset.movcuesTargetHighlight = "";
-    host.dataset.private = "";
-    host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483646;pointer-events:none";
-    const root = host.attachShadow({ mode: "open" });
-    const outline = document.createElement("div");
-    outline.style.cssText = "position:fixed;pointer-events:none;border-radius:4px;outline:2px solid #2563eb;outline-offset:4px";
-    if (/^#[\da-f]{6}$/i.test(color)) outline.style.outlineColor = color;
-    root.append(outline);
-    document.body.append(host);
-    const listeners = new AbortController();
-    let frame = 0;
-    const stop = () => {
-      listeners.abort();
-      window.clearInterval(timer);
-      window.cancelAnimationFrame(frame);
-      signal.removeEventListener("abort", stop);
-      host.remove();
-    };
-    const finish = (reason) => {
-      stop();
-      onEnd(reason);
-    };
-    const reposition = () => {
-      frame = 0;
-      if (!element.isConnected) {
-        finish("missing");
-        return;
-      }
-      const rect2 = element.getBoundingClientRect();
-      if (rect2.width <= 0 || rect2.height <= 0) {
-        finish("missing");
-        return;
-      }
-      setRect(outline, rect2.left, rect2.top, rect2.width, rect2.height);
-    };
-    const update = () => {
-      if (!frame) frame = window.requestAnimationFrame(reposition);
-    };
-    window.addEventListener("scroll", update, { capture: true, passive: true, signal: listeners.signal });
-    window.addEventListener("resize", update, { signal: listeners.signal });
-    window.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") finish("dismissed");
-    }, { signal: listeners.signal });
-    const timer = window.setInterval(() => {
-      if (resolveHighlightTarget(target, signal, walkInterface2) !== element) {
-        finish("missing");
-        return;
-      }
-      update();
-    }, 500);
-    signal.addEventListener("abort", stop, { once: true });
-    const rect = element.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) {
-      stop();
-      return false;
-    }
-    if (rect.bottom <= 0 || rect.top >= innerHeight || rect.right <= 0 || rect.left >= innerWidth) {
-      element.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
-    }
-    reposition();
-    return true;
+    return presentGuidance(element, {
+      appearance: { name: "Geo Agent", brandColor: color, theme: "system" },
+      label: target.label,
+      ...presentation
+    }, signal, () => element.isConnected && !document.querySelector(guidanceConflict) && resolveHighlightTarget(target, signal, walkInterface2) === element, onEnd);
   }
   function coarsePosition(element) {
     const rect = element.getBoundingClientRect();
@@ -383,8 +701,8 @@
     return !signal.aborted;
   }
   const reader = {
-    highlight(target, color, signal, onEnd) {
-      return showInterfaceHighlight(target, color, signal, onEnd, walkInterface);
+    highlight(target, color, signal, onEnd, presentation) {
+      return showInterfaceHighlight(target, color, signal, onEnd, walkInterface, presentation);
     },
     capture(policy, signal) {
       const startPath = location.pathname;

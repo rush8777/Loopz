@@ -560,7 +560,69 @@ ${ISOLATION_CSS}`;
   function clamp$1(value, min, max) {
     return Math.min(max, Math.max(min, Number.isFinite(value) ? Math.round(value) : min));
   }
+  function positionFrame(render) {
+    let frame = 0;
+    return {
+      request() {
+        if (!frame) frame = requestAnimationFrame(() => {
+          frame = 0;
+          render();
+        });
+      },
+      cancel() {
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+      }
+    };
+  }
+  class FloatingPosition {
+    constructor(card, onResize) {
+      this.card = card;
+      this.width = 0;
+      this.height = 0;
+      this.transform = "";
+      this.measure();
+      if (typeof ResizeObserver !== "undefined") {
+        this.observer = new ResizeObserver(onResize);
+        this.observer.observe(card);
+      }
+    }
+    measure() {
+      this.width = this.card.offsetWidth;
+      this.height = this.card.offsetHeight;
+    }
+    move(x, y) {
+      const transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0)`;
+      if (this.transform === transform) return;
+      this.transform = transform;
+      this.card.style.transform = transform;
+    }
+    destroy() {
+      var _a;
+      (_a = this.observer) == null ? void 0 : _a.disconnect();
+    }
+  }
+  const clampPosition = (value, min, max) => Math.max(min, Math.min(value, max));
   const PANEL_NAMES = ["top", "right", "bottom", "left"];
+  function setRect(element, left, top, width, height) {
+    element.style.left = `${left}px`;
+    element.style.top = `${top}px`;
+    element.style.width = `${width}px`;
+    element.style.height = `${height}px`;
+  }
+  function positionSpotlight(panels, rect) {
+    const viewportWidth = Math.max(0, innerWidth);
+    const viewportHeight = Math.max(0, innerHeight);
+    const left = clampPosition(rect.left, 0, viewportWidth);
+    const right = clampPosition(rect.right, 0, viewportWidth);
+    const top = clampPosition(rect.top, 0, viewportHeight);
+    const bottom = clampPosition(rect.bottom, 0, viewportHeight);
+    const middleHeight = Math.max(0, bottom - top);
+    setRect(panels[0], 0, 0, viewportWidth, top);
+    setRect(panels[1], right, top, Math.max(0, viewportWidth - right), middleHeight);
+    setRect(panels[2], 0, bottom, viewportWidth, Math.max(0, viewportHeight - bottom));
+    setRect(panels[3], 0, top, left, middleHeight);
+  }
   const SCROLL_KEYS = /* @__PURE__ */ new Set(["ArrowDown", "ArrowLeft", "ArrowRight", "ArrowUp", "End", "Home", "PageDown", "PageUp", " "]);
   let scrollLockCount = 0;
   let scrollLockCleanup = null;
@@ -584,17 +646,7 @@ ${ISOLATION_CSS}`;
       root.insertBefore(this.highlight, card);
     }
     update(rect) {
-      const viewportWidth = Math.max(0, innerWidth);
-      const viewportHeight = Math.max(0, innerHeight);
-      const left = finiteClamp(rect.left, 0, viewportWidth);
-      const right = finiteClamp(rect.right, 0, viewportWidth);
-      const top = finiteClamp(rect.top, 0, viewportHeight);
-      const bottom = finiteClamp(rect.bottom, 0, viewportHeight);
-      const middleHeight = Math.max(0, bottom - top);
-      setRect(this.panels[0], 0, 0, viewportWidth, top);
-      setRect(this.panels[1], right, top, Math.max(0, viewportWidth - right), middleHeight);
-      setRect(this.panels[2], 0, bottom, viewportWidth, Math.max(0, viewportHeight - bottom));
-      setRect(this.panels[3], 0, top, left, middleHeight);
+      positionSpotlight(this.panels, rect);
       setRect(this.highlight, rect.left, rect.top, Math.max(0, rect.width), Math.max(0, rect.height));
     }
     setHidden(hidden) {
@@ -666,12 +718,6 @@ ${ISOLATION_CSS}`;
   function restoreProperty(style, property2, captured) {
     if (captured.value) style.setProperty(property2, captured.value, captured.priority);
     else style.removeProperty(property2);
-  }
-  function setRect(element, left, top, width, height) {
-    element.style.left = `${left}px`;
-    element.style.top = `${top}px`;
-    element.style.width = `${width}px`;
-    element.style.height = `${height}px`;
   }
   function finiteClamp(value, minimum, maximum) {
     return Number.isFinite(value) ? Math.max(minimum, Math.min(value, maximum)) : minimum;
@@ -1018,29 +1064,43 @@ ${ISOLATION_CSS}`;
       this.cleanup = null;
     }
     render(root, content, design, behavior, callbacks, builder) {
+      this.destroy();
       const card = buildCard(root, content, design, behavior, callbacks, builder, "cursor_follow");
       card.classList.add("cursor");
-      let frame = 0;
+      const listeners = new AbortController();
+      const { signal } = listeners;
+      const offset = behavior.cursorOffset ?? { x: 16, y: 16 };
       let x = innerWidth / 2;
       let y = innerHeight / 2;
-      const offset = behavior.cursorOffset ?? { x: 16, y: 16 };
-      const update = () => {
-        frame = 0;
-        const rect = card.getBoundingClientRect();
-        card.style.left = `${Math.max(8, Math.min(x + offset.x, innerWidth - rect.width - 8))}px`;
-        card.style.top = `${Math.max(8, Math.min(y + offset.y, innerHeight - rect.height - 8))}px`;
+      let measure = false;
+      const position = () => {
+        if (measure) {
+          measure = false;
+          box.measure();
+        }
+        box.move(
+          clampPosition(x + offset.x, 8, innerWidth - box.width - 8),
+          clampPosition(y + offset.y, 8, innerHeight - box.height - 8)
+        );
       };
-      const move = (event) => {
+      const frame = positionFrame(position);
+      const resize = () => {
+        measure = true;
+        frame.request();
+      };
+      const box = new FloatingPosition(card, resize);
+      window.addEventListener("resize", resize, { signal });
+      window.addEventListener("pointermove", (event) => {
         x = event.clientX;
         y = event.clientY;
-        if (!frame) frame = requestAnimationFrame(update);
-      };
-      window.addEventListener("pointermove", move, { passive: true });
+        frame.request();
+      }, { passive: true, signal });
       this.cleanup = () => {
-        window.removeEventListener("pointermove", move);
-        if (frame) cancelAnimationFrame(frame);
+        listeners.abort();
+        frame.cancel();
+        box.destroy();
       };
-      update();
+      position();
       return card;
     }
     destroy() {
@@ -1832,7 +1892,7 @@ ${ISOLATION_CSS}`;
   .builder-card{padding:0;background:transparent;border:0;box-shadow:none}.builder-content{box-sizing:border-box;width:100%;max-width:100%;overflow:visible}
   .movcues-anchor-pointer{position:absolute;width:var(--movcues-pointer-size);height:var(--movcues-pointer-size);pointer-events:none;z-index:0}.movcues-anchor-pointer svg{display:block;width:100%;height:100%;overflow:visible}.movcues-anchor-pointer[data-placement=bottom]{top:calc(-1 * var(--movcues-pointer-size));transform:translateX(-50%)}.movcues-anchor-pointer[data-placement=top]{bottom:calc(-1 * var(--movcues-pointer-size));transform:translateX(-50%) rotate(180deg)}.movcues-anchor-pointer[data-placement=right]{left:calc(-1 * var(--movcues-pointer-size));transform:translateY(-50%) rotate(-90deg)}.movcues-anchor-pointer[data-placement=left]{right:calc(-1 * var(--movcues-pointer-size));transform:translateY(-50%) rotate(90deg)}.builder-content,.legacy-content{position:relative;z-index:1}
   h2{font:600 17px/1.3 ui-sans-serif,system-ui,sans-serif;margin:0 24px 7px 0}p{margin:0;white-space:pre-wrap}footer{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}button{border:0;border-radius:7px;padding:8px 12px;font:600 13px ui-sans-serif,system-ui,sans-serif;cursor:pointer}.primary{background:var(--movcues-primary);color:#fff}.secondary{background:transparent;color:inherit}
-  .toast{position:fixed!important}.toast[data-position=top-left]{top:16px;left:16px}.toast[data-position=top-right]{top:16px;right:16px}.toast[data-position=bottom-left]{bottom:16px;left:16px}.toast[data-position=bottom-right]{bottom:16px;right:16px}.cursor{will-change:left,top}@media(prefers-reduced-motion:reduce){.card{transition:none!important}}
+  .toast{position:fixed!important}.toast[data-position=top-left]{top:16px;left:16px}.toast[data-position=top-right]{top:16px;right:16px}.toast[data-position=bottom-left]{bottom:16px;left:16px}.toast[data-position=bottom-right]{bottom:16px;right:16px}.cursor{left:0;top:0}@media(prefers-reduced-motion:reduce){.card{transition:none!important}}
   .backdrop{pointer-events:auto;position:fixed;inset:0;background:rgba(0,0,0,var(--movcues-backdrop-opacity,.45))}
   .modal{left:50%;top:50%;transform:translate(-50%,-50%)}.modal[data-layout=fullscreen],.modal[data-size-width=full]{inset:12px;width:auto!important;max-width:none!important;transform:none;display:flex;flex-direction:column;justify-content:center}.modal[data-layout=fullscreen] footer,.modal[data-size-width=full] footer{justify-content:center}
   .slideout[data-position=top-left]{top:16px;left:16px}.slideout[data-position=top-right]{top:16px;right:16px}.slideout[data-position=bottom-left]{bottom:16px;left:16px}.slideout[data-position=bottom-right]{bottom:16px;right:16px}.slideout[data-position=center-left]{left:16px;top:50%;transform:translateY(-50%)}.slideout[data-position=center-right]{right:16px;top:50%;transform:translateY(-50%)}

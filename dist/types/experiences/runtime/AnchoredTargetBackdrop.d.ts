@@ -13,4 +13,3 @@ export declare class AnchoredTargetBackdrop {
     setHidden(hidden: boolean): void;
     destroy(): void;
 }
-export declare function setRect(element: HTMLElement, left: number, top: number, width: number, height: number): void;

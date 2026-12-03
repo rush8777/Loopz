@@ -44,7 +44,7 @@ export function walkInterface(visit: (node: Element) => void, signal: AbortSigna
 }
 
 export const reader: InterfaceReader = {
-  highlight(target, color, signal, onEnd) { return showInterfaceHighlight(target, color, signal, onEnd, walkInterface); },
+  highlight(target, color, signal, onEnd, presentation) { return showInterfaceHighlight(target, color, signal, onEnd, walkInterface, presentation); },
   capture(policy: ScreenPolicy, signal: AbortSignal) {
     const startPath = location.pathname;
     if (!matchesScreenPage(policy.page, startPath) || signal.aborted) return null;

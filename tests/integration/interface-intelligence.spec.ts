@@ -33,12 +33,12 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await page.goto("/knowledge");
   await page.getByRole("navigation", { name: "Knowledge sections" }).getByRole("link", { name: "Interface" }).click();
   await expect(page).toHaveURL(/\/knowledge\/interface$/);
-  await page.getByRole("button", { name: "Add page", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Add interface page" });
+  await page.getByRole("button", { name: "Scan page", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Scan a product page" });
   await dialog.getByLabel("Page name").fill("Project interface");
   await dialog.getByLabel("Application URL").fill(siteOrigin + "/interface-fixture/example");
   await dialog.getByLabel("Approved route").fill("/interface-fixture/:projectId");
-  await dialog.getByRole("button", { name: "Add page" }).click();
+  await dialog.getByRole("button", { name: "Continue to scanner" }).click();
   const knowledge = page.getByRole("navigation", { name: "Agent navigation" }).getByRole("link", { name: "Knowledge" });
   await expect(knowledge).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Project interface" })).toBeVisible();
@@ -109,18 +109,19 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await expect(scan.getByRole("region", { name: "Scan status" }).getByText("Draft saved. Approve it in Knowledge.")).toBeVisible();
   await scan.close();
 
-  await page.getByRole("button", { name: "Reload page" }).click();
+  await page.getByRole("button", { name: "Refresh review" }).click();
+  await page.getByLabel("Search elements").fill("Project filter");
   await expect(page.getByText("Project filter · combobox · Excluded")).toBeVisible();
   await page.getByText("Project filter · combobox · Excluded").click();
   await page.getByLabel("Allow Geo to read").check();
-  await page.getByRole("navigation", { name: "Interface page sections" }).getByRole("button", { name: "Details" }).click();
+  await page.getByRole("navigation", { name: "Interface page sections" }).getByRole("button", { name: "Settings" }).click();
   await page.getByLabel("Allow visitors to opt in to live reading").check();
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByText("Draft saved.")).toBeVisible();
-  await page.getByRole("button", { name: "Approve revision" }).click();
-  await expect(page.getByText("Revision approved.")).toBeVisible();
+  await page.getByRole("button", { name: "Approve changes" }).click();
+  await expect(page.getByText("Changes approved.")).toBeVisible();
   await page.goBack();
-  await expect(page.getByRole("navigation", { name: "Interface page sections" }).getByRole("button", { name: "Interface" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("navigation", { name: "Interface page sections" }).getByRole("button", { name: "Elements" })).toHaveAttribute("aria-current", "page");
   await page.goForward();
   await expect(page.getByLabel("Allow visitors to opt in to live reading")).toBeChecked();
 
@@ -181,12 +182,13 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await highlight.click();
   await expect(visitor.locator("[data-movcues-target-highlight]")).toBeAttached();
   await expect(visitor.locator("#filter")).toHaveAttribute("aria-expanded", "true");
-  await visitor.getByRole("button", { name: "Dismiss highlight" }).click();
+  await expect(visitor.locator("[data-movcues-guidance-instruction]")).toContainText("Project filter");
+  await visitor.getByRole("button", { name: "Dismiss guidance" }).click();
   await expect(visitor.locator("[data-movcues-target-highlight]")).toHaveCount(0);
   await highlight.click();
   await expect(visitor.locator("[data-movcues-target-highlight]")).toBeAttached();
   await visitor.evaluate(() => history.pushState(null, "", "/interface-fixture/another"));
-  await expect(eye).toHaveAttribute("aria-pressed", "false");
+  await expect(visitor.getByRole("button", { name: /screen access/i })).toHaveAttribute("aria-pressed", "false");
   await expect(visitor.locator("[data-movcues-target-highlight]")).toHaveCount(0);
   expect(network.filter(item => item.path.includes("/ticket"))).toHaveLength(2);
   const pages = `${admin}/knowledge/interface/pages`;

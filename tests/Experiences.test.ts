@@ -52,8 +52,7 @@ describe("experience editor and runtime", () => {
       if (type === "cursor_follow") {
         window.dispatchEvent(new MouseEvent("pointermove", { clientX: 40, clientY: 50 }));
         const card = document.querySelector("[data-movcues-experience]")!.shadowRoot!.querySelector<HTMLElement>(".cursor")!;
-        expect(card.style.left).toBe("52px");
-        expect(card.style.top).toBe("62px");
+        expect(card.style.transform).toBe("translate3d(52px,62px,0)");
       }
       renderer.destroy();
       expect(document.querySelector("[data-movcues-experience]")).toBeNull();
