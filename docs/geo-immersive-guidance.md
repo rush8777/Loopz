@@ -55,6 +55,12 @@ The baseline outline had no pointer positioning work. Its warm activation p50 wa
 
 Pointer bursts produced 20 scheduled frames, 20 card transform writes, zero target queries, zero layout reads, and zero network requests in each updated fixture. Two stationary frames produced zero additional position updates. After 30 cycles, the instrumentation found zero active window listeners, timers, queued frames, overlays, and cursor overrides. Post-GC JS heap deltas including benchmark instrumentation and initialization were 377–407 KB for guidance and 173–197 KB for baseline. These differences are whole-page heap deltas and do not isolate retained guidance objects.
 
+## Verified results
+
+SDK 516 passed, Backend 652 passed with five existing skips, and Dashboard 359 passed. Production builds completed in all three repositories. The focused guidance suite passed 36 runs across Chromium, Firefox, and WebKit. Each browser also passed the approved-interface workflow, adaptive consent and retry workflow, and dashboard publish-and-preview workflow. Chromium passed four Theme Studio workflows including rendered modal and checklist persistence, draft recovery, and the mock-provider repair flow. Seven Chromium distribution tests exercised ESM, versioned CDN paths, survey preview, and package loading boundaries.
+
+The broader browser run exposed a source-editor workflow timeout, which reproduced on the verified SDK baseline and the updated branch. The Firefox dock resize check passed in isolated runs of both revisions.
+
 ## Local verification
 
 1. Install from the lockfiles and run `npm test` and `npm run build` in each repository.

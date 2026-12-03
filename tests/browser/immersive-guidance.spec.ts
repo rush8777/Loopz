@@ -108,29 +108,36 @@ test("cleans up for new ambiguity, privacy changes, a replaced target, and a com
 test("coalesces pointer work and performs no card measurements during normal movement", async ({ page }) => {
   await mount(page);
   test.skip(!await page.evaluate(() => matchMedia("(any-hover: hover) and (any-pointer: fine)").matches), "Requires a fine pointer");
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  expect(await start(page)).toBe(true);
+  await page.locator("#scroll").evaluate(element => { element.scrollTop = 480; });
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  const presentation = { ...options, preferences: { ...options.preferences!, autoScroll: false } };
+  expect(await start(page, presentation)).toBe(true);
   await expect(page.locator(stop)).toBeVisible();
-  await page.waitForTimeout(100);
-  const results = await page.evaluate(async () => {
+  await page.clock.runFor(100);
+  const results = await page.evaluate(() => {
     const originalRaf = window.requestAnimationFrame;
     const originalMeasure = Element.prototype.getBoundingClientRect;
     const originalWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth")!;
-    let frames = 0;
+    const frames: FrameRequestCallback[] = [];
     let measures = 0;
-    window.requestAnimationFrame = (...args) => { frames++; return originalRaf.apply(window, args); };
+    window.requestAnimationFrame = callback => frames.push(callback);
     Element.prototype.getBoundingClientRect = function () { measures++; return originalMeasure.call(this); };
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { ...originalWidth, get() { measures++; return originalWidth.get?.call(this); } });
-    for (let index = 0; index < 45; index++) {
-      window.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse", clientX: 12 + index, clientY: 35 }));
+    try {
+      for (let index = 0; index < 45; index++) {
+        window.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse", clientX: 12 + index, clientY: 35 }));
+      }
+      const scheduled = frames.length;
+      frames.shift()?.(performance.now());
+      return { scheduled, measures, idle: frames.length };
+    } finally {
+      window.requestAnimationFrame = originalRaf;
+      Element.prototype.getBoundingClientRect = originalMeasure;
+      Object.defineProperty(HTMLElement.prototype, "offsetWidth", originalWidth);
     }
-    await new Promise(resolve => originalRaf(() => originalRaf(resolve)));
-    window.requestAnimationFrame = originalRaf;
-    Element.prototype.getBoundingClientRect = originalMeasure;
-    Object.defineProperty(HTMLElement.prototype, "offsetWidth", originalWidth);
-    return { frames, measures };
   });
-  expect(results).toEqual({ frames: 1, measures: 0 });
+  expect(results).toEqual({ scheduled: 1, measures: 0, idle: 0 });
   await page.keyboard.press("Escape");
   await expect(page.locator(overlay)).toHaveCount(0);
 });
