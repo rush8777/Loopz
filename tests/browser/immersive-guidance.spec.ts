@@ -69,6 +69,10 @@ test("scrolls a nested target past a sticky header and lets the real click pass 
   if (testInfo.project.name === "chromium" && process.env.MOVCUES_GUIDANCE_SCREENSHOT) {
     await page.screenshot({ path: process.env.MOVCUES_GUIDANCE_SCREENSHOT });
   }
+  if (await page.evaluate(() => matchMedia("(any-hover: hover) and (any-pointer: fine)").matches)) {
+    await button.hover();
+    await expect(button).toHaveCSS("cursor", /data:image\/svg\+xml.*2 2/);
+  }
   await page.getByLabel("Search projects").hover();
   await expect(page.getByLabel("Search projects")).toHaveCSS("cursor", /^(auto|text)$/);
   await button.click();
