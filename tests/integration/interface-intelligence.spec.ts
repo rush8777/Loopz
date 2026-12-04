@@ -176,7 +176,10 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await eye.click();
   await visitor.getByRole("button", { name: "Allow for this page" }).click();
   await expect(visitor.getByRole("button", { name: "Turn off screen access" })).toBeEnabled();
-  await ask("Where is the project filter?");
+  const locationResponse = visitor.waitForResponse(response => response.url().includes("/messages?") && response.request().method() === "POST");
+  await ask("Wheres the project filter");
+  const frames = (await (await locationResponse).text()).trim().split("\n").map(line => JSON.parse(line));
+  expect(frames.at(-1).result.actions).toEqual([expect.objectContaining({ type: "highlight_element", label: "Show me where" })]);
   const highlight = visitor.getByRole("button", { name: "Show me where" });
   await expect(highlight).toBeVisible();
   await highlight.click();
@@ -207,8 +210,14 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await approvePage("Billing", "/interface-billing", [navigationLink("Manage subscription")]);
   await approvePage("Settings", "/interface-settings", [navigationLink("Billing", "/interface-billing")]);
   const { page: project } = await (await request.get(`${pages}/${pageId}`, { headers })).json();
+  const control = (label: string, parentLabel?: string, selector?: string) => ({
+    id: crypto.randomUUID(), label, parentLabel, role: parentLabel ? "button" : "navigation", category: parentLabel ? "Controls" : "Navigation", readable: true,
+    selectors: selector ? [selector] : [], description: "",
+  });
   const authorizeLink = await request.patch(`${pages}/${pageId}`, { headers, data: { version: project.version, draft: {
-    ...project.draft, elements: [...project.draft.elements, navigationLink("Workspace settings", "/interface-settings", ['[data-testid="workspace-settings"]'])],
+    ...project.draft, elements: [...project.draft.elements, control("Smart onboarding"), control("Advanced onboarding"),
+      control("Assign variant", "Smart onboarding", '[data-testid="smart-assign"]'),
+      control("Assign variant", "Advanced onboarding", '[data-testid="advanced-assign"]'), navigationLink("Workspace settings", "/interface-settings", ['[data-testid="workspace-settings"]'])],
   } } });
   expect(authorizeLink.status(), await authorizeLink.text()).toBe(200);
   const approveLinks = await request.post(`${pages}/${pageId}/approve`, { headers, data: { version: project.version + 1 } });
@@ -218,6 +227,17 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await eye.click();
   await visitor.getByRole("button", { name: "Allow for this page" }).click();
   await expect(visitor.getByRole("button", { name: "Turn off screen access" })).toHaveAttribute("aria-pressed", "true");
+  const childResponse = visitor.waitForResponse(response => response.url().includes("/messages?") && response.request().method() === "POST");
+  await ask("Where is Assign variant inside Smart onboarding?");
+  const childFrames = (await (await childResponse).text()).trim().split("\n").map(line => JSON.parse(line));
+  expect(childFrames.at(-1).result).toMatchObject({ message: expect.stringContaining("“Assign variant” under “Smart onboarding”"),
+    actions: [expect.objectContaining({ type: "highlight_element" })] });
+  const grant = visitor.waitForResponse(response => response.url().includes("/highlight?"));
+  await highlight.last().click();
+  expect((await (await grant).json()).target).toMatchObject({ label: "Assign variant", parentLabel: "Smart onboarding",
+    selectors: ['[data-testid="smart-assign"]'] });
+  await expect(visitor.locator("[data-movcues-guidance-instruction]")).toContainText("Assign variant");
+  await visitor.getByRole("button", { name: "Dismiss guidance" }).click();
   await ask("Where can I manage my subscription?");
   await expect(messages.getByText(/select “Workspace settings” to open Settings.+select “Billing” to open Billing.+look for “Manage subscription”/)).toBeVisible();
   const before = Date.now();
