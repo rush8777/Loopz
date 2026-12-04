@@ -94,3 +94,23 @@ Each cell is raw / gzip / Brotli bytes from the CDN artifacts. Compression in th
 Analytic-only installs use the core. The updated cold browser transferred 44,648 bytes of scripts when only Experiences was eligible and 62,862 with Geo. An equivalent cold Geo run on the starting branch transferred 61,250 bytes. The warm fixture transferred zero script bytes. The unchanged interface reader is on demand and is excluded from these startup totals.
 
 Run from the SDK repository with `node scripts/benchmarkRuntimeStartup.mjs .`. Pass a baseline directory containing its `dist` and add `no-geo` as the next argument when testing a site without Geo. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` if using a system browser. The script prints browser resource timings, transferred bytes, completed and cancelled requests, first visible UI and long tasks. The mock rate and compression settings do not characterize a production CDN.
+
+### Warm SPA delivery
+
+A separate 12-sample run measured from an SPA route change until a different eligible ordinary widget became visible. Starting-branch latency was 276 / 309 ms p50 / p95. Updated latency was 266 / 316 ms. The median improved by 10 ms. The slowest observation increased by 7 ms and exceeded the 300 ms target by 16 ms. Each route still required the fixture's 240 ms fresh eligibility request. The single slowest observation is sensitive to browser scheduling.
+
+Use `BENCH_SPA=1` with the startup benchmark to add this route transition.
+
+## Verification
+
+| Repository | Implementation commit verified on the branch | Results |
+|---|---|---|
+| SDK | `4fc9826` | 518 unit tests, production and preview builds, and the npm package dry run |
+| Backend | `0fc1466` | 1,003 tests passed and 5 skipped. A follow-up run passed all 34 focused tests with the final identity and screen-context assertions |
+| Dashboard | `2f74396` | 359 tests and production build |
+
+The three new browser regressions and the existing mobile chat workflow passed in Chromium, Firefox and WebKit. Chromium also passed eight integrations covering published guide consent, continuation, cancellation, missing targets, adaptive task continuation, live highlighting, chat publishing, and Theme Studio preview and persistence.
+
+For the browser regressions, run `npx playwright test tests/browser/runtime-delivery.spec.ts tests/browser/geo-agent-widget.spec.ts --workers=1` in the SDK checkout. For Geo integrations, run `GEO_AGENT_INTEGRATION=true KNOWLEDGE_WORKER_ENABLED=true npx playwright test --config playwright.integration.config.ts --project=chromium geo-guidance.spec.ts`. Keep the Backend and Dashboard sibling checkouts on the same branch. These integrations use the isolated fixture provider.
+
+The reported 2–5 second customer delay and the exact published configuration behind the reported reset were unavailable for production verification. Hosted database latency, live authorization timing, and detailed time spent inside every rendering stage remain unmeasured. The results are from local database and controlled browser fixtures.
