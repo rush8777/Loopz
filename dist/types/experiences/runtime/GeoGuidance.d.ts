@@ -1,4 +1,5 @@
 import type { DeliveredExperience } from "../types";
+export { localEntry } from "./GuidanceEntry";
 import type { DeliveredGeoAgent, GuidanceStart, GuidanceStartResult, GuidanceStatus } from "../geoAgent/types";
 type EventType = "visible" | "waiting" | "advanced" | "completed" | "cancelled" | "failed";
 type Failure = NonNullable<GuidanceStatus["failure"]>;
@@ -11,7 +12,6 @@ export interface GeoGuidanceRuntime {
     navigate?: (url: string) => boolean | Promise<boolean>;
     identity?: () => string | null | Promise<string | null>;
 }
-export declare function localEntry(path: unknown, origin: string): URL | null;
 export declare class GeoGuidance {
     private apiBase;
     private siteId;
@@ -45,7 +45,7 @@ export declare class GeoGuidance {
     private acquire;
     private mountSession;
     restore(): Promise<void>;
-    check(): Promise<void>;
+    check(): Promise<boolean>;
     report(type: EventType, stepId?: string, step?: number, total?: number, failure?: Exclude<Failure, "unavailable">): void;
     cancel(): void;
     private end;
@@ -53,4 +53,3 @@ export declare class GeoGuidance {
     destroy(): void;
 }
 export declare function createGeoGuidance(apiBase: string, siteId: string, runtime: GeoGuidanceRuntime): GeoGuidance;
-export {};

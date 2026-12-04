@@ -2,10 +2,12 @@ import type { DeliveredGeoAgent, GeoAgentBundle, GeoAgentOptions, GeoAgentRuntim
 import type { DeliveredChecklist, DeliveredExperience, ExperienceAction, RuntimeGuideDefinition, SurveyAnswers } from "../types";
 import { guideStepRequiresTarget, isGuideDefinition } from "../types";
 import type { ExperienceSession } from "../runtimeInterfaces";
+import { manifestRequestUrl, requestManifest, type InitialManifest } from "../manifestRequest";
 import { EligibilityEngine } from "./EligibilityEngine";
 import { ExperienceRenderer } from "./ExperienceRenderer";
 import { ExperienceStateStore, type GuideProgress } from "./ExperienceStateStore";
 import { ChecklistManager } from "./ChecklistManager";
+import { canRestoreGuidance } from "./GuidanceEntry";
 import type { GeoGuidance } from "./GeoGuidance";
 import type { LoadSurveyRenderer, SurveyRuntime } from "./SurveyRuntime";
 import type { SurveyResponseSession } from "./SurveyResponseSession";
@@ -53,8 +55,8 @@ export class ExperienceLoader {
   private deliveryEpoch = 0;
   private surveyCheckpoints = new Map<string, Promise<void>>();
   private finishing = new Set<string>();
-  private requestGeneration = 0;
-  private manifestAbort: AbortController | null = null;
+  private manifestAbort = new AbortController();
+  private evaluations = new Map<string, { promise: Promise<void>; followUp?: Promise<void> }>();
   private owner = "";
   private context = "";
   private triggerLeases = new Map<string, { ids: Set<string>; expiresAt: number }>();
@@ -69,47 +71,74 @@ export class ExperienceLoader {
     this.state = new ExperienceStateStore(this.stateScope());
   }
 
-  async evaluate(trigger?: string): Promise<void> {
-    if (this.destroyed) return;
+  evaluate(trigger?: string, revalidate = false, initial?: InitialManifest): Promise<void> {
+    if (this.destroyed) return Promise.resolve();
     this.syncContext();
-    const epoch = this.deliveryEpoch;
-    const request = ++this.requestGeneration;
+    const url = manifestRequestUrl(this.apiBase, this.siteId, this.session, trigger);
+    const current = this.evaluations.get(url);
+    if (current) {
+      if (!revalidate) return current.followUp ?? current.promise;
+      const signal = this.manifestAbort.signal;
+      // An ingestion acknowledgement requires a read that starts after the write.
+      return current.followUp ??= current.promise.then(() =>
+        signal.aborted ? undefined : this.evaluate(trigger));
+    }
+    const promise = this.deliver(url, trigger, initial).finally(() => {
+      if (this.evaluations.get(url)?.promise === promise) this.evaluations.delete(url);
+    });
+    this.evaluations.set(url, { promise });
+    return promise;
+  }
+
+  private invalidateDelivery(): void {
+    this.manifestAbort.abort();
+    this.manifestAbort = new AbortController();
+    this.evaluations.clear();
+    this.deliveryEpoch++;
+  }
+
+  private async deliver(url: string, trigger?: string, initial?: InitialManifest): Promise<void> {
     const context = this.contextKey();
-    this.manifestAbort?.abort();
-    const abort = this.manifestAbort = new AbortController();
+    const signal = this.manifestAbort.signal;
+    const isCurrent = () => !this.destroyed && !signal.aborted && context === this.contextKey();
     try {
       for (const [name, lease] of this.triggerLeases) if (lease.expiresAt <= Date.now()) this.triggerLeases.delete(name);
-      const manifest = await this.fetchExperiences(trigger, abort.signal);
+      const manifest = await this.fetchExperiences(url, signal, initial);
+      if (!isCurrent() || url !== manifestRequestUrl(this.apiBase, this.siteId, this.session, trigger)) return;
+      if (!trigger) this.reconcileGeoAgent(manifest.geoAgent);
       if (!trigger) {
         // Event candidates wait at most 30 seconds, but are revalidated by the
         // server with their original trigger before they can leave the queue.
-        for (const [name, lease] of this.triggerLeases) {
-          const eventManifest = await this.fetchExperiences(name, abort.signal);
-          manifest.experiences.push(...eventManifest.experiences.filter(item => lease.ids.has(item.id)));
+        const leases = [...this.triggerLeases];
+        for (let offset = 0; offset < leases.length && isCurrent(); offset += 4) {
+          const candidates = await Promise.all(leases.slice(offset, offset + 4).map(async ([name, lease]) => {
+            const url = manifestRequestUrl(this.apiBase, this.siteId, this.session, name);
+            const result = await this.fetchExperiences(url, signal).catch(() => undefined);
+            return result && this.triggerLeases.get(name) === lease && lease.expiresAt > Date.now()
+              ? result.experiences.filter(item => lease.ids.has(item.id)) : [];
+          }));
+          manifest.experiences.push(...candidates.flat());
         }
       }
-      if (this.destroyed || epoch !== this.deliveryEpoch || request !== this.requestGeneration || context !== this.contextKey()) return;
+      if (!isCurrent()) return;
       if (trigger) {
         const ids = new Set(manifest.experiences.filter(item => item.id !== this.active?.experience.id).map(item => item.id));
         if (ids.size) { this.triggerLeases.delete(trigger); this.triggerLeases.set(trigger, { ids, expiresAt: Date.now() + 30_000 }); }
         else this.triggerLeases.delete(trigger);
         while (this.triggerLeases.size > 20) this.triggerLeases.delete(this.triggerLeases.keys().next().value!);
       }
-      if (!trigger) {
-        this.reconcileGeoAgent(manifest.geoAgent);
-        // Continuation may cross pages that do not show the chat launcher.
-        if (!this.guidance && this.hasStoredGuidance()) {
-          const bundle = await this.loadGeoAgent?.(this.geoOptions?.bundleUrl);
-          if (bundle && !this.destroyed && context === this.contextKey()) this.ensureGuidance(bundle);
-        }
-        await this.guidance?.restore();
-        if (this.destroyed || request !== this.requestGeneration || context !== this.contextKey()) return;
-      }
       this.hasChecklistCandidates = manifest.hasChecklists;
       this.checklist.setChecklist(manifest.checklists[0] ?? null);
+      const restoration = !trigger && (this.guidance?.hasSession() || this.hasStoredGuidance()) ? this.restoreGuidance(context) : undefined;
       const experiences = manifest.experiences;
       const candidates = experiences.filter((item, index, all) => item.id !== this.active?.experience.id && item.id !== this.justFinishedId && !this.finishing.has(item.id) && all.findIndex(candidate => candidate.id === item.id) === index);
       const chosen = this.eligibility.choose(candidates);
+      // The checklist and launcher are already independent. Only a new overlay
+      // competing for the guide's renderer needs to wait for an actual claim.
+      if (restoration && chosen && !this.active && !this.pausedGuide) {
+        await restoration;
+        if (!isCurrent()) return;
+      }
       this.justFinishedId = null;
 
       if (this.active) {
@@ -139,15 +168,23 @@ export class ExperienceLoader {
     if (this.destroyed) return;
     if (this.lastRoute === location.href) return;
     this.lastRoute = location.href;
-    this.geoAgent?.screenRouteChanged?.();
     const route = this.lastRoute;
-    if (this.guidance?.hasSession()) {
-      void this.guidance.check().then(() => { if (!this.destroyed && location.href === route) this.applyRouteChange(); });
+    const activeGuide = this.activeGuide();
+    if (!this.geoAgent || this.geoAgentDelivery?.configuration.persistence === "page" && !this.geoAgent.hasAdaptiveTask?.()) this.clearGeoAgent();
+    else this.geoAgent.screenRouteChanged?.();
+
+    if (activeGuide?.launchContext?.source === "geo_agent") {
+      this.renderer.destroy();
+      activeGuide.readyStepId = null;
+      const guidance = this.guidance;
+      void this.evaluate();
+      void guidance?.check().then(authorized => {
+        if (authorized !== false && guidance.hasSession() && !this.destroyed && location.href === route && this.active === activeGuide) this.applyRouteChange(false);
+      });
     } else this.applyRouteChange();
   }
 
-  private applyRouteChange(): void {
-    if (this.geoAgentDelivery?.configuration.persistence === "page" && !this.geoAgent?.hasAdaptiveTask?.()) this.clearGeoAgent(true);
+  private applyRouteChange(refresh = true): void {
     const activeGuide = this.activeGuide();
     if (activeGuide) {
       const advanced = activeGuide.stepEntryRoute !== location.href && this.advanceForRoute(activeGuide);
@@ -161,7 +198,7 @@ export class ExperienceLoader {
       this.leaveSurvey(this.active);
       this.renderer.destroy(); this.active = null; this.checklist.setTransientActive(false);
     } else if (this.pausedGuide) this.advanceForRoute(this.pausedGuide);
-    void this.evaluate();
+    if (refresh) void this.evaluate();
   }
 
   onCustomEvent(name: string): void {
@@ -188,7 +225,7 @@ export class ExperienceLoader {
     this.geoAgent?.revokeGuidance?.();
     this.guidance?.reset();
     this.guidanceControl?.remove();
-    this.manifestAbort?.abort(); this.requestGeneration++; this.deliveryEpoch++;
+    this.invalidateDelivery();
     for (const runtime of [this.active, this.pausedGuide]) if (runtime) runtime.invalidated = true;
     window.removeEventListener("pagehide", this.checkpointSurvey);
     this.surveyCheckpoints.clear();
@@ -206,7 +243,7 @@ export class ExperienceLoader {
   private syncContext(): void {
     if (this.owner !== this.ownerKey()) this.resetContext();
     else if (this.context !== this.contextKey()) {
-      this.manifestAbort?.abort(); this.requestGeneration++; this.deliveryEpoch++;
+      this.invalidateDelivery();
       this.triggerLeases.clear(); this.queued = null; this.context = this.contextKey();
     }
   }
@@ -226,7 +263,22 @@ export class ExperienceLoader {
   }
 
   private hasStoredGuidance() {
-    try { return !!sessionStorage.getItem(`movcues:geo-guidance:${this.ownerKey()}`); } catch { return false; }
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(`movcues:geo-guidance:${this.ownerKey()}`) ?? "null") as
+        (Parameters<typeof canRestoreGuidance>[0] & { expiresAt: number }) | null;
+      return Boolean(stored && Number.isFinite(stored.expiresAt) && stored.expiresAt > Date.now() && canRestoreGuidance(stored));
+    } catch { return false; }
+  }
+
+  private async restoreGuidance(context: string): Promise<void> {
+    try {
+      if (!this.guidance) {
+        const bundle = await this.loadGeoAgent?.(this.geoOptions?.bundleUrl);
+        if (!bundle || this.destroyed || context !== this.contextKey()) return;
+        this.ensureGuidance(bundle);
+      }
+      await this.guidance?.restore();
+    } catch { /* A Geo claim failure cannot stop ordinary delivery. */ }
   }
 
   private notifyGuidance(status: GuidanceStatus) {
@@ -267,16 +319,15 @@ export class ExperienceLoader {
   }
 
   private async mountGuidance(experience: DeliveredExperience, id: string, stepId: string | undefined, replace: boolean) {
-    const owner = this.ownerKey();
+    const context = this.contextKey();
     const active = this.activeGuide() ?? this.pausedGuide;
     if (this.active && !this.activeGuide()) return false;
     if (active) {
       if (!replace || active.launchContext?.source === "geo_agent") return false;
       await this.finish(active, "dismissed", false, true);
-      if (this.destroyed || this.active || this.ownerKey() !== owner || !this.guidance?.hasSession()) return false;
+      if (this.destroyed || this.active || this.contextKey() !== context || !this.guidance?.hasSession()) return false;
     }
     this.deliveryEpoch++;
-    this.manifestAbort?.abort();
     const progress = this.state.getGuideProgress();
     const saved = progress?.launchContext?.source === "geo_agent" && progress.launchContext.guidanceId === id &&
       progress.experienceId === experience.id && progress.versionId === experience.versionId ? progress : undefined;
@@ -286,19 +337,23 @@ export class ExperienceLoader {
 
   private reconcileGeoAgent(candidate: DeliveredGeoAgent | undefined): void {
     const current = this.geoAgentDelivery;
-    if (candidate?.versionId === current?.versionId && candidate?.id === current?.id) return;
+    if (candidate?.versionId === current?.versionId && candidate?.id === current?.id) {
+      this.geoAgent?.screenRouteVerified?.();
+      return;
+    }
     this.clearGeoAgent();
     if (!candidate || candidate.configuration?.schemaVersion !== 1 || !this.loadGeoAgent) return;
     this.geoAgentDelivery = candidate;
     const generation = this.geoGeneration;
     const ownerKey = this.ownerKey();
+    const route = location.href;
     void this.loadGeoAgent(this.geoOptions?.bundleUrl).then(bundle => {
-      if (generation !== this.geoGeneration || this.destroyed || ownerKey !== this.ownerKey()) return;
+      if (generation !== this.geoGeneration || this.destroyed || ownerKey !== this.ownerKey() || route !== location.href) return;
       if (!bundle) { this.clearGeoAgent(); return; }
       if (candidate.configuration.guidance?.enabled) this.ensureGuidance(bundle);
       this.geoAgent = bundle.mount(candidate, {
         ...this.geoOptions, guidanceVisitor: this.guidance?.visitor(candidate.id), siteId: this.siteId, apiBase: this.apiBase, ownerKey,
-        onUnavailable: () => { if (generation === this.geoGeneration) this.clearGeoAgent(true); },
+        onUnavailable: () => { if (generation === this.geoGeneration) this.clearGeoAgent(); },
         ...(this.guidance && candidate.configuration.guidance?.enabled ? { guidance: {
           start: input => this.guidance!.start(candidate, input),
           navigate: () => { void this.guidance!.navigate(); },
@@ -320,10 +375,12 @@ export class ExperienceLoader {
         const context = this.contextKey();
         const signal = AbortSignal.timeout(8000);
         try {
-          const manifest = await this.fetchExperiences(undefined, signal);
+          const url = manifestRequestUrl(this.apiBase, this.siteId, this.session);
+          const evaluation = this.evaluations.get(url);
+          const manifest = evaluation ? await evaluation.promise.then(() => undefined) : await this.fetchExperiences(url, signal);
           if (generation === this.geoGeneration && context === this.contextKey()) {
+            if (manifest) this.reconcileGeoAgent(manifest.geoAgent);
             await this.guidance?.check();
-            this.reconcileGeoAgent(manifest.geoAgent);
           }
         } catch { /* A temporary delivery failure is retried while the launcher is active. */ }
       }
@@ -331,15 +388,14 @@ export class ExperienceLoader {
     }, 60_000);
   }
 
-  destroy(): void { window.removeEventListener("pagehide", this.checkpointSurvey); this.surveyCheckpoints.clear(); this.destroyed = true; this.guidance?.destroy(); this.clearGeoAgent(); this.manifestAbort?.abort(); this.requestGeneration++; this.renderer.destroy(); this.checklist.destroy(); this.active = null; this.pausedGuide = null; this.queued = null; }
+  destroy(): void { window.removeEventListener("pagehide", this.checkpointSurvey); this.surveyCheckpoints.clear(); this.destroyed = true; this.guidance?.destroy(); this.clearGeoAgent(); this.invalidateDelivery(); this.renderer.destroy(); this.checklist.destroy(); this.active = null; this.pausedGuide = null; this.queued = null; }
 
-  private async fetchExperiences(trigger?: string, signal?: AbortSignal): Promise<{ experiences: DeliveredExperience[]; checklists: DeliveredChecklist[]; hasChecklists: boolean; geoAgent?: DeliveredGeoAgent }> {
-    const query = new URLSearchParams({ url: location.href, anonymousId: this.session.getAnonymousId(), sessionId: this.session.getSessionId() });
-    const userId = this.session.getIdentifiedUserId(); if (userId) query.set("trackedUserId", userId); if (trigger) query.set("trigger", trigger);
-    const stored = this.state.getGuideProgress();
-    if (stored && stored.launchContext?.source !== "geo_agent") { query.set("activeGuideId", stored.experienceId); query.set("activeGuideVersionId", stored.versionId); }
-    const response = await fetch(`${this.apiBase}/public/sites/${encodeURIComponent(this.siteId)}/experiences?${query}`, { credentials: "omit", signal });
-    if (!response.ok) return { experiences: [], checklists: [], hasChecklists: this.hasChecklistCandidates };
+  private async fetchExperiences(url: string, signal: AbortSignal, initial?: InitialManifest): Promise<{ experiences: DeliveredExperience[]; checklists: DeliveredChecklist[]; hasChecklists: boolean; geoAgent?: DeliveredGeoAgent }> {
+    const response = await (initial?.url === url ? initial.response : requestManifest(url, signal));
+    if (!response.ok) {
+      if (response.status >= 500 || response.status === 429) throw new Error("Experience delivery is temporarily unavailable");
+      return { experiences: [], checklists: [], hasChecklists: this.hasChecklistCandidates };
+    }
     const manifest = await response.json() as { experiences?: DeliveredExperience[]; checklists?: DeliveredChecklist[]; hasChecklists?: boolean; geoAgent?: DeliveredGeoAgent };
     return { experiences: Array.isArray(manifest.experiences) ? manifest.experiences : [], checklists: Array.isArray(manifest.checklists) ? manifest.checklists : [], hasChecklists: manifest.hasChecklists === true, geoAgent: manifest.geoAgent };
   }

@@ -18,6 +18,7 @@ export declare class Analytics {
     private routeObserver;
     private activityMonitor;
     private experiences;
+    private startupManifest?;
     private pendingExperienceLaunches;
     private deliveryRefreshPending;
     private deliveryRefreshRunning;

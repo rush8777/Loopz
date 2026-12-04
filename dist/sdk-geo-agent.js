@@ -43,7 +43,7 @@
         clearTimeout(timer);
         script.removeEventListener("load", onLoad);
         script.removeEventListener("error", onError);
-        if (!value && options) {
+        if (!value) {
           script.remove();
           pendingLoads.delete(url);
         }
@@ -305,7 +305,6 @@
   function isGuideDefinition(value) {
     return "steps" in value;
   }
-  const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
   function localEntry(path, origin) {
     if (typeof path !== "string" || !/^\/(?!\/)/.test(path) || /[\\\u0000-\u0020\u007f]/.test(path) || path.length > 1e3) return null;
     try {
@@ -315,6 +314,12 @@
       return null;
     }
   }
+  function canRestoreGuidance(value) {
+    if (!value.entry) return true;
+    const destination = value.navigationApproved && localEntry(value.entry, location.origin);
+    return Boolean(destination && destination.pathname + destination.hash === location.pathname + location.hash.split("?")[0]);
+  }
+  const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
   class GuidanceError extends Error {
     constructor(code, status) {
       super(code);
@@ -479,6 +484,7 @@
     }
     async mountSession(value, restore, replace = false) {
       var _a, _b, _c;
+      const route = location.href;
       if (this.current !== value) return false;
       if (!await this.acquire(value.id)) {
         this.end("failed", "unavailable");
@@ -495,12 +501,16 @@
           this.end("failed", "unavailable");
           return false;
         }
+        if (this.current !== value || route !== location.href) return false;
         const data = await this.request(value.widgetId, this.path(value, "claim"), value.token, {
           instanceId: value.instanceId,
           operation: restore ? "restore" : "launch",
           ...identityToken ? { identityToken } : {}
         });
-        if (this.current !== value) return false;
+        if (this.current !== value || route !== location.href) {
+          if (this.current === value) this.restoreFingerprint = "";
+          return false;
+        }
         if (data.state === "unavailable" || !data.experience || !isGuideDefinition(data.experience.definition)) {
           this.end("failed", "unavailable");
           return false;
@@ -518,7 +528,7 @@
         }
         return true;
       } catch (error) {
-        if (this.current === value) {
+        if (this.current === value && route === location.href) {
           if (error instanceof GuidanceError && error.status === 410) this.end("expired");
           else this.end("failed", error instanceof GuidanceError && error.status < 500 ? "unavailable" : "runtime");
         }
@@ -526,8 +536,8 @@
       }
     }
     restore() {
-      if (this.mounting) return this.mounting;
       const fingerprint = location.href;
+      if (this.mounting) return this.restoreFingerprint === fingerprint ? this.mounting : this.mounting.then(() => location.href === fingerprint ? this.restore() : void 0);
       if (this.restoreFingerprint === fingerprint) return Promise.resolve();
       this.restoreFingerprint = fingerprint;
       let value = this.current;
@@ -543,11 +553,7 @@
           return Promise.resolve();
         }
       } else if (!value.entry) return Promise.resolve();
-      if (value.entry) {
-        if (!value.navigationApproved) return Promise.resolve();
-        const destination = localEntry(value.entry, location.origin);
-        if (!destination || destination.pathname + destination.hash !== location.pathname + location.hash.split("?")[0]) return Promise.resolve();
-      }
+      if (!canRestoreGuidance(value)) return Promise.resolve();
       this.retain(value, true);
       this.mounting = this.mountSession(value, true, this.replacePending).then(() => {
       }).finally(() => {
@@ -556,16 +562,20 @@
       return this.mounting;
     }
     async check() {
-      if (!this.current || this.current.entry || this.pending || this.mounting) return;
+      if (!this.current || this.current.entry || this.pending || this.mounting) return false;
       const value = this.current;
+      const route = location.href;
       try {
         const data = await this.request(value.widgetId, this.path(value, "claim"), value.token, { instanceId: value.instanceId, operation: "check" });
-        if (value === this.current && data.state === "unavailable") this.end("failed", "unavailable");
+        if (value !== this.current || location.href !== route) return false;
+        if (data.state !== "unavailable") return true;
+        this.end("failed", "unavailable");
       } catch (error) {
-        if (value !== this.current) return;
+        if (value !== this.current || location.href !== route) return false;
         if (error instanceof GuidanceError && error.status === 410) this.end("expired");
         else this.end("failed", error instanceof GuidanceError && error.status < 500 ? "unavailable" : "runtime");
       }
+      return false;
     }
     report(type, stepId, step, total, failure) {
       const value = this.current;
@@ -849,6 +859,7 @@ input:focus-visible{outline-offset:-2px}
       this.authentication = null;
       this.turns = [];
       this.restored = false;
+      this.verifiedRoute = location.href;
       this.checkedIdentity = false;
       this.opening = false;
       this.destroyed = false;
@@ -1050,12 +1061,13 @@ input:focus-visible{outline-offset:-2px}
       return Boolean(this.task);
     }
     screenRouteChanged() {
-      var _a;
+      var _a, _b;
       if (this.task && (this.taskRoute === location.href || this.taskArrival === location.href)) return;
       this.screen.clear(true);
       this.screenNotice.hidden = true;
-      this.restored = false;
-      if (this.taskRoute !== location.href) (_a = this.taskRequest) == null ? void 0 : _a.abort();
+      this.screenContextRoute = void 0;
+      (_a = this.screenRequest) == null ? void 0 : _a.abort();
+      if (this.taskRoute !== location.href) (_b = this.taskRequest) == null ? void 0 : _b.abort();
       if (this.task) {
         if (this.taskRoute !== location.href) {
           const { id, revision, expiresAt } = this.task;
@@ -1065,7 +1077,39 @@ input:focus-visible{outline-offset:-2px}
         }
         return;
       }
-      if (!this.panel.hidden && !this.pending) void this.restore();
+    }
+    screenRouteVerified() {
+      this.verifiedRoute = location.href;
+      if (this.panel.hidden) return;
+      if (this.restored) void this.refreshScreenContext();
+      else if (!this.pending) void this.restore();
+    }
+    async refreshScreenContext() {
+      const url = location.href;
+      if (url !== this.verifiedRoute || url === this.screenContextRoute || this.screenRequest || this.opening) return;
+      const controller = this.screenRequest = new AbortController();
+      try {
+        const session = await this.authenticate();
+        if (controller.signal.aborted || url !== location.href || !session.conversationId) return;
+        const response = await this.request(
+          `/conversations/${encodeURIComponent(session.conversationId)}`,
+          "GET",
+          void 0,
+          controller.signal,
+          false,
+          false,
+          url,
+          true
+        );
+        const { screen } = await response.json();
+        if (controller.signal.aborted || this.destroyed || session !== this.session || url !== location.href) return;
+        this.screen.update(screen, url);
+        this.screenContextRoute = url;
+      } catch {
+      } finally {
+        if (this.screenRequest === controller) this.screenRequest = void 0;
+        if (controller.signal.aborted && !this.destroyed && !this.panel.hidden) void this.refreshScreenContext();
+      }
     }
     revokeGuidance() {
       this.clearTask();
@@ -1081,15 +1125,16 @@ input:focus-visible{outline-offset:-2px}
       });
     }
     destroy(clearPersistence = false) {
-      var _a, _b;
+      var _a, _b, _c;
       this.destroyed = true;
       this.endHighlight();
       this.screen.clear(true);
       this.lifecycle.abort();
-      (_a = this.taskRequest) == null ? void 0 : _a.abort();
+      (_a = this.screenRequest) == null ? void 0 : _a.abort();
+      (_b = this.taskRequest) == null ? void 0 : _b.abort();
       window.clearTimeout(this.taskExpiry);
       if (clearPersistence) this.clearTask();
-      (_b = this.pending) == null ? void 0 : _b.controller.abort();
+      (_c = this.pending) == null ? void 0 : _c.controller.abort();
       this.pending = null;
       this.host.remove();
       if (clearPersistence && this.storageKey) {
@@ -1114,7 +1159,10 @@ input:focus-visible{outline-offset:-2px}
         if (!automatic) this.input.focus();
         this.setLauncherExpanded(true);
         if (!this.restored) void this.restore();
-        else if (!automatic) void this.event("opened");
+        else {
+          void this.refreshScreenContext();
+          if (!automatic) void this.event("opened");
+        }
       } else {
         if (window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
           const label = this.launcher.querySelector("span");
@@ -1150,7 +1198,9 @@ input:focus-visible{outline-offset:-2px}
           try {
             const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId)}`);
             const history = await response.json();
+            if (this.destroyed || session !== this.session) return;
             this.screen.update(history.screen, url);
+            if (url === location.href) this.screenContextRoute = url;
             this.turns = (history.messages ?? []).map((item) => ({ requestId: item.messageId, question: item.question, answer: item.answer, feedback: item.feedback }));
             const last = history.guidance;
             if (last && ["completed", "cancelled", "failed", "expired"].includes(last.state) && !guidanceLive(this.guidance.state)) {
@@ -1175,10 +1225,11 @@ input:focus-visible{outline-offset:-2px}
       } finally {
         this.opening = false;
         this.updateControls();
+        if (!this.destroyed && !this.panel.hidden && this.restored && url !== location.href) void this.refreshScreenContext();
       }
     }
     authenticate() {
-      if (this.session && usable(this.session) && (!this.session.verified || this.checkedIdentity)) return Promise.resolve(this.session);
+      if (this.session && this.rejectedSession !== this.session && usable(this.session) && (!this.session.verified || this.checkedIdentity)) return Promise.resolve(this.session);
       if (!this.authentication) {
         const prior = this.session;
         this.authentication = (async () => {
@@ -1188,11 +1239,21 @@ input:focus-visible{outline-offset:-2px}
           const response = await this.request("/session", "POST", { url: location.href, ...identityToken ? { identityToken } : {} }, void 0, true);
           const { screen, ...result } = await response.json();
           this.lifecycle.signal.throwIfAborted();
-          if (result.verified && (prior == null ? void 0 : prior.verified) && prior.conversationId && tokenPayload(prior.token).sub === tokenPayload(result.token).sub) result.conversationId = prior.conversationId;
+          if (result.verified && (prior == null ? void 0 : prior.verified) && prior.conversationId && tokenPayload(prior.token).sub && tokenPayload(prior.token).sub === tokenPayload(result.token).sub) {
+            result.conversationId = prior.conversationId;
+          }
+          if (prior && prior.conversationId !== result.conversationId) {
+            this.turns = this.pending ? this.turns.filter((turn) => {
+              var _a2;
+              return turn.requestId === ((_a2 = this.pending) == null ? void 0 : _a2.requestId);
+            }) : [];
+            this.render();
+          }
           if (this.task && (prior == null ? void 0 : prior.conversationId) !== result.conversationId) this.clearTask();
           this.checkedIdentity = result.verified;
           this.session = result;
           this.screen.update(screen, url);
+          if (location.href === url) this.screenContextRoute = url;
           this.persist();
           return result;
         })().finally(() => {
@@ -1208,9 +1269,13 @@ input:focus-visible{outline-offset:-2px}
       } catch {
       }
     }
-    async request(path, method = "GET", body, signal, isSession = false, keepalive = false, screenRoute) {
-      const token = isSession ? void 0 : (await this.authenticate()).token;
-      const response = await fetch(`${this.base}${path}?${new URLSearchParams({ url: screenRoute ?? location.href })}`, {
+    async request(path, method = "GET", body, signal, isSession = false, keepalive = false, screenRoute, screenOnly = false) {
+      const session = isSession ? void 0 : await this.authenticate();
+      const token = session == null ? void 0 : session.token;
+      const url = screenRoute ?? location.href;
+      const query = new URLSearchParams({ url });
+      if (screenOnly) query.set("screenOnly", "1");
+      const response = await fetch(`${this.base}${path}?${query}`, {
         method,
         credentials: "omit",
         keepalive,
@@ -1221,8 +1286,8 @@ input:focus-visible{outline-offset:-2px}
       });
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        if (data.error === "geo_agent_unavailable" || data.error === "geo_agent_ineligible") this.options.onUnavailable();
-        if (response.status === 401 && !isSession && this.session) this.session.token = "";
+        if (!this.destroyed && url === location.href && (data.error === "geo_agent_unavailable" || data.error === "geo_agent_ineligible")) this.options.onUnavailable();
+        if (response.status === 401 && session && session === this.session) this.rejectedSession = session;
         throw new GeoRequestError(data.error ?? "request_failed", response.status);
       }
       return response;

@@ -1,5 +1,7 @@
 import type { DeliveredExperience } from "../types";
 import { isGuideDefinition } from "../types";
+import { canRestoreGuidance, localEntry } from "./GuidanceEntry";
+export { localEntry } from "./GuidanceEntry";
 import type { DeliveredGeoAgent, GuidanceStart, GuidanceStartResult, GuidanceStatus } from "../geoAgent/types";
 
 interface ActiveGuidance {
@@ -29,15 +31,6 @@ export interface GeoGuidanceRuntime {
 }
 
 const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
-export function localEntry(path: unknown, origin: string): URL | null {
-  if (typeof path !== "string" || !/^\/(?!\/)/.test(path) || /[\\\u0000-\u0020\u007f]/.test(path) || path.length > 1000) return null;
-  try {
-    const url = new URL(path, origin);
-    return url.origin === origin && !url.username && !url.password && !url.search &&
-      (!url.hash || (url.hash.startsWith("#/") && !url.hash.includes("?"))) ? url : null;
-  } catch { return null; }
-}
-
 class GuidanceError extends Error {
   constructor(readonly code: string, readonly status: number) { super(code); }
 }
@@ -179,6 +172,7 @@ export class GeoGuidance {
   }
 
   private async mountSession(value: ActiveGuidance, restore: boolean, replace = false): Promise<boolean> {
+    const route = location.href;
     if (this.current !== value) return false;
     if (!await this.acquire(value.id)) { this.end("failed", "unavailable"); return false; }
     if (this.current !== value) { this.releaseLock?.(); return false; }
@@ -186,10 +180,14 @@ export class GeoGuidance {
     try {
       const identityToken = restore && value.verified ? await this.runtime.identity?.() : undefined;
       if (restore && value.verified && !identityToken) { this.end("failed", "unavailable"); return false; }
+      if (this.current !== value || route !== location.href) return false;
       const data = await this.request(value.widgetId, this.path(value, "claim"), value.token, {
         instanceId: value.instanceId, operation: restore ? "restore" : "launch", ...(identityToken ? { identityToken } : {}),
       }) as Claim;
-      if (this.current !== value) return false;
+      if (this.current !== value || route !== location.href) {
+        if (this.current === value) this.restoreFingerprint = "";
+        return false;
+      }
       if (data.state === "unavailable" || !data.experience || !isGuideDefinition(data.experience.definition)) {
         this.end("failed", "unavailable"); return false;
       }
@@ -203,7 +201,7 @@ export class GeoGuidance {
       }
       return true;
     } catch (error) {
-      if (this.current === value) {
+      if (this.current === value && route === location.href) {
         if (error instanceof GuidanceError && error.status === 410) this.end("expired");
         else this.end("failed", error instanceof GuidanceError && error.status < 500 ? "unavailable" : "runtime");
       }
@@ -212,8 +210,9 @@ export class GeoGuidance {
   }
 
   restore(): Promise<void> {
-    if (this.mounting) return this.mounting;
     const fingerprint = location.href;
+    if (this.mounting) return this.restoreFingerprint === fingerprint ? this.mounting
+      : this.mounting.then(() => location.href === fingerprint ? this.restore() : undefined);
     if (this.restoreFingerprint === fingerprint) return Promise.resolve();
     this.restoreFingerprint = fingerprint;
     let value = this.current;
@@ -227,27 +226,27 @@ export class GeoGuidance {
         this.store(); return Promise.resolve();
       }
     } else if (!value.entry) return Promise.resolve();
-    if (value.entry) {
-      if (!value.navigationApproved) return Promise.resolve();
-      const destination = localEntry(value.entry, location.origin);
-      if (!destination || destination.pathname + destination.hash !== location.pathname + location.hash.split("?")[0]) return Promise.resolve();
-    }
+    if (!canRestoreGuidance(value)) return Promise.resolve();
     this.retain(value, true);
     this.mounting = this.mountSession(value, true, this.replacePending).then(() => {}).finally(() => { this.mounting = null; });
     return this.mounting;
   }
 
-  async check() {
-    if (!this.current || this.current.entry || this.pending || this.mounting) return;
+  async check(): Promise<boolean> {
+    if (!this.current || this.current.entry || this.pending || this.mounting) return false;
     const value = this.current;
+    const route = location.href;
     try {
       const data = await this.request(value.widgetId, this.path(value, "claim"), value.token, { instanceId: value.instanceId, operation: "check" });
-      if (value === this.current && data.state === "unavailable") this.end("failed", "unavailable");
+      if (value !== this.current || location.href !== route) return false;
+      if (data.state !== "unavailable") return true;
+      this.end("failed", "unavailable");
     } catch (error) {
-      if (value !== this.current) return;
+      if (value !== this.current || location.href !== route) return false;
       if (error instanceof GuidanceError && error.status === 410) this.end("expired");
       else this.end("failed", error instanceof GuidanceError && error.status < 500 ? "unavailable" : "runtime");
     }
+    return false;
   }
 
   report(type: EventType, stepId?: string, step?: number, total?: number, failure?: Exclude<Failure, "unavailable">) {

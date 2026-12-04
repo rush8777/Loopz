@@ -67,7 +67,7 @@ export function loadSdkBundle<T>(
       clearTimeout(timer);
       script.removeEventListener("load", onLoad);
       script.removeEventListener("error", onError);
-      if (!value && options) {
+      if (!value) {
         script.remove();
         pendingLoads.delete(url);
       }

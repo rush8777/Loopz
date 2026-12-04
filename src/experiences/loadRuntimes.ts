@@ -5,7 +5,7 @@ export function loadExperienceRuntime(overrideUrl?: string): Promise<ExperienceR
   return loadSdkBundle(
     sdkBundleUrl("experiences", overrideUrl),
     () => window.__movcuesExperienceRuntime__,
-    "experience runtime"
+    "experience runtime", { timeoutMs: 8000 }
   );
 }
 

@@ -13,6 +13,7 @@ export interface GuideProgress {
     routePath?: string;
     clickPending?: boolean;
 }
+export declare function readGuideProgress(scope: string): GuideProgress | null;
 export declare class ExperienceStateStore {
     private scope;
     constructor(scope?: string);

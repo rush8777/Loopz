@@ -41,7 +41,7 @@ function loadSdkBundle(url, globalCheck, label, options) {
       clearTimeout(timer);
       script.removeEventListener("load", onLoad);
       script.removeEventListener("error", onError);
-      if (!value && options) {
+      if (!value) {
         script.remove();
         pendingLoads.delete(url);
       }
@@ -1357,11 +1357,88 @@ class SessionActivityMonitor {
     window.removeEventListener("keydown", this.onActivity);
   }
 }
+const ONCE_KEY = "__movcues_experiences_seen__";
+const SESSION_KEY = "__movcues_experiences_session_seen__";
+const GUIDE_KEY = "__movcues_active_guide__";
+function read(storage, key) {
+  try {
+    return new Set(JSON.parse(storage.getItem(key) ?? "[]"));
+  } catch {
+    return /* @__PURE__ */ new Set();
+  }
+}
+function readGuideProgress(scope) {
+  try {
+    const key = scope ? `${GUIDE_KEY}:${scope}` : GUIDE_KEY;
+    const value = JSON.parse(sessionStorage.getItem(key) ?? "null");
+    return value && (value.ownerScope ?? "") === scope && typeof value.experienceId === "string" && typeof value.versionId === "string" && typeof value.currentStepId === "string" && (value.status === "active" || value.status === "paused") && (value.impressionId === void 0 || typeof value.impressionId === "string") ? value : null;
+  } catch {
+    return null;
+  }
+}
+class ExperienceStateStore {
+  constructor(scope = "") {
+    this.scope = scope;
+  }
+  key(base) {
+    return this.scope ? `${base}:${this.scope}` : base;
+  }
+  hasEver(id) {
+    return read(localStorage, this.key(ONCE_KEY)).has(id);
+  }
+  hasInSession(id) {
+    return read(sessionStorage, this.key(SESSION_KEY)).has(id);
+  }
+  markSeen(id) {
+    for (const [storage, key] of [[localStorage, ONCE_KEY], [sessionStorage, SESSION_KEY]]) {
+      const values = read(storage, this.key(key));
+      values.add(id);
+      try {
+        storage.setItem(this.key(key), JSON.stringify([...values]));
+      } catch {
+      }
+    }
+  }
+  getGuideProgress() {
+    return readGuideProgress(this.scope);
+  }
+  setGuideProgress(progress) {
+    try {
+      sessionStorage.setItem(this.key(GUIDE_KEY), JSON.stringify({ ...progress, ownerScope: this.scope }));
+    } catch {
+    }
+  }
+  clearGuideProgress(experienceId) {
+    var _a;
+    try {
+      if (!experienceId || ((_a = this.getGuideProgress()) == null ? void 0 : _a.experienceId) === experienceId) sessionStorage.removeItem(this.key(GUIDE_KEY));
+    } catch {
+    }
+  }
+}
+function manifestRequestUrl(apiBase, siteId, session, trigger) {
+  var _a;
+  const anonymousId = session.getAnonymousId();
+  const userId = session.getIdentifiedUserId();
+  const query = new URLSearchParams({ url: location.href, anonymousId, sessionId: session.getSessionId() });
+  if (userId) query.set("trackedUserId", userId);
+  if (trigger) query.set("trigger", trigger);
+  const progress = readGuideProgress(JSON.stringify([siteId, userId ?? anonymousId]));
+  if (progress && ((_a = progress.launchContext) == null ? void 0 : _a.source) !== "geo_agent") {
+    query.set("activeGuideId", progress.experienceId);
+    query.set("activeGuideVersionId", progress.versionId);
+  }
+  return `${apiBase}/public/sites/${encodeURIComponent(siteId)}/experiences?${query}`;
+}
+function requestManifest(url, signal) {
+  return fetch(url, { credentials: "omit", signal });
+}
 function loadExperienceRuntime(overrideUrl) {
   return loadSdkBundle(
     sdkBundleUrl("experiences", overrideUrl),
     () => window.__movcuesExperienceRuntime__,
-    "experience runtime"
+    "experience runtime",
+    { timeoutMs: 8e3 }
   );
 }
 function loadEditorRuntime(overrideUrl) {
@@ -1735,21 +1812,22 @@ let Analytics$1 = class Analytics {
     this.log("autocapture stopped");
   }
   destroy() {
-    var _a, _b, _c, _d;
+    var _a, _b, _c, _d, _e;
     this.generation++;
     this.stop();
     this.routeObserver.stop();
     for (const unsub of this.unsubscribers) unsub();
     this.unsubscribers = [];
     (_a = this.queue) == null ? void 0 : _a.clear();
-    (_b = this.experiences) == null ? void 0 : _b.destroy();
+    (_b = this.startupManifest) == null ? void 0 : _b.abort();
+    (_c = this.experiences) == null ? void 0 : _c.destroy();
     this.experiences = null;
     this.pendingExperienceLaunches = [];
     this.deliveryRefreshPending = false;
     this.deliveredTriggers.clear();
     this.activityMonitor = null;
-    (_c = this.editor) == null ? void 0 : _c.destroy();
-    (_d = this.interfaceScanner) == null ? void 0 : _d.destroy();
+    (_d = this.editor) == null ? void 0 : _d.destroy();
+    (_e = this.interfaceScanner) == null ? void 0 : _e.destroy();
     this.interfaceScanner = void 0;
     this.editor = null;
     this.editorMode = false;
@@ -1767,14 +1845,15 @@ let Analytics$1 = class Analytics {
     this.log(`event: ${name}`, properties);
   }
   identify(userId, attributes) {
-    var _a, _b;
+    var _a, _b, _c;
     if (!this.requireInit()) return;
     const previous = this.session.getIdentifiedUserId();
     this.session.identify(userId);
     if (previous !== userId) {
+      (_a = this.startupManifest) == null ? void 0 : _a.abort();
       this.deliveryIdentityGeneration++;
       this.deliveredTriggers.clear();
-      (_b = (_a = this.experiences) == null ? void 0 : _a.resetContext) == null ? void 0 : _b.call(_a, previous === null);
+      (_c = (_b = this.experiences) == null ? void 0 : _b.resetContext) == null ? void 0 : _c.call(_b, previous === null);
     }
     const payload = { userId, traits: attributes };
     this.enqueueEvent("identify", payload);
@@ -1783,13 +1862,14 @@ let Analytics$1 = class Analytics {
   }
   /** Clear the active identity and begin future activity as a new visitor. */
   reset() {
-    var _a, _b;
+    var _a, _b, _c;
     if (!this.requireInit()) return;
+    (_a = this.startupManifest) == null ? void 0 : _a.abort();
     this.session.reset();
     this.deliveryIdentityGeneration++;
     this.deliveredTriggers.clear();
     this.pendingExperienceLaunches = [];
-    (_b = (_a = this.experiences) == null ? void 0 : _a.resetContext) == null ? void 0 : _b.call(_a);
+    (_c = (_b = this.experiences) == null ? void 0 : _b.resetContext) == null ? void 0 : _c.call(_b);
     this.trackPageView();
     void this.refreshExperiencesAfterFlush();
     this.log("identity reset");
@@ -1907,9 +1987,22 @@ let Analytics$1 = class Analytics {
     this.init(userConfig);
   }
   async initializeExperiences(generation) {
-    var _a, _b;
+    var _a, _b, _c;
     try {
-      const runtime = this.runtimeProviders.experiences ?? await loadExperienceRuntime(this.config.experienceRuntimeBundleUrl);
+      const provided = this.runtimeProviders.experiences;
+      const url = this.config.experienceRuntimeBundleUrl;
+      const pendingRuntime = provided ? void 0 : loadExperienceRuntime(url);
+      const startup = pendingRuntime && sdkBundleUrl("experiences", url) ? new AbortController() : void 0;
+      let initial;
+      if (startup) {
+        this.startupManifest = startup;
+        const requestUrl = manifestRequestUrl(this.config.endpoint, this.config.siteId, this.session);
+        const response = requestManifest(requestUrl, startup.signal);
+        void response.catch(() => {
+        });
+        initial = { url: requestUrl, response };
+      }
+      const runtime = provided ?? await pendingRuntime;
       if (!runtime || !this.initialized || this.editorMode || generation !== this.generation) return;
       this.experiences = runtime.createLoader(
         this.config.endpoint,
@@ -1918,10 +2011,15 @@ let Analytics$1 = class Analytics {
         (name) => this.event(name),
         this.config.geoAgent
       );
-      await this.experiences.evaluate();
+      await this.experiences.evaluate(void 0, false, (startup == null ? void 0 : startup.signal.aborted) ? void 0 : initial);
       for (const id of this.pendingExperienceLaunches.splice(0)) void ((_b = (_a = this.experiences).launchExperience) == null ? void 0 : _b.call(_a, id));
       void this.drainDeliveryRefresh();
     } catch {
+    } finally {
+      if (generation === this.generation) {
+        (_c = this.startupManifest) == null ? void 0 : _c.abort();
+        this.startupManifest = void 0;
+      }
     }
   }
   wireCollectorsToPipeline() {
@@ -1957,12 +2055,13 @@ let Analytics$1 = class Analytics {
     this.engine.funnel.onPageView(location.pathname);
   }
   onRouteChange() {
-    var _a;
+    var _a, _b;
     if (this.running) {
+      (_a = this.startupManifest) == null ? void 0 : _a.abort();
       this.session.newPageView();
       this.engine.onRouteChange(location.pathname);
       this.trackPageView();
-      (_a = this.experiences) == null ? void 0 : _a.onRouteChange();
+      (_b = this.experiences) == null ? void 0 : _b.onRouteChange();
       void this.refreshExperiencesAfterFlush();
     }
     this.log("route changed", location.pathname);
@@ -2000,7 +2099,7 @@ let Analytics$1 = class Analytics {
         const identityGeneration = this.deliveryIdentityGeneration;
         const triggers = [...this.deliveredTriggers];
         this.deliveredTriggers.clear();
-        await this.experiences.evaluate();
+        await this.experiences.evaluate(void 0, true);
         for (const trigger of triggers) {
           if (generation !== this.generation || identityGeneration !== this.deliveryIdentityGeneration || !this.initialized) break;
           await ((_a = this.experiences) == null ? void 0 : _a.evaluate(trigger));
@@ -3986,61 +4085,6 @@ const STYLES = `
   .banner{max-width:none;border-radius:0!important}.banner[data-display-mode=overlay]{left:0;right:0;width:auto!important}.banner[data-display-mode=overlay][data-position=top]{top:0}.banner[data-display-mode=overlay][data-position=bottom]{bottom:0}.banner[data-display-mode=inline]{position:relative;inset:auto;width:100%!important;max-width:none}.banner.builder-card{display:block}.banner .builder-content{width:100%;max-width:100%}.banner:not(.builder-card) .legacy-content{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:center}.banner:not(.builder-card) h2,.banner:not(.builder-card) p{grid-column:1}.banner:not(.builder-card) footer{grid-column:2;grid-row:1/span 2;margin:0;padding-right:24px}
   .hotspot{pointer-events:auto;position:fixed;width:18px;height:18px;padding:0;border:3px solid #fff;border-radius:50%;background:var(--movcues-hotspot);box-shadow:0 1px 5px rgba(0,0,0,.35);color:#fff;font:700 12px/12px ui-sans-serif,system-ui,sans-serif}.hotspot[data-style=pulse]::after{content:"";position:absolute;inset:-7px;border:2px solid var(--movcues-hotspot);border-radius:50%;animation:movcues-pulse 1.8s ease-out infinite}.hotspot[data-style=dot]{width:14px;height:14px}.hotspot[data-style=question]{width:22px;height:22px}@keyframes movcues-pulse{0%{transform:scale(.65);opacity:.85}100%{transform:scale(1.45);opacity:0}}@media(prefers-reduced-motion:reduce){.hotspot::after{animation:none}}
 `;
-const ONCE_KEY = "__movcues_experiences_seen__";
-const SESSION_KEY = "__movcues_experiences_session_seen__";
-const GUIDE_KEY = "__movcues_active_guide__";
-function read(storage, key) {
-  try {
-    return new Set(JSON.parse(storage.getItem(key) ?? "[]"));
-  } catch {
-    return /* @__PURE__ */ new Set();
-  }
-}
-class ExperienceStateStore {
-  constructor(scope = "") {
-    this.scope = scope;
-  }
-  key(base) {
-    return this.scope ? `${base}:${this.scope}` : base;
-  }
-  hasEver(id) {
-    return read(localStorage, this.key(ONCE_KEY)).has(id);
-  }
-  hasInSession(id) {
-    return read(sessionStorage, this.key(SESSION_KEY)).has(id);
-  }
-  markSeen(id) {
-    for (const [storage, key] of [[localStorage, ONCE_KEY], [sessionStorage, SESSION_KEY]]) {
-      const values = read(storage, this.key(key));
-      values.add(id);
-      try {
-        storage.setItem(this.key(key), JSON.stringify([...values]));
-      } catch {
-      }
-    }
-  }
-  getGuideProgress() {
-    try {
-      const value = JSON.parse(sessionStorage.getItem(this.key(GUIDE_KEY)) ?? "null");
-      return value && (value.ownerScope ?? "") === this.scope && typeof value.experienceId === "string" && typeof value.versionId === "string" && typeof value.currentStepId === "string" && (value.status === "active" || value.status === "paused") && (value.impressionId === void 0 || typeof value.impressionId === "string") ? value : null;
-    } catch {
-      return null;
-    }
-  }
-  setGuideProgress(progress) {
-    try {
-      sessionStorage.setItem(this.key(GUIDE_KEY), JSON.stringify({ ...progress, ownerScope: this.scope }));
-    } catch {
-    }
-  }
-  clearGuideProgress(experienceId) {
-    var _a;
-    try {
-      if (!experienceId || ((_a = this.getGuideProgress()) == null ? void 0 : _a.experienceId) === experienceId) sessionStorage.removeItem(this.key(GUIDE_KEY));
-    } catch {
-    }
-  }
-}
 const MINIMAL_CHECKLIST_CSS = `
   .movcues-checklist--minimal-layout {
     padding:var(--movcues-theme-spacing,20px);
@@ -4414,6 +4458,20 @@ class ChecklistManager {
     }
   }
 }
+function localEntry(path, origin) {
+  if (typeof path !== "string" || !/^\/(?!\/)/.test(path) || /[\\\u0000-\u0020\u007f]/.test(path) || path.length > 1e3) return null;
+  try {
+    const url = new URL(path, origin);
+    return url.origin === origin && !url.username && !url.password && !url.search && (!url.hash || url.hash.startsWith("#/") && !url.hash.includes("?")) ? url : null;
+  } catch {
+    return null;
+  }
+}
+function canRestoreGuidance(value) {
+  if (!value.entry) return true;
+  const destination = value.navigationApproved && localEntry(value.entry, location.origin);
+  return Boolean(destination && destination.pathname + destination.hash === location.pathname + location.hash.split("?")[0]);
+}
 class ExperienceLoader {
   constructor(apiBase, siteId, session, trackEvent, geoOptions, loadGeoAgent, loadSurvey) {
     this.apiBase = apiBase;
@@ -4437,8 +4495,8 @@ class ExperienceLoader {
     this.deliveryEpoch = 0;
     this.surveyCheckpoints = /* @__PURE__ */ new Map();
     this.finishing = /* @__PURE__ */ new Set();
-    this.requestGeneration = 0;
-    this.manifestAbort = null;
+    this.manifestAbort = new AbortController();
+    this.evaluations = /* @__PURE__ */ new Map();
     this.owner = "";
     this.context = "";
     this.triggerLeases = /* @__PURE__ */ new Map();
@@ -4453,25 +4511,51 @@ class ExperienceLoader {
     this.context = this.contextKey();
     this.state = new ExperienceStateStore(this.stateScope());
   }
-  async evaluate(trigger) {
-    var _a, _b, _c, _d, _e, _f;
-    if (this.destroyed) return;
+  evaluate(trigger, revalidate = false, initial) {
+    if (this.destroyed) return Promise.resolve();
     this.syncContext();
-    const epoch = this.deliveryEpoch;
-    const request = ++this.requestGeneration;
+    const url = manifestRequestUrl(this.apiBase, this.siteId, this.session, trigger);
+    const current = this.evaluations.get(url);
+    if (current) {
+      if (!revalidate) return current.followUp ?? current.promise;
+      const signal = this.manifestAbort.signal;
+      return current.followUp ?? (current.followUp = current.promise.then(() => signal.aborted ? void 0 : this.evaluate(trigger)));
+    }
+    const promise = this.deliver(url, trigger, initial).finally(() => {
+      var _a;
+      if (((_a = this.evaluations.get(url)) == null ? void 0 : _a.promise) === promise) this.evaluations.delete(url);
+    });
+    this.evaluations.set(url, { promise });
+    return promise;
+  }
+  invalidateDelivery() {
+    this.manifestAbort.abort();
+    this.manifestAbort = new AbortController();
+    this.evaluations.clear();
+    this.deliveryEpoch++;
+  }
+  async deliver(url, trigger, initial) {
+    var _a, _b, _c;
     const context = this.contextKey();
-    (_a = this.manifestAbort) == null ? void 0 : _a.abort();
-    const abort = this.manifestAbort = new AbortController();
+    const signal = this.manifestAbort.signal;
+    const isCurrent = () => !this.destroyed && !signal.aborted && context === this.contextKey();
     try {
       for (const [name, lease] of this.triggerLeases) if (lease.expiresAt <= Date.now()) this.triggerLeases.delete(name);
-      const manifest = await this.fetchExperiences(trigger, abort.signal);
+      const manifest = await this.fetchExperiences(url, signal, initial);
+      if (!isCurrent() || url !== manifestRequestUrl(this.apiBase, this.siteId, this.session, trigger)) return;
+      if (!trigger) this.reconcileGeoAgent(manifest.geoAgent);
       if (!trigger) {
-        for (const [name, lease] of this.triggerLeases) {
-          const eventManifest = await this.fetchExperiences(name, abort.signal);
-          manifest.experiences.push(...eventManifest.experiences.filter((item) => lease.ids.has(item.id)));
+        const leases = [...this.triggerLeases];
+        for (let offset = 0; offset < leases.length && isCurrent(); offset += 4) {
+          const candidates2 = await Promise.all(leases.slice(offset, offset + 4).map(async ([name, lease]) => {
+            const url2 = manifestRequestUrl(this.apiBase, this.siteId, this.session, name);
+            const result = await this.fetchExperiences(url2, signal).catch(() => void 0);
+            return result && this.triggerLeases.get(name) === lease && lease.expiresAt > Date.now() ? result.experiences.filter((item) => lease.ids.has(item.id)) : [];
+          }));
+          manifest.experiences.push(...candidates2.flat());
         }
       }
-      if (this.destroyed || epoch !== this.deliveryEpoch || request !== this.requestGeneration || context !== this.contextKey()) return;
+      if (!isCurrent()) return;
       if (trigger) {
         const ids = new Set(manifest.experiences.filter((item) => {
           var _a2;
@@ -4483,27 +4567,23 @@ class ExperienceLoader {
         } else this.triggerLeases.delete(trigger);
         while (this.triggerLeases.size > 20) this.triggerLeases.delete(this.triggerLeases.keys().next().value);
       }
-      if (!trigger) {
-        this.reconcileGeoAgent(manifest.geoAgent);
-        if (!this.guidance && this.hasStoredGuidance()) {
-          const bundle = await ((_c = this.loadGeoAgent) == null ? void 0 : _c.call(this, (_b = this.geoOptions) == null ? void 0 : _b.bundleUrl));
-          if (bundle && !this.destroyed && context === this.contextKey()) this.ensureGuidance(bundle);
-        }
-        await ((_d = this.guidance) == null ? void 0 : _d.restore());
-        if (this.destroyed || request !== this.requestGeneration || context !== this.contextKey()) return;
-      }
       this.hasChecklistCandidates = manifest.hasChecklists;
       this.checklist.setChecklist(manifest.checklists[0] ?? null);
+      const restoration = !trigger && (((_a = this.guidance) == null ? void 0 : _a.hasSession()) || this.hasStoredGuidance()) ? this.restoreGuidance(context) : void 0;
       const experiences = manifest.experiences;
       const candidates = experiences.filter((item, index, all) => {
         var _a2;
         return item.id !== ((_a2 = this.active) == null ? void 0 : _a2.experience.id) && item.id !== this.justFinishedId && !this.finishing.has(item.id) && all.findIndex((candidate) => candidate.id === item.id) === index;
       });
       const chosen = this.eligibility.choose(candidates);
+      if (restoration && chosen && !this.active && !this.pausedGuide) {
+        await restoration;
+        if (!isCurrent()) return;
+      }
       this.justFinishedId = null;
       if (this.active) {
         const activeGuide = this.activeGuide();
-        if (activeGuide && ((_e = activeGuide.launchContext) == null ? void 0 : _e.source) !== "geo_agent" && chosen && chosen.priority > activeGuide.experience.priority && chosen.interruptPolicy === "interrupt") {
+        if (activeGuide && ((_b = activeGuide.launchContext) == null ? void 0 : _b.source) !== "geo_agent" && chosen && chosen.priority > activeGuide.experience.priority && chosen.interruptPolicy === "interrupt") {
           this.pauseGuide();
           this.show(chosen);
         } else if (chosen) this.queued = chosen;
@@ -4516,7 +4596,7 @@ class ExperienceLoader {
       }
       if (!chosen) return;
       const stored = this.state.getGuideProgress();
-      const stepId = ((_f = stored == null ? void 0 : stored.launchContext) == null ? void 0 : _f.source) !== "geo_agent" && isGuideDefinition(chosen.definition) && (stored == null ? void 0 : stored.experienceId) === chosen.id && stored.versionId === chosen.versionId ? stored.currentStepId : void 0;
+      const stepId = ((_c = stored == null ? void 0 : stored.launchContext) == null ? void 0 : _c.source) !== "geo_agent" && isGuideDefinition(chosen.definition) && (stored == null ? void 0 : stored.experienceId) === chosen.id && stored.versionId === chosen.versionId ? stored.currentStepId : void 0;
       if (stepId && (stored == null ? void 0 : stored.launchContext) && stored.navigationAttempted && isGuideDefinition(chosen.definition)) {
         const step = chosen.definition.steps.find((item) => item.id === stepId);
         const target = step && guideStepRequiresTarget(step) ? step.target : void 0;
@@ -4531,21 +4611,25 @@ class ExperienceLoader {
     }
   }
   onRouteChange() {
-    var _a, _b, _c;
+    var _a, _b, _c, _d, _e, _f;
     if (this.destroyed) return;
     if (this.lastRoute === location.href) return;
     this.lastRoute = location.href;
-    (_b = (_a = this.geoAgent) == null ? void 0 : _a.screenRouteChanged) == null ? void 0 : _b.call(_a);
     const route = this.lastRoute;
-    if ((_c = this.guidance) == null ? void 0 : _c.hasSession()) {
-      void this.guidance.check().then(() => {
-        if (!this.destroyed && location.href === route) this.applyRouteChange();
-      });
+    const activeGuide = this.activeGuide();
+    if (!this.geoAgent || ((_a = this.geoAgentDelivery) == null ? void 0 : _a.configuration.persistence) === "page" && !((_c = (_b = this.geoAgent).hasAdaptiveTask) == null ? void 0 : _c.call(_b))) this.clearGeoAgent();
+    else (_e = (_d = this.geoAgent).screenRouteChanged) == null ? void 0 : _e.call(_d);
+    if (((_f = activeGuide == null ? void 0 : activeGuide.launchContext) == null ? void 0 : _f.source) === "geo_agent") {
+      this.renderer.destroy();
+      activeGuide.readyStepId = null;
+      const guidance = this.guidance;
+      void this.evaluate();
+      void (guidance == null ? void 0 : guidance.check().then((authorized) => {
+        if (authorized !== false && guidance.hasSession() && !this.destroyed && location.href === route && this.active === activeGuide) this.applyRouteChange(false);
+      }));
     } else this.applyRouteChange();
   }
-  applyRouteChange() {
-    var _a, _b, _c;
-    if (((_a = this.geoAgentDelivery) == null ? void 0 : _a.configuration.persistence) === "page" && !((_c = (_b = this.geoAgent) == null ? void 0 : _b.hasAdaptiveTask) == null ? void 0 : _c.call(_b))) this.clearGeoAgent(true);
+  applyRouteChange(refresh = true) {
     const activeGuide = this.activeGuide();
     if (activeGuide) {
       const advanced = activeGuide.stepEntryRoute !== location.href && this.advanceForRoute(activeGuide);
@@ -4560,7 +4644,7 @@ class ExperienceLoader {
       this.active = null;
       this.checklist.setTransientActive(false);
     } else if (this.pausedGuide) this.advanceForRoute(this.pausedGuide);
-    void this.evaluate();
+    if (refresh) void this.evaluate();
   }
   onCustomEvent(name) {
     var _a;
@@ -4592,15 +4676,13 @@ class ExperienceLoader {
   /** First identification promotes anonymous guide continuation. Different
    * accounts/logout never inherit active UI; persisted server progress is kept. */
   resetContext(preserveAnonymousProgress = false) {
-    var _a, _b, _c, _d, _e, _f, _g, _h;
+    var _a, _b, _c, _d, _e, _f, _g;
     const progress = preserveAnonymousProgress ? this.state.getGuideProgress() : null;
     if (((_b = (_a = this.state.getGuideProgress()) == null ? void 0 : _a.launchContext) == null ? void 0 : _b.source) === "geo_agent") this.state.clearGuideProgress();
     (_d = (_c = this.geoAgent) == null ? void 0 : _c.revokeGuidance) == null ? void 0 : _d.call(_c);
     (_e = this.guidance) == null ? void 0 : _e.reset();
     (_f = this.guidanceControl) == null ? void 0 : _f.remove();
-    (_g = this.manifestAbort) == null ? void 0 : _g.abort();
-    this.requestGeneration++;
-    this.deliveryEpoch++;
+    this.invalidateDelivery();
     for (const runtime of [this.active, this.pausedGuide]) if (runtime) runtime.invalidated = true;
     window.removeEventListener("pagehide", this.checkpointSurvey);
     this.surveyCheckpoints.clear();
@@ -4618,15 +4700,12 @@ class ExperienceLoader {
     this.owner = this.ownerKey();
     this.context = this.contextKey();
     this.state = new ExperienceStateStore(this.stateScope());
-    if (progress && ((_h = progress.launchContext) == null ? void 0 : _h.source) !== "geo_agent") this.state.setGuideProgress(progress);
+    if (progress && ((_g = progress.launchContext) == null ? void 0 : _g.source) !== "geo_agent") this.state.setGuideProgress(progress);
   }
   syncContext() {
-    var _a;
     if (this.owner !== this.ownerKey()) this.resetContext();
     else if (this.context !== this.contextKey()) {
-      (_a = this.manifestAbort) == null ? void 0 : _a.abort();
-      this.requestGeneration++;
-      this.deliveryEpoch++;
+      this.invalidateDelivery();
       this.triggerLeases.clear();
       this.queued = null;
       this.context = this.contextKey();
@@ -4650,9 +4729,22 @@ class ExperienceLoader {
   }
   hasStoredGuidance() {
     try {
-      return !!sessionStorage.getItem(`movcues:geo-guidance:${this.ownerKey()}`);
+      const stored = JSON.parse(sessionStorage.getItem(`movcues:geo-guidance:${this.ownerKey()}`) ?? "null");
+      return Boolean(stored && Number.isFinite(stored.expiresAt) && stored.expiresAt > Date.now() && canRestoreGuidance(stored));
     } catch {
       return false;
+    }
+  }
+  async restoreGuidance(context) {
+    var _a, _b, _c;
+    try {
+      if (!this.guidance) {
+        const bundle = await ((_b = this.loadGeoAgent) == null ? void 0 : _b.call(this, (_a = this.geoOptions) == null ? void 0 : _a.bundleUrl));
+        if (!bundle || this.destroyed || context !== this.contextKey()) return;
+        this.ensureGuidance(bundle);
+      }
+      await ((_c = this.guidance) == null ? void 0 : _c.restore());
+    } catch {
     }
   }
   notifyGuidance(status) {
@@ -4697,34 +4789,37 @@ class ExperienceLoader {
     });
   }
   async mountGuidance(experience, id, stepId, replace) {
-    var _a, _b, _c, _d, _e;
-    const owner = this.ownerKey();
+    var _a, _b, _c, _d;
+    const context = this.contextKey();
     const active = this.activeGuide() ?? this.pausedGuide;
     if (this.active && !this.activeGuide()) return false;
     if (active) {
       if (!replace || ((_a = active.launchContext) == null ? void 0 : _a.source) === "geo_agent") return false;
       await this.finish(active, "dismissed", false, true);
-      if (this.destroyed || this.active || this.ownerKey() !== owner || !((_b = this.guidance) == null ? void 0 : _b.hasSession())) return false;
+      if (this.destroyed || this.active || this.contextKey() !== context || !((_b = this.guidance) == null ? void 0 : _b.hasSession())) return false;
     }
     this.deliveryEpoch++;
-    (_c = this.manifestAbort) == null ? void 0 : _c.abort();
     const progress = this.state.getGuideProgress();
-    const saved = ((_d = progress == null ? void 0 : progress.launchContext) == null ? void 0 : _d.source) === "geo_agent" && progress.launchContext.guidanceId === id && progress.experienceId === experience.id && progress.versionId === experience.versionId ? progress : void 0;
+    const saved = ((_c = progress == null ? void 0 : progress.launchContext) == null ? void 0 : _c.source) === "geo_agent" && progress.launchContext.guidanceId === id && progress.experienceId === experience.id && progress.versionId === experience.versionId ? progress : void 0;
     this.show({ ...experience, launchContext: { source: "geo_agent", guidanceId: id } }, (saved == null ? void 0 : saved.currentStepId) ?? stepId, saved);
-    return ((_e = this.activeGuide()) == null ? void 0 : _e.experience.id) === experience.id;
+    return ((_d = this.activeGuide()) == null ? void 0 : _d.experience.id) === experience.id;
   }
   reconcileGeoAgent(candidate) {
-    var _a, _b;
+    var _a, _b, _c, _d;
     const current = this.geoAgentDelivery;
-    if ((candidate == null ? void 0 : candidate.versionId) === (current == null ? void 0 : current.versionId) && (candidate == null ? void 0 : candidate.id) === (current == null ? void 0 : current.id)) return;
+    if ((candidate == null ? void 0 : candidate.versionId) === (current == null ? void 0 : current.versionId) && (candidate == null ? void 0 : candidate.id) === (current == null ? void 0 : current.id)) {
+      (_b = (_a = this.geoAgent) == null ? void 0 : _a.screenRouteVerified) == null ? void 0 : _b.call(_a);
+      return;
+    }
     this.clearGeoAgent();
-    if (!candidate || ((_a = candidate.configuration) == null ? void 0 : _a.schemaVersion) !== 1 || !this.loadGeoAgent) return;
+    if (!candidate || ((_c = candidate.configuration) == null ? void 0 : _c.schemaVersion) !== 1 || !this.loadGeoAgent) return;
     this.geoAgentDelivery = candidate;
     const generation = this.geoGeneration;
     const ownerKey = this.ownerKey();
-    void this.loadGeoAgent((_b = this.geoOptions) == null ? void 0 : _b.bundleUrl).then((bundle) => {
-      var _a2, _b2, _c;
-      if (generation !== this.geoGeneration || this.destroyed || ownerKey !== this.ownerKey()) return;
+    const route = location.href;
+    void this.loadGeoAgent((_d = this.geoOptions) == null ? void 0 : _d.bundleUrl).then((bundle) => {
+      var _a2, _b2, _c2;
+      if (generation !== this.geoGeneration || this.destroyed || ownerKey !== this.ownerKey() || route !== location.href) return;
       if (!bundle) {
         this.clearGeoAgent();
         return;
@@ -4737,9 +4832,9 @@ class ExperienceLoader {
         apiBase: this.apiBase,
         ownerKey,
         onUnavailable: () => {
-          if (generation === this.geoGeneration) this.clearGeoAgent(true);
+          if (generation === this.geoGeneration) this.clearGeoAgent();
         },
-        ...this.guidance && ((_c = candidate.configuration.guidance) == null ? void 0 : _c.enabled) ? { guidance: {
+        ...this.guidance && ((_c2 = candidate.configuration.guidance) == null ? void 0 : _c2.enabled) ? { guidance: {
           start: (input) => this.guidance.start(candidate, input),
           navigate: () => {
             void this.guidance.navigate();
@@ -4764,10 +4859,12 @@ class ExperienceLoader {
         const context = this.contextKey();
         const signal = AbortSignal.timeout(8e3);
         try {
-          const manifest = await this.fetchExperiences(void 0, signal);
+          const url = manifestRequestUrl(this.apiBase, this.siteId, this.session);
+          const evaluation = this.evaluations.get(url);
+          const manifest = evaluation ? await evaluation.promise.then(() => void 0) : await this.fetchExperiences(url, signal);
           if (generation === this.geoGeneration && context === this.contextKey()) {
+            if (manifest) this.reconcileGeoAgent(manifest.geoAgent);
             await ((_a = this.guidance) == null ? void 0 : _a.check());
-            this.reconcileGeoAgent(manifest.geoAgent);
           }
         } catch {
         }
@@ -4776,33 +4873,25 @@ class ExperienceLoader {
     }, 6e4);
   }
   destroy() {
-    var _a, _b;
+    var _a;
     window.removeEventListener("pagehide", this.checkpointSurvey);
     this.surveyCheckpoints.clear();
     this.destroyed = true;
     (_a = this.guidance) == null ? void 0 : _a.destroy();
     this.clearGeoAgent();
-    (_b = this.manifestAbort) == null ? void 0 : _b.abort();
-    this.requestGeneration++;
+    this.invalidateDelivery();
     this.renderer.destroy();
     this.checklist.destroy();
     this.active = null;
     this.pausedGuide = null;
     this.queued = null;
   }
-  async fetchExperiences(trigger, signal) {
-    var _a;
-    const query = new URLSearchParams({ url: location.href, anonymousId: this.session.getAnonymousId(), sessionId: this.session.getSessionId() });
-    const userId = this.session.getIdentifiedUserId();
-    if (userId) query.set("trackedUserId", userId);
-    if (trigger) query.set("trigger", trigger);
-    const stored = this.state.getGuideProgress();
-    if (stored && ((_a = stored.launchContext) == null ? void 0 : _a.source) !== "geo_agent") {
-      query.set("activeGuideId", stored.experienceId);
-      query.set("activeGuideVersionId", stored.versionId);
+  async fetchExperiences(url, signal, initial) {
+    const response = await ((initial == null ? void 0 : initial.url) === url ? initial.response : requestManifest(url, signal));
+    if (!response.ok) {
+      if (response.status >= 500 || response.status === 429) throw new Error("Experience delivery is temporarily unavailable");
+      return { experiences: [], checklists: [], hasChecklists: this.hasChecklistCandidates };
     }
-    const response = await fetch(`${this.apiBase}/public/sites/${encodeURIComponent(this.siteId)}/experiences?${query}`, { credentials: "omit", signal });
-    if (!response.ok) return { experiences: [], checklists: [], hasChecklists: this.hasChecklistCandidates };
     const manifest = await response.json();
     return { experiences: Array.isArray(manifest.experiences) ? manifest.experiences : [], checklists: Array.isArray(manifest.checklists) ? manifest.checklists : [], hasChecklists: manifest.hasChecklists === true, geoAgent: manifest.geoAgent };
   }
@@ -5170,24 +5259,24 @@ class ExperienceLoader {
 function currentPagePath() {
   return `${location.pathname}${location.search}${location.hash}`;
 }
-const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-XhCI6ylD.js")).surveyRuntime;
+const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-Dw12z1dz.js")).surveyRuntime;
 const bundledRuntimeProviders = {
-  loadInterfaceScan: async () => (await import("./scan-B2LYNGwS.js")).scanner,
+  loadInterfaceScan: async () => (await import("./scan-C-HyEQqQ.js")).scanner,
   experiences: {
     createLoader: (apiBase, siteId, session, trackEvent, geoAgent) => new ExperienceLoader(apiBase, siteId, session, trackEvent, geoAgent, async () => {
-      const { createGeoGuidance, mountGeoAgent } = await import("./widget-CuccoGET.js");
+      const { createGeoGuidance, mountGeoAgent } = await import("./widget-BpqhUIb-.js");
       return { mount: (delivery, options) => mountGeoAgent(delivery, {
         ...options,
-        loadInterfaceReader: async () => (await import("./reader-DHuhJvMJ.js").then((n) => n.g)).reader
+        loadInterfaceReader: async () => (await import("./reader-Cis8JuQ5.js").then((n) => n.g)).reader
       }), createGuidance: createGeoGuidance };
     }, loadSurveyRenderer)
   },
   loadEditor: async () => {
-    const { EditorModeController } = await import("./EditorModeController-CJ98d5oi.js");
+    const { EditorModeController } = await import("./EditorModeController-BWQar8B8.js");
     return { createController: (apiBase) => new EditorModeController(apiBase, loadSurveyRenderer, async () => {
       const [{ SurveyEditor }, { applySurveyAiProposal, surveyAiContext }] = await Promise.all([
-        import("./SurveyEditor-BKrAQQD-.js"),
-        import("./SurveyAiEditing-CCP0AFYW.js")
+        import("./SurveyEditor-DkIE_Ya6.js"),
+        import("./SurveyAiEditing-Dluxpw0K.js")
       ]);
       return { SurveyEditor, applySurveyAiProposal, surveyAiContext };
     }) };
@@ -5213,52 +5302,54 @@ function createAnalytics(config) {
   return analytics;
 }
 export {
-  matchesGuideTargetPage as A,
-  readEditorContinuation as B,
+  guideStepRequiresTarget as A,
+  guideInteractionTarget as B,
   ChecklistRenderer as C,
-  getGuideStepPattern as D,
+  matchesGuideTargetPage as D,
   ExperienceRenderer as E,
   FloatingPosition as F,
-  guideStepConfigurationErrors as G,
-  matchesGuideRoute as H,
-  storeEditorContinuation as I,
-  safeScopedBuilderCss as J,
-  BUILDER_ALLOWED_TAGS as K,
-  BUILDER_SURVEY_INPUT_TAGS as L,
-  BUILDER_ALLOWED_ATTRIBUTES as M,
-  builderInputTypeIsSafe as N,
-  ORDINARY_ACTION_ID_PATTERN as O,
+  readEditorContinuation as G,
+  getGuideStepPattern as H,
+  guideStepConfigurationErrors as I,
+  matchesGuideRoute as J,
+  storeEditorContinuation as K,
+  safeScopedBuilderCss as L,
+  BUILDER_ALLOWED_TAGS as M,
+  BUILDER_SURVEY_INPUT_TAGS as N,
+  BUILDER_ALLOWED_ATTRIBUTES as O,
   PANEL_NAMES as P,
-  ordinaryButtonActionErrors as Q,
+  builderInputTypeIsSafe as Q,
   RouteObserver as R,
   SensitiveElementDetector as S,
-  Analytics2 as T,
-  createAnalytics as U,
-  applyThemeStyles as a,
-  clampPosition as b,
-  computeElementRole as c,
-  setRect as d,
-  positionSpotlight as e,
-  setChecklistProgress as f,
-  surveyBundleUrl as g,
-  computeElementLabel as h,
+  ORDINARY_ACTION_ID_PATTERN as T,
+  ordinaryButtonActionErrors as U,
+  Analytics2 as V,
+  createAnalytics as W,
+  localEntry as a,
+  applyThemeStyles as b,
+  canRestoreGuidance as c,
+  computeElementRole as d,
+  clampPosition as e,
+  setRect as f,
+  positionSpotlight as g,
+  setChecklistProgress as h,
   isGuideDefinition as i,
-  findTarget as j,
-  builderLinkUrlIsSafe as k,
+  surveyBundleUrl as j,
+  computeElementLabel as k,
   loadSdkBundle as l,
   mountThemePresentation as m,
-  builderImageUrlIsSafe as n,
-  sanitizeBuilderHtml as o,
+  findTarget as n,
+  builderLinkUrlIsSafe as o,
   positionFrame as p,
-  exchangeEditorSession as q,
-  clearEditorContinuation as r,
+  builderImageUrlIsSafe as q,
+  sanitizeBuilderHtml as r,
   sdkBundleUrl as s,
-  isChecklistDefinition as t,
-  ordinaryButtonActionsFor as u,
-  EXPERIENCE_PRESETS as v,
-  resolvedTheme as w,
-  authoringThemeSnapshot as x,
-  guideStepRequiresTarget as y,
-  guideInteractionTarget as z
+  exchangeEditorSession as t,
+  clearEditorContinuation as u,
+  isChecklistDefinition as v,
+  ordinaryButtonActionsFor as w,
+  EXPERIENCE_PRESETS as x,
+  resolvedTheme as y,
+  authoringThemeSnapshot as z
 };
-//# sourceMappingURL=module-D63NE6tC.js.map
+//# sourceMappingURL=module-kvPPBxqz.js.map

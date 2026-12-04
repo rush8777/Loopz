@@ -227,6 +227,10 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private authentication: Promise<StoredSession> | null = null;
   private turns: Turn[] = [];
   private restored = false;
+  private screenContextRoute?: string;
+  private screenRequest?: AbortController;
+  private verifiedRoute = location.href;
+  private rejectedSession?: StoredSession;
   private checkedIdentity = false;
   private opening = false;
   private destroyed = false;
@@ -409,7 +413,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
     if (this.task && (this.taskRoute === location.href || this.taskArrival === location.href)) return;
     this.screen.clear(true);
     this.screenNotice.hidden = true;
-    this.restored = false;
+    this.screenContextRoute = undefined;
+    this.screenRequest?.abort();
     if (this.taskRoute !== location.href) this.taskRequest?.abort();
     if (this.task) {
       if (this.taskRoute !== location.href) {
@@ -420,7 +425,33 @@ class GeoAgentWidget implements GeoAgentRuntime {
       }
       return;
     }
-    if (!this.panel.hidden && !this.pending) void this.restore();
+  }
+
+  screenRouteVerified() {
+    this.verifiedRoute = location.href;
+    if (this.panel.hidden) return;
+    if (this.restored) void this.refreshScreenContext();
+    else if (!this.pending) void this.restore();
+  }
+
+  private async refreshScreenContext() {
+    const url = location.href;
+    if (url !== this.verifiedRoute || url === this.screenContextRoute || this.screenRequest || this.opening) return;
+    const controller = this.screenRequest = new AbortController();
+    try {
+      const session = await this.authenticate();
+      if (controller.signal.aborted || url !== location.href || !session.conversationId) return;
+      const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId)}`, "GET", undefined,
+        controller.signal, false, false, url, true);
+      const { screen } = await response.json() as { screen?: ScreenAvailability };
+      if (controller.signal.aborted || this.destroyed || session !== this.session || url !== location.href) return;
+      this.screen.update(screen, url);
+      this.screenContextRoute = url;
+    } catch { /* A temporary failure does not erase the conversation. */ }
+    finally {
+      if (this.screenRequest === controller) this.screenRequest = undefined;
+      if (controller.signal.aborted && !this.destroyed && !this.panel.hidden) void this.refreshScreenContext();
+    }
   }
 
   revokeGuidance() {
@@ -438,6 +469,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.endHighlight();
     this.screen.clear(true);
     this.lifecycle.abort();
+    this.screenRequest?.abort();
     this.taskRequest?.abort();
     window.clearTimeout(this.taskExpiry);
     if (clearPersistence) this.clearTask();
@@ -463,7 +495,10 @@ class GeoAgentWidget implements GeoAgentRuntime {
       if (!automatic) this.input.focus();
       this.setLauncherExpanded(true);
       if (!this.restored) void this.restore();
-      else if (!automatic) void this.event("opened");
+      else {
+        void this.refreshScreenContext();
+        if (!automatic) void this.event("opened");
+      }
     } else {
       if (window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
         const label = this.launcher.querySelector("span");
@@ -501,7 +536,9 @@ class GeoAgentWidget implements GeoAgentRuntime {
         try {
           const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId)}`);
           const history = await response.json() as { screen?: ScreenAvailability; messages: { messageId: string; question: string; answer: Answer; feedback?: string }[] };
+          if (this.destroyed || session !== this.session) return;
           this.screen.update(history.screen, url);
+          if (url === location.href) this.screenContextRoute = url;
           this.turns = (history.messages ?? []).map(item => ({ requestId: item.messageId, question: item.question, answer: item.answer, feedback: item.feedback }));
           const last = (history as { guidance?: GuidanceStatus }).guidance;
           if (last && ["completed", "cancelled", "failed", "expired"].includes(last.state) && !guidanceLive(this.guidance.state)) {
@@ -522,11 +559,15 @@ class GeoAgentWidget implements GeoAgentRuntime {
         void this.event("opened");
       }
     } catch { this.setStatus("Couldn’t connect. Close and reopen to retry."); }
-    finally { this.opening = false; this.updateControls(); }
+    finally {
+      this.opening = false;
+      this.updateControls();
+      if (!this.destroyed && !this.panel.hidden && this.restored && url !== location.href) void this.refreshScreenContext();
+    }
   }
 
   private authenticate(): Promise<StoredSession> {
-    if (this.session && usable(this.session) && (!this.session.verified || this.checkedIdentity)) return Promise.resolve(this.session);
+    if (this.session && this.rejectedSession !== this.session && usable(this.session) && (!this.session.verified || this.checkedIdentity)) return Promise.resolve(this.session);
     if (!this.authentication) {
       const prior = this.session;
       this.authentication = (async () => {
@@ -537,11 +578,18 @@ class GeoAgentWidget implements GeoAgentRuntime {
         this.lifecycle.signal.throwIfAborted();
         // A verified identity can renew its authority without creating a new conversation.
         if (result.verified && prior?.verified && prior.conversationId
-          && tokenPayload(prior.token).sub === tokenPayload(result.token).sub) result.conversationId = prior.conversationId;
+          && tokenPayload(prior.token).sub && tokenPayload(prior.token).sub === tokenPayload(result.token).sub) {
+          result.conversationId = prior.conversationId;
+        }
+        if (prior && prior.conversationId !== result.conversationId) {
+          this.turns = this.pending ? this.turns.filter(turn => turn.requestId === this.pending?.requestId) : [];
+          this.render();
+        }
         if (this.task && prior?.conversationId !== result.conversationId) this.clearTask();
         this.checkedIdentity = result.verified;
         this.session = result;
         this.screen.update(screen, url);
+        if (location.href === url) this.screenContextRoute = url;
         this.persist();
         return result;
       })().finally(() => { this.authentication = null; });
@@ -554,9 +602,13 @@ class GeoAgentWidget implements GeoAgentRuntime {
     try { sessionStorage.setItem(this.storageKey, JSON.stringify(this.session)); } catch { /* Storage may be unavailable. */ }
   }
 
-  private async request(path: string, method = "GET", body?: object, signal?: AbortSignal, isSession = false, keepalive = false, screenRoute?: string) {
-    const token = isSession ? undefined : (await this.authenticate()).token;
-    const response = await fetch(`${this.base}${path}?${new URLSearchParams({ url: screenRoute ?? location.href })}`, {
+  private async request(path: string, method = "GET", body?: object, signal?: AbortSignal, isSession = false, keepalive = false, screenRoute?: string, screenOnly = false) {
+    const session = isSession ? undefined : await this.authenticate();
+    const token = session?.token;
+    const url = screenRoute ?? location.href;
+    const query = new URLSearchParams({ url });
+    if (screenOnly) query.set("screenOnly", "1");
+    const response = await fetch(`${this.base}${path}?${query}`, {
       method, credentials: "omit", keepalive, ...(screenRoute && { referrerPolicy: "no-referrer" as const }),
       headers: { ...(body && { "Content-Type": "application/json" }), ...(token && { Authorization: `Bearer ${token}` }) },
       body: body && JSON.stringify(body),
@@ -564,8 +616,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
     });
     if (!response.ok) {
       const data = await response.json().catch(() => ({})) as { error?: string };
-      if (data.error === "geo_agent_unavailable" || data.error === "geo_agent_ineligible") this.options.onUnavailable();
-      if (response.status === 401 && !isSession && this.session) this.session.token = "";
+      if (!this.destroyed && url === location.href && (data.error === "geo_agent_unavailable" || data.error === "geo_agent_ineligible")) this.options.onUnavailable();
+      if (response.status === 401 && session && session === this.session) this.rejectedSession = session;
       throw new GeoRequestError(data.error ?? "request_failed", response.status);
     }
     return response;

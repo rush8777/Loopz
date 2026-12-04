@@ -43,7 +43,7 @@
         clearTimeout(timer);
         script.removeEventListener("load", onLoad);
         script.removeEventListener("error", onError);
-        if (!value && options) {
+        if (!value) {
           script.remove();
           pendingLoads.delete(url);
         }
@@ -1359,11 +1359,38 @@
       window.removeEventListener("keydown", this.onActivity);
     }
   }
+  const GUIDE_KEY = "__movcues_active_guide__";
+  function readGuideProgress(scope) {
+    try {
+      const key = scope ? `${GUIDE_KEY}:${scope}` : GUIDE_KEY;
+      const value = JSON.parse(sessionStorage.getItem(key) ?? "null");
+      return value && (value.ownerScope ?? "") === scope && typeof value.experienceId === "string" && typeof value.versionId === "string" && typeof value.currentStepId === "string" && (value.status === "active" || value.status === "paused") && (value.impressionId === void 0 || typeof value.impressionId === "string") ? value : null;
+    } catch {
+      return null;
+    }
+  }
+  function manifestRequestUrl(apiBase, siteId, session, trigger) {
+    var _a;
+    const anonymousId = session.getAnonymousId();
+    const userId = session.getIdentifiedUserId();
+    const query = new URLSearchParams({ url: location.href, anonymousId, sessionId: session.getSessionId() });
+    if (userId) query.set("trackedUserId", userId);
+    const progress = readGuideProgress(JSON.stringify([siteId, userId ?? anonymousId]));
+    if (progress && ((_a = progress.launchContext) == null ? void 0 : _a.source) !== "geo_agent") {
+      query.set("activeGuideId", progress.experienceId);
+      query.set("activeGuideVersionId", progress.versionId);
+    }
+    return `${apiBase}/public/sites/${encodeURIComponent(siteId)}/experiences?${query}`;
+  }
+  function requestManifest(url, signal) {
+    return fetch(url, { credentials: "omit", signal });
+  }
   function loadExperienceRuntime(overrideUrl) {
     return loadSdkBundle(
       sdkBundleUrl("experiences", overrideUrl),
       () => window.__movcuesExperienceRuntime__,
-      "experience runtime"
+      "experience runtime",
+      { timeoutMs: 8e3 }
     );
   }
   function loadEditorRuntime(overrideUrl) {
@@ -1731,21 +1758,22 @@
       this.log("autocapture stopped");
     }
     destroy() {
-      var _a, _b, _c, _d;
+      var _a, _b, _c, _d, _e;
       this.generation++;
       this.stop();
       this.routeObserver.stop();
       for (const unsub of this.unsubscribers) unsub();
       this.unsubscribers = [];
       (_a = this.queue) == null ? void 0 : _a.clear();
-      (_b = this.experiences) == null ? void 0 : _b.destroy();
+      (_b = this.startupManifest) == null ? void 0 : _b.abort();
+      (_c = this.experiences) == null ? void 0 : _c.destroy();
       this.experiences = null;
       this.pendingExperienceLaunches = [];
       this.deliveryRefreshPending = false;
       this.deliveredTriggers.clear();
       this.activityMonitor = null;
-      (_c = this.editor) == null ? void 0 : _c.destroy();
-      (_d = this.interfaceScanner) == null ? void 0 : _d.destroy();
+      (_d = this.editor) == null ? void 0 : _d.destroy();
+      (_e = this.interfaceScanner) == null ? void 0 : _e.destroy();
       this.interfaceScanner = void 0;
       this.editor = null;
       this.editorMode = false;
@@ -1763,14 +1791,15 @@
       this.log(`event: ${name}`, properties);
     }
     identify(userId, attributes) {
-      var _a, _b;
+      var _a, _b, _c;
       if (!this.requireInit()) return;
       const previous = this.session.getIdentifiedUserId();
       this.session.identify(userId);
       if (previous !== userId) {
+        (_a = this.startupManifest) == null ? void 0 : _a.abort();
         this.deliveryIdentityGeneration++;
         this.deliveredTriggers.clear();
-        (_b = (_a = this.experiences) == null ? void 0 : _a.resetContext) == null ? void 0 : _b.call(_a, previous === null);
+        (_c = (_b = this.experiences) == null ? void 0 : _b.resetContext) == null ? void 0 : _c.call(_b, previous === null);
       }
       const payload = { userId, traits: attributes };
       this.enqueueEvent("identify", payload);
@@ -1779,13 +1808,14 @@
     }
     /** Clear the active identity and begin future activity as a new visitor. */
     reset() {
-      var _a, _b;
+      var _a, _b, _c;
       if (!this.requireInit()) return;
+      (_a = this.startupManifest) == null ? void 0 : _a.abort();
       this.session.reset();
       this.deliveryIdentityGeneration++;
       this.deliveredTriggers.clear();
       this.pendingExperienceLaunches = [];
-      (_b = (_a = this.experiences) == null ? void 0 : _a.resetContext) == null ? void 0 : _b.call(_a);
+      (_c = (_b = this.experiences) == null ? void 0 : _b.resetContext) == null ? void 0 : _c.call(_b);
       this.trackPageView();
       void this.refreshExperiencesAfterFlush();
       this.log("identity reset");
@@ -1903,9 +1933,22 @@
       this.init(userConfig);
     }
     async initializeExperiences(generation) {
-      var _a, _b;
+      var _a, _b, _c;
       try {
-        const runtime = this.runtimeProviders.experiences ?? await loadExperienceRuntime(this.config.experienceRuntimeBundleUrl);
+        const provided = this.runtimeProviders.experiences;
+        const url = this.config.experienceRuntimeBundleUrl;
+        const pendingRuntime = provided ? void 0 : loadExperienceRuntime(url);
+        const startup = pendingRuntime && sdkBundleUrl("experiences", url) ? new AbortController() : void 0;
+        let initial;
+        if (startup) {
+          this.startupManifest = startup;
+          const requestUrl = manifestRequestUrl(this.config.endpoint, this.config.siteId, this.session);
+          const response = requestManifest(requestUrl, startup.signal);
+          void response.catch(() => {
+          });
+          initial = { url: requestUrl, response };
+        }
+        const runtime = provided ?? await pendingRuntime;
         if (!runtime || !this.initialized || this.editorMode || generation !== this.generation) return;
         this.experiences = runtime.createLoader(
           this.config.endpoint,
@@ -1914,10 +1957,15 @@
           (name) => this.event(name),
           this.config.geoAgent
         );
-        await this.experiences.evaluate();
+        await this.experiences.evaluate(void 0, false, (startup == null ? void 0 : startup.signal.aborted) ? void 0 : initial);
         for (const id of this.pendingExperienceLaunches.splice(0)) void ((_b = (_a = this.experiences).launchExperience) == null ? void 0 : _b.call(_a, id));
         void this.drainDeliveryRefresh();
       } catch {
+      } finally {
+        if (generation === this.generation) {
+          (_c = this.startupManifest) == null ? void 0 : _c.abort();
+          this.startupManifest = void 0;
+        }
       }
     }
     wireCollectorsToPipeline() {
@@ -1953,12 +2001,13 @@
       this.engine.funnel.onPageView(location.pathname);
     }
     onRouteChange() {
-      var _a;
+      var _a, _b;
       if (this.running) {
+        (_a = this.startupManifest) == null ? void 0 : _a.abort();
         this.session.newPageView();
         this.engine.onRouteChange(location.pathname);
         this.trackPageView();
-        (_a = this.experiences) == null ? void 0 : _a.onRouteChange();
+        (_b = this.experiences) == null ? void 0 : _b.onRouteChange();
         void this.refreshExperiencesAfterFlush();
       }
       this.log("route changed", location.pathname);
@@ -1996,7 +2045,7 @@
           const identityGeneration = this.deliveryIdentityGeneration;
           const triggers = [...this.deliveredTriggers];
           this.deliveredTriggers.clear();
-          await this.experiences.evaluate();
+          await this.experiences.evaluate(void 0, true);
           for (const trigger of triggers) {
             if (generation !== this.generation || identityGeneration !== this.deliveryIdentityGeneration || !this.initialized) break;
             await ((_a = this.experiences) == null ? void 0 : _a.evaluate(trigger));

@@ -49,6 +49,7 @@ export interface GeoAgentMountOptions extends GeoAgentOptions {
 export interface GeoAgentRuntime {
     destroy(clearPersistence?: boolean): void;
     screenRouteChanged?(): void;
+    screenRouteVerified?(): void;
     hasAdaptiveTask?(): boolean;
     revokeGuidance?(): void;
     guidanceChanged?(status: GuidanceStatus): void;

@@ -1,6 +1,6 @@
-import { T, U } from "./module-D63NE6tC.js";
+import { V, W } from "./module-kvPPBxqz.js";
 export {
-  T as Analytics,
-  U as createAnalytics
+  V as Analytics,
+  W as createAnalytics
 };
 //# sourceMappingURL=sdk.esm.js.map

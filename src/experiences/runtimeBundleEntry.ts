@@ -5,7 +5,7 @@ import type { ExperienceRuntime } from "./runtimeInterfaces";
 const runtime: ExperienceRuntime = {
   createLoader: (apiBase, siteId, session, trackEvent, geoAgent) =>
     new ExperienceLoader(apiBase, siteId, session, trackEvent, geoAgent, overrideUrl => loadSdkBundle(
-      sdkBundleUrl("geo-agent", overrideUrl), () => window.__movcuesGeoAgentRuntime__, "Geo Agent runtime",
+      sdkBundleUrl("geo-agent", overrideUrl), () => window.__movcuesGeoAgentRuntime__, "Geo Agent runtime", { timeoutMs: 8000 },
     )),
 };
 

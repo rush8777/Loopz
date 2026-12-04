@@ -22,6 +22,17 @@ function read(storage: Storage, key: string): Set<string> {
   try { return new Set(JSON.parse(storage.getItem(key) ?? "[]") as string[]); } catch { return new Set(); }
 }
 
+export function readGuideProgress(scope: string): GuideProgress | null {
+  try {
+    const key = scope ? `${GUIDE_KEY}:${scope}` : GUIDE_KEY;
+    const value = JSON.parse(sessionStorage.getItem(key) ?? "null") as (Partial<GuideProgress> & { ownerScope?: string }) | null;
+    return value && (value.ownerScope ?? "") === scope && typeof value.experienceId === "string" &&
+      typeof value.versionId === "string" && typeof value.currentStepId === "string" &&
+      (value.status === "active" || value.status === "paused") &&
+      (value.impressionId === undefined || typeof value.impressionId === "string") ? value as GuideProgress : null;
+  } catch { return null; }
+}
+
 export class ExperienceStateStore {
   constructor(private scope = "") {}
   private key(base: string): string { return this.scope ? `${base}:${this.scope}` : base; }
@@ -33,12 +44,7 @@ export class ExperienceStateStore {
       try { storage.setItem(this.key(key), JSON.stringify([...values])); } catch { /* storage is best effort */ }
     }
   }
-  getGuideProgress(): GuideProgress | null {
-    try {
-      const value = JSON.parse(sessionStorage.getItem(this.key(GUIDE_KEY)) ?? "null") as (Partial<GuideProgress> & { ownerScope?: string }) | null;
-      return value && (value.ownerScope ?? "") === this.scope && typeof value.experienceId === "string" && typeof value.versionId === "string" && typeof value.currentStepId === "string" && (value.status === "active" || value.status === "paused") && (value.impressionId === undefined || typeof value.impressionId === "string") ? value as GuideProgress : null;
-    } catch { return null; }
-  }
+  getGuideProgress(): GuideProgress | null { return readGuideProgress(this.scope); }
   setGuideProgress(progress: GuideProgress): void { try { sessionStorage.setItem(this.key(GUIDE_KEY), JSON.stringify({ ...progress, ownerScope: this.scope })); } catch { /* storage is best effort */ } }
   clearGuideProgress(experienceId?: string): void {
     try { if (!experienceId || this.getGuideProgress()?.experienceId === experienceId) sessionStorage.removeItem(this.key(GUIDE_KEY)); } catch { /* storage is best effort */ }

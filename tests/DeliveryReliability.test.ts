@@ -51,3 +51,40 @@ it('refreshes a successful identify destination despite another destination fail
 it('resumes pending retries after stop/start without bypassing their deadline',async()=>{
  vi.useFakeTimers();const queue=new EventQueue({maxQueueSize:10});const send=vi.fn().mockResolvedValueOnce({ok:false,retryable:true}).mockResolvedValue({ok:true,retryable:false});const accepted=vi.fn();batcher=new Batcher(queue,{send} as any,{maxBatchSize:10,maxQueueSize:10,maxWaitMs:10,maxRetries:2,retryBaseDelayMs:100},undefined,accepted);batcher.start();batcher.enqueue({eventId:'retry'} as any);await batcher.flush();batcher.stop();batcher.start();await vi.advanceTimersByTimeAsync(99);expect(send).toHaveBeenCalledTimes(1);await vi.advanceTimersByTimeAsync(1);expect(send).toHaveBeenCalledTimes(2);expect(accepted).toHaveBeenCalledTimes(1);
 });
+
+it("shares compatible delivery requests and schedules one fresh read after ingestion", async () => {
+  let resolveManifest!: (response: Response) => void;
+  const initial = new Promise<Response>(resolve => { resolveManifest = resolve; });
+  const response = () => new Response(JSON.stringify({ experiences: [], checklists: [] }));
+  const request = vi.fn().mockReturnValueOnce(initial).mockImplementation(async () => response());
+  vi.stubGlobal("fetch", request);
+  loader = new ExperienceLoader("http://api.audit", "site", session);
+  const first = loader.evaluate();
+  expect(loader.evaluate()).toBe(first);
+  const afterIngestion = loader.evaluate(undefined, true);
+  expect(loader.evaluate(undefined, true)).toBe(afterIngestion);
+  expect(request).toHaveBeenCalledTimes(1);
+  resolveManifest(response());
+  await afterIngestion;
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("ignores a startup manifest from a route the visitor already left", async () => {
+  let resolveManifest!: (response: Response) => void;
+  const initial = new Promise<Response>(resolve => { resolveManifest = resolve; });
+  const fetcher = vi.fn(async (_url: string, init?: RequestInit) => new Response(JSON.stringify(init?.method === "POST"
+    ? { impressionId: "imp" }
+    : { experiences: [exp("current")], checklists: [] })));
+  vi.stubGlobal("fetch", fetcher);
+  loader = new ExperienceLoader("http://api.audit", "site", session);
+  const url = new URL("http://api.audit/public/sites/site/experiences");
+  url.search = new URLSearchParams({ url: location.href, anonymousId: "anon", sessionId: "session", trackedUserId: "user" }).toString();
+  const startup = loader.evaluate(undefined, false, { url: url.href, response: initial });
+  expect(fetcher).not.toHaveBeenCalled();
+  history.pushState({}, "", "/next");
+  loader.onRouteChange();
+  await vi.waitFor(() => expect(host()?.dataset.movcuesExperience).toBe("current"));
+  resolveManifest(new Response(JSON.stringify({ experiences: [exp("stale")] })));
+  await startup;
+  expect(host()?.dataset.movcuesExperience).toBe("current");
+});

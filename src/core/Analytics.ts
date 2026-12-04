@@ -24,6 +24,7 @@ import type {
 import type { FunnelStep } from "../types/funnel";
 import { RouteObserver } from "../dom/RouteObserver";
 import { SessionActivityMonitor } from "./SessionActivityMonitor";
+import { manifestRequestUrl, requestManifest, type InitialManifest } from "../experiences/manifestRequest";
 import { loadEditorRuntime, loadExperienceRuntime } from "../experiences/loadRuntimes";
 import { clearEditorContinuation, readEditorContinuation } from "../experiences/editorContinuation";
 import { exchangeEditorSession, prefetchEditorDraft } from "../experiences/editorFastStart";
@@ -51,6 +52,7 @@ export class Analytics {
   private routeObserver = new RouteObserver();
   private activityMonitor: SessionActivityMonitor | null = null;
   private experiences: ExperienceLoaderRuntime | null = null;
+  private startupManifest?: AbortController;
   private pendingExperienceLaunches: string[] = [];
   private deliveryRefreshPending = false;
   private deliveryRefreshRunning = false;
@@ -149,6 +151,7 @@ export class Analytics {
     for (const unsub of this.unsubscribers) unsub();
     this.unsubscribers = [];
     this.queue?.clear();
+    this.startupManifest?.abort();
     this.experiences?.destroy();
     this.experiences = null;
     this.pendingExperienceLaunches = [];
@@ -181,6 +184,7 @@ export class Analytics {
     const previous = this.session.getIdentifiedUserId();
     this.session.identify(userId);
     if (previous !== userId) {
+      this.startupManifest?.abort();
       this.deliveryIdentityGeneration++;
       this.deliveredTriggers.clear();
       this.experiences?.resetContext?.(previous === null);
@@ -194,6 +198,7 @@ export class Analytics {
   /** Clear the active identity and begin future activity as a new visitor. */
   reset(): void {
     if (!this.requireInit()) return;
+    this.startupManifest?.abort();
     this.session.reset();
     this.deliveryIdentityGeneration++;
     this.deliveredTriggers.clear();
@@ -340,7 +345,19 @@ export class Analytics {
 
   private async initializeExperiences(generation: number): Promise<void> {
     try {
-      const runtime = this.runtimeProviders.experiences ?? await loadExperienceRuntime(this.config.experienceRuntimeBundleUrl);
+      const provided = this.runtimeProviders.experiences;
+      const url = this.config.experienceRuntimeBundleUrl;
+      const pendingRuntime = provided ? undefined : loadExperienceRuntime(url);
+      const startup = pendingRuntime && sdkBundleUrl("experiences", url) ? new AbortController() : undefined;
+      let initial: InitialManifest | undefined;
+      if (startup) {
+        this.startupManifest = startup;
+        const requestUrl = manifestRequestUrl(this.config.endpoint, this.config.siteId, this.session);
+        const response = requestManifest(requestUrl, startup.signal);
+        void response.catch(() => {}); // The consumer may arrive after the request settles.
+        initial = { url: requestUrl, response };
+      }
+      const runtime = provided ?? await pendingRuntime;
       if (!runtime || !this.initialized || this.editorMode || generation !== this.generation) return;
       this.experiences = runtime.createLoader(
         this.config.endpoint,
@@ -349,11 +366,16 @@ export class Analytics {
         (name) => this.event(name),
         this.config.geoAgent
       );
-      await this.experiences.evaluate();
+      await this.experiences.evaluate(undefined, false, startup?.signal.aborted ? undefined : initial);
       for (const id of this.pendingExperienceLaunches.splice(0)) void this.experiences.launchExperience?.(id);
       void this.drainDeliveryRefresh();
     } catch {
       // Experience delivery is isolated from analytics and host application code.
+    } finally {
+      if (generation === this.generation) {
+        this.startupManifest?.abort();
+        this.startupManifest = undefined;
+      }
     }
   }
 
@@ -398,6 +420,7 @@ export class Analytics {
 
   private onRouteChange(): void {
     if (this.running) {
+      this.startupManifest?.abort();
       this.session.newPageView();
       this.engine.onRouteChange(location.pathname);
       this.trackPageView();
@@ -448,7 +471,7 @@ export class Analytics {
         this.deliveryRefreshPending = false;
         const identityGeneration = this.deliveryIdentityGeneration;
         const triggers = [...this.deliveredTriggers]; this.deliveredTriggers.clear();
-        await this.experiences.evaluate();
+        await this.experiences.evaluate(undefined, true);
         for (const trigger of triggers) {
           if (generation !== this.generation || identityGeneration !== this.deliveryIdentityGeneration || !this.initialized) break;
           await this.experiences?.evaluate(trigger);

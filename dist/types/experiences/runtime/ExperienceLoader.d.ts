@@ -1,5 +1,6 @@
 import type { GeoAgentOptions, LoadGeoAgent } from "../geoAgent/types";
 import type { ExperienceSession } from "../runtimeInterfaces";
+import { type InitialManifest } from "../manifestRequest";
 import type { LoadSurveyRenderer } from "./SurveyRuntime";
 export declare class ExperienceLoader {
     private apiBase;
@@ -28,13 +29,15 @@ export declare class ExperienceLoader {
     private deliveryEpoch;
     private surveyCheckpoints;
     private finishing;
-    private requestGeneration;
     private manifestAbort;
+    private evaluations;
     private owner;
     private context;
     private triggerLeases;
     constructor(apiBase: string, siteId: string, session: ExperienceSession, trackEvent?: ((name: string) => void) | undefined, geoOptions?: GeoAgentOptions | undefined, loadGeoAgent?: LoadGeoAgent | undefined, loadSurvey?: LoadSurveyRenderer);
-    evaluate(trigger?: string): Promise<void>;
+    evaluate(trigger?: string, revalidate?: boolean, initial?: InitialManifest): Promise<void>;
+    private invalidateDelivery;
+    private deliver;
     onRouteChange(): void;
     private applyRouteChange;
     onCustomEvent(name: string): void;
@@ -51,6 +54,7 @@ export declare class ExperienceLoader {
     launchExperience(experienceId: string): Promise<void>;
     private clearGeoAgent;
     private hasStoredGuidance;
+    private restoreGuidance;
     private notifyGuidance;
     private ensureGuidance;
     private mountGuidance;

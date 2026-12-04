@@ -1,3 +1,4 @@
+import type { InitialManifest } from "./manifestRequest";
 import type { GeoAgentBundle, GeoAgentOptions } from "./geoAgent/types";
 export interface ExperienceSession {
     getAnonymousId(): string;
@@ -6,7 +7,7 @@ export interface ExperienceSession {
     getIdentifiedUserId(): string | null;
 }
 export interface ExperienceLoaderRuntime {
-    evaluate(trigger?: string): Promise<void>;
+    evaluate(trigger?: string, revalidate?: boolean, initial?: InitialManifest): Promise<void>;
     onRouteChange(): void;
     onCustomEvent(name: string): void;
     resetContext?(preserveAnonymousProgress?: boolean): void;
