@@ -3,6 +3,11 @@ import { expect, test } from "@playwright/test";
 const api = "http://127.0.0.1:4310";
 const host = "http://127.0.0.1:4179";
 
+test.beforeEach(async ({ context }) => {
+  // Keep dashboard telemetry and any other external assets out of the fixture.
+  await context.route(url => url.hostname !== "127.0.0.1", route => route.abort());
+});
+
 test("keeps applied presentations through other edits, save, and refresh", async ({ page, request }) => {
   const email = `theme-persistence-${Date.now()}@example.test`;
   const password = "correct-horse-battery-staple";

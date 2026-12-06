@@ -35,11 +35,11 @@
     }
     return count > 0;
   }
-  function mountThemePresentation(surface, root, presentation) {
+  function mountThemePresentation(surface, root, presentation, authoredSource = false) {
     if ((presentation == null ? void 0 : presentation.version) !== 1 || presentation.html !== void 0 || typeof presentation.css !== "string" || !themeCssIsSafe(presentation.css)) return;
     surface.classList.add("movcues-widget");
     const style = document.createElement("style");
-    style.textContent = `${presentation.css}
+    style.textContent = `${authoredSource ? `@layer movcues-presentation{${presentation.css}}` : presentation.css}
 .movcues-widget[hidden],.movcues-widget [hidden]{display:none!important}`;
     root.append(style);
   }

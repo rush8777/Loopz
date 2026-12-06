@@ -2302,7 +2302,7 @@ function authoringThemeSnapshot(tokens, component) {
 }
 const BUILDER_ALLOWED_TAGS = /* @__PURE__ */ new Set(["DIV", "SECTION", "HEADER", "H1", "H2", "H3", "H4", "P", "SPAN", "BR", "BUTTON", "IMG", "HR", "LABEL", "STRONG", "EM", "U", "A", "UL", "OL", "LI"]);
 const BUILDER_SURVEY_INPUT_TAGS = /* @__PURE__ */ new Set(["INPUT", "TEXTAREA"]);
-const BUILDER_ALLOWED_ATTRIBUTES = /* @__PURE__ */ new Set(["class", "id", "title", "role", "aria-label", "aria-live", "aria-hidden", "aria-pressed", "aria-required", "alt", "src", "href", "target", "rel", "width", "height", "type", "placeholder", "maxlength", "data-movcues-action-id", "data-movcues-content", "data-movcues-widget-type", "data-movcues-document-version", "data-movcues-node-id", "data-movcues-block-id", "data-movcues-sizing", "data-movcues-responsive-stack", "data-movcues-question-id", "data-movcues-question-type", "data-movcues-question-input", "data-movcues-option-id", "data-movcues-survey-action", "data-movcues-survey-controls", "data-movcues-survey-progress", "data-movcues-survey-progress-bar", "data-movcues-survey-step-id", "data-movcues-checklist-role", "data-movcues-checklist-item-id", "data-movcues-checklist-item-role", "data-movcues-checklist-view"]);
+const BUILDER_ALLOWED_ATTRIBUTES = /* @__PURE__ */ new Set(["class", "id", "title", "role", "aria-label", "aria-live", "aria-hidden", "aria-pressed", "aria-required", "alt", "src", "href", "target", "rel", "width", "height", "type", "placeholder", "maxlength", "data-movcues-action-id", "data-movcues-content", "data-movcues-theme-slot", "data-movcues-themed-presentation", "data-movcues-widget-type", "data-movcues-document-version", "data-movcues-node-id", "data-movcues-block-id", "data-movcues-sizing", "data-movcues-responsive-stack", "data-movcues-question-id", "data-movcues-question-type", "data-movcues-question-input", "data-movcues-option-id", "data-movcues-survey-action", "data-movcues-survey-controls", "data-movcues-survey-progress", "data-movcues-survey-progress-bar", "data-movcues-survey-step-id", "data-movcues-checklist-role", "data-movcues-checklist-item-id", "data-movcues-checklist-item-role", "data-movcues-checklist-view"]);
 const BUILDER_BLOCKED_TAGS = /^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|FORM|INPUT|TEXTAREA|SELECT|VIDEO|AUDIO|SOURCE)$/i;
 const BUILDER_UNSAFE_CSS = /@(?:import|charset|namespace|layer|supports|keyframes)\b|expression\s*\(|javascript\s*:|behavior\s*:|-moz-binding|(?:^|[;{}])\s*(?:animation|transition)\s*:|url\s*\(/i;
 function builderImageUrlIsSafe(value) {
@@ -2437,11 +2437,11 @@ function applyThemeStyles(element, design, checklist = false) {
     setVariable(element, name === "primary" ? "primary-fg" : `${name}-fg`, settings.foreground);
   }
 }
-function mountThemePresentation(surface, root, presentation) {
+function mountThemePresentation(surface, root, presentation, authoredSource = false) {
   if ((presentation == null ? void 0 : presentation.version) !== 1 || presentation.html !== void 0 || typeof presentation.css !== "string" || !themeCssIsSafe(presentation.css)) return;
   surface.classList.add("movcues-widget");
   const style = document.createElement("style");
-  style.textContent = `${presentation.css}
+  style.textContent = `${authoredSource ? `@layer movcues-presentation{${presentation.css}}` : presentation.css}
 .movcues-widget[hidden],.movcues-widget [hidden]{display:none!important}`;
   root.append(style);
 }
@@ -2542,14 +2542,9 @@ function mountBuilderContent(root, card, builder, callbacks, allowSurveyInputs =
     style.dataset.movcuesBuilderStyle = "";
     root.appendChild(style);
   }
-  const themeCss = (presentation == null ? void 0 : presentation.version) === 1 && typeof presentation.css === "string" && themeCssIsSafe(presentation.css) ? presentation.css : "";
-  const metadata = builder.projectData.movcues;
-  const isDefaultLayout = themeCss && (metadata == null ? void 0 : metadata.authoringSurface) !== "source" && builder.projectData.defaultThemeLayout === defaultThemeLayoutKey(builder.html, builder.css);
   const surface = html.find((node) => node instanceof HTMLElement && node.matches(".movcues-widget"));
-  const applied = isDefaultLayout && surface && (presentation == null ? void 0 : presentation.html) && actionContext === "widget" ? applyThemeLayout(surface, presentation.html) : false;
-  style.textContent = `${css}
-${isDefaultLayout && (!(presentation == null ? void 0 : presentation.html) || applied) ? themeCss : ""}
-${ISOLATION_CSS}`;
+  const resolved = resolveBuilderPresentation(builder, surface, presentation, actionContext);
+  style.textContent = builderPreviewCss(css, resolved.css, resolved.mode === "css" && isSourceBuilder(builder));
   const content = document.createElement("div");
   content.className = "builder-content";
   content.dataset.movcuesBuilderSurface = "";
@@ -2570,6 +2565,35 @@ ${ISOLATION_CSS}`;
   });
   return true;
 }
+function resolveBuilderPresentation(builder, surface, presentation, actionContext = "widget") {
+  if (!presentation) return { mode: "none", css: "" };
+  if (presentation.version !== 1 || typeof presentation.css !== "string" || !themeCssIsSafe(presentation.css)) {
+    return { mode: "incompatible", css: "", reason: "stylesheet" };
+  }
+  if (presentation.html === void 0) return { mode: "css", css: presentation.css };
+  if (isSourceBuilder(builder) || actionContext !== "widget") {
+    return { mode: "incompatible", css: "", reason: "authored" };
+  }
+  const hasTemplateStyle = builder.projectData.defaultThemeStyle !== void 0 && builder.projectData.defaultThemeStyle === defaultThemeLayoutKey("", builder.css);
+  if (!hasTemplateStyle && builder.projectData.defaultThemeLayout !== defaultThemeLayoutKey(builder.html, builder.css)) {
+    return { mode: "incompatible", css: "", reason: "layout" };
+  }
+  if (!surface || !applyThemeLayout(surface, presentation.html)) {
+    return { mode: "incompatible", css: "", reason: "content" };
+  }
+  return { mode: "layout", css: presentation.css };
+}
+function isSourceBuilder(builder) {
+  var _a;
+  return ((_a = builder.projectData.movcues) == null ? void 0 : _a.authoringSurface) === "source";
+}
+function builderPreviewCss(css, themeCss = "", authoredSource = false) {
+  return authoredSource && themeCss ? `@layer movcues-presentation{${themeCss}}
+${css}
+${ISOLATION_CSS}` : `${css}
+${themeCss}
+${ISOLATION_CSS}`;
+}
 function applyThemeLayout(source, html) {
   var _a;
   if (typeof html !== "string" || html.length > 2400) return false;
@@ -2578,17 +2602,31 @@ function applyThemeLayout(source, html) {
   const layout = template.content.firstElementChild;
   if (!(layout instanceof HTMLElement) || template.content.childElementCount !== 1 || !layout.matches(".movcues-widget") || layout.dataset.movcuesWidgetType !== source.dataset.movcuesWidgetType || layout.dataset.movcuesDocumentVersion !== "1" || ((_a = template.content.textContent) == null ? void 0 : _a.trim())) return false;
   const elements = Array.from(template.content.querySelectorAll("*"));
-  if (elements.length > 32 || elements.some((element) => !/^(?:DIV|SECTION|HEADER|H[1-4]|P|SPAN|BR|HR)$/.test(element.tagName) || element.getAttributeNames().some((name) => !/^(?:class|aria-hidden|data-movcues-(?:content|widget-type|document-version))$/.test(name)) || element.hasAttribute("aria-hidden") && (element === layout || element.childNodes.length || element.hasAttribute("data-movcues-content")))) return false;
+  if (elements.length > 32 || elements.some((element) => !/^(?:DIV|SECTION|HEADER|H[1-4]|P|SPAN|BR|HR)$/.test(element.tagName) || element.hasAttribute("data-movcues-content") && element === layout || element.getAttributeNames().some((name) => !/^(?:class|aria-hidden|data-movcues-(?:content|widget-type|document-version))$/.test(name)) || element.hasAttribute("aria-hidden") && (element === layout || element.childNodes.length || element.hasAttribute("data-movcues-content")))) return false;
   const slots = ["heading", "body", "image", "primary", "secondary"];
   const containers = slots.map((slot) => layout.querySelectorAll(`[data-movcues-content="${slot}"]`));
   if (containers.some((nodes) => nodes.length !== 1 || nodes[0].childNodes.length || !nodes[0].matches("div,span")) || layout.querySelectorAll("[data-movcues-content]").length !== slots.length) return false;
-  const sources = [
-    source.querySelector('[data-movcues-content="heading"]'),
-    source.querySelector('[data-movcues-content="body"]'),
-    source.querySelector("img"),
-    ...Array.from(source.querySelectorAll("button[data-movcues-action-id]"))
+  const roles = [
+    '[data-movcues-content="heading"]',
+    '[data-movcues-content="body"]',
+    "img",
+    'button:is(.movcues-button--primary,[data-movcues-action-id="primary"])',
+    'button:is(.movcues-button--secondary,.movcues-button--outline,[data-movcues-action-id="secondary"])'
   ];
-  if (sources.length > slots.length || Array.from(source.querySelectorAll("a[href],img,button")).some((node) => !sources.some((content) => content === node || (content == null ? void 0 : content.contains(node))))) return false;
+  const matches = roles.map((selector) => Array.from(source.querySelectorAll(selector)));
+  matches[2] = matches[2].filter((image) => !matches[0].concat(matches[1]).some((copy) => copy.contains(image)));
+  if (matches.some((nodes) => nodes.length > 1)) return false;
+  const sources = matches.map((nodes) => nodes[0]);
+  const present = sources.filter(Boolean);
+  if (new Set(present).size !== present.length) return false;
+  const compatible = (element) => present.includes(element) || element.matches(".movcues-cell") && Array.from(element.childNodes).every((node) => {
+    var _a2;
+    return node instanceof Element ? compatible(node) : !((_a2 = node.textContent) == null ? void 0 : _a2.trim());
+  });
+  if (!Array.from(source.childNodes).every((node) => {
+    var _a2;
+    return node instanceof Element ? compatible(node) : !((_a2 = node.textContent) == null ? void 0 : _a2.trim());
+  })) return false;
   containers.forEach((nodes, index) => {
     const slot = nodes[0];
     const node = sources[index];
@@ -4200,7 +4238,7 @@ class ChecklistRenderer {
     this.host = null;
   }
   render(checklist, callbacks, forceLauncher = false) {
-    var _a, _b, _c;
+    var _a, _b, _c, _d;
     this.destroy();
     const nodes = sanitizeBuilderHtml(checklist.definition.builder.html);
     const css = safeBuilderCss(checklist.definition.builder.css);
@@ -4230,8 +4268,8 @@ class ChecklistRenderer {
     const design = checklist.definition.design;
     if (design) {
       applyThemeStyles(authoredRoot, design, true);
-      const source = checklist.definition.builder.projectData.movcues;
-      if ((source == null ? void 0 : source.authoringSurface) !== "source") mountThemePresentation(authoredRoot, root, (_b = (_a = design.theme.siteTheme) == null ? void 0 : _a.presentations) == null ? void 0 : _b.checklist);
+      const localSource = ((_a = checklist.definition.builder.projectData.movcues) == null ? void 0 : _a.authoringSurface) === "source";
+      mountThemePresentation(authoredRoot, root, (_c = (_b = design.theme.siteTheme) == null ? void 0 : _b.presentations) == null ? void 0 : _c.checklist, localSource);
     }
     const requiredRoles = ["title", "description", "progress", "items", "launcher-label", "remaining-count", "completion-title", "completion-description", "completion-acknowledge"];
     const requiredViews = ["expanded", "launcher", "completion"];
@@ -4287,7 +4325,7 @@ class ChecklistRenderer {
     if (minimal && launcher && launcher.tagName !== "BUTTON") {
       launcher.setAttribute("role", "button");
       launcher.tabIndex = 0;
-      (_c = launcher.querySelector(".movcues-icon")) == null ? void 0 : _c.setAttribute("aria-hidden", "true");
+      (_d = launcher.querySelector(".movcues-icon")) == null ? void 0 : _d.setAttribute("aria-hidden", "true");
       launcher.addEventListener("keydown", (event) => {
         if (event.target !== launcher || event.key !== "Enter" && event.key !== " ") return;
         event.preventDefault();
@@ -5259,24 +5297,24 @@ class ExperienceLoader {
 function currentPagePath() {
   return `${location.pathname}${location.search}${location.hash}`;
 }
-const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-Dw12z1dz.js")).surveyRuntime;
+const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-qebHcks0.js")).surveyRuntime;
 const bundledRuntimeProviders = {
-  loadInterfaceScan: async () => (await import("./scan-C-HyEQqQ.js")).scanner,
+  loadInterfaceScan: async () => (await import("./scan-DSzhY-mu.js")).scanner,
   experiences: {
     createLoader: (apiBase, siteId, session, trackEvent, geoAgent) => new ExperienceLoader(apiBase, siteId, session, trackEvent, geoAgent, async () => {
-      const { createGeoGuidance, mountGeoAgent } = await import("./widget-BpqhUIb-.js");
+      const { createGeoGuidance, mountGeoAgent } = await import("./widget-B9-50Sjh.js");
       return { mount: (delivery, options) => mountGeoAgent(delivery, {
         ...options,
-        loadInterfaceReader: async () => (await import("./reader-Cis8JuQ5.js").then((n) => n.g)).reader
+        loadInterfaceReader: async () => (await import("./reader-BrtzcrcO.js").then((n) => n.g)).reader
       }), createGuidance: createGeoGuidance };
     }, loadSurveyRenderer)
   },
   loadEditor: async () => {
-    const { EditorModeController } = await import("./EditorModeController-BWQar8B8.js");
+    const { EditorModeController } = await import("./EditorModeController-BUWq0ALL.js");
     return { createController: (apiBase) => new EditorModeController(apiBase, loadSurveyRenderer, async () => {
       const [{ SurveyEditor }, { applySurveyAiProposal, surveyAiContext }] = await Promise.all([
-        import("./SurveyEditor-DkIE_Ya6.js"),
-        import("./SurveyAiEditing-Dluxpw0K.js")
+        import("./SurveyEditor-CWnLIp4W.js"),
+        import("./SurveyAiEditing-BbKmHxx7.js")
       ]);
       return { SurveyEditor, applySurveyAiProposal, surveyAiContext };
     }) };
@@ -5302,29 +5340,32 @@ function createAnalytics(config) {
   return analytics;
 }
 export {
-  guideStepRequiresTarget as A,
-  guideInteractionTarget as B,
+  resolvedTheme as A,
+  authoringThemeSnapshot as B,
   ChecklistRenderer as C,
-  matchesGuideTargetPage as D,
+  guideStepRequiresTarget as D,
   ExperienceRenderer as E,
   FloatingPosition as F,
-  readEditorContinuation as G,
-  getGuideStepPattern as H,
-  guideStepConfigurationErrors as I,
-  matchesGuideRoute as J,
-  storeEditorContinuation as K,
-  safeScopedBuilderCss as L,
-  BUILDER_ALLOWED_TAGS as M,
-  BUILDER_SURVEY_INPUT_TAGS as N,
-  BUILDER_ALLOWED_ATTRIBUTES as O,
+  guideInteractionTarget as G,
+  matchesGuideTargetPage as H,
+  readEditorContinuation as I,
+  getGuideStepPattern as J,
+  guideStepConfigurationErrors as K,
+  resolveBuilderPresentation as L,
+  matchesGuideRoute as M,
+  storeEditorContinuation as N,
+  safeScopedBuilderCss as O,
   PANEL_NAMES as P,
-  builderInputTypeIsSafe as Q,
+  BUILDER_ALLOWED_TAGS as Q,
   RouteObserver as R,
   SensitiveElementDetector as S,
-  ORDINARY_ACTION_ID_PATTERN as T,
-  ordinaryButtonActionErrors as U,
-  Analytics2 as V,
-  createAnalytics as W,
+  BUILDER_SURVEY_INPUT_TAGS as T,
+  BUILDER_ALLOWED_ATTRIBUTES as U,
+  builderInputTypeIsSafe as V,
+  ORDINARY_ACTION_ID_PATTERN as W,
+  ordinaryButtonActionErrors as X,
+  Analytics2 as Y,
+  createAnalytics as Z,
   localEntry as a,
   applyThemeStyles as b,
   canRestoreGuidance as c,
@@ -5335,21 +5376,21 @@ export {
   setChecklistProgress as h,
   isGuideDefinition as i,
   surveyBundleUrl as j,
-  computeElementLabel as k,
+  defaultThemeLayoutKey as k,
   loadSdkBundle as l,
   mountThemePresentation as m,
-  findTarget as n,
-  builderLinkUrlIsSafe as o,
+  computeElementLabel as n,
+  findTarget as o,
   positionFrame as p,
-  builderImageUrlIsSafe as q,
-  sanitizeBuilderHtml as r,
+  builderLinkUrlIsSafe as q,
+  builderImageUrlIsSafe as r,
   sdkBundleUrl as s,
-  exchangeEditorSession as t,
-  clearEditorContinuation as u,
-  isChecklistDefinition as v,
-  ordinaryButtonActionsFor as w,
-  EXPERIENCE_PRESETS as x,
-  resolvedTheme as y,
-  authoringThemeSnapshot as z
+  sanitizeBuilderHtml as t,
+  builderPreviewCss as u,
+  exchangeEditorSession as v,
+  clearEditorContinuation as w,
+  isChecklistDefinition as x,
+  ordinaryButtonActionsFor as y,
+  EXPERIENCE_PRESETS as z
 };
-//# sourceMappingURL=module-kvPPBxqz.js.map
+//# sourceMappingURL=module-DuBr308A.js.map

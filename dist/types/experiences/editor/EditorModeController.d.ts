@@ -96,6 +96,7 @@ export declare class EditorModeController {
     private themeState;
     private ensureThemeState;
     private applyVisualTheme;
+    private setThemeStatus;
     private bindThemeControls;
     private applyLayoutTemplate;
     private syncThemeInspector;

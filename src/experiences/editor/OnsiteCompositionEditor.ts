@@ -1,3 +1,4 @@
+import { builderPreviewCss } from "../runtime/BuilderContent";
 import { SourceDocumentAdapter, type SourceSnapshot } from "./SourceDocumentAdapter";
 import { isSourceAuthored } from "./SourceAuthoring";
 import type { ChecklistItem } from "../types";
@@ -60,6 +61,7 @@ const HISTORY_BYTES = 2_000_000;
 export class OnsiteCompositionEditor {
   private document: OnsiteDocument;
   private source: SourceDocumentAdapter | null = null;
+  private previewRootStyle: string | null;
   private surface: HTMLElement | null;
   private toolbar: HTMLElement;
   private palette: HTMLElement;
@@ -98,12 +100,14 @@ export class OnsiteCompositionEditor {
     private callbacks: Callbacks,
     private survey?: { config: SurveyConfig; step: SurveyStep },
     private checklist?: OnsiteChecklistContext,
+    private themeCss = "",
   ) {
     this.source = isSourceAuthored(builder) ? new SourceDocumentAdapter(builder, content, { widgetType, guide, survey: survey ? { questions: survey.step.questions } : undefined, checklist: checklist ? { items: checklist.items } : undefined }) : null;
     const existing = this.source?.getDocument() ?? onsiteDocumentFromBuilder(builder);
     this.document = existing ?? migrateV1Builder(builder, content, widgetType, guide) ?? (() => { throw new Error("This v1 layout cannot be converted safely. Continue editing it with the compatibility editor."); })();
     this.migrated = this.source?.upgraded ?? !existing;
     this.surface = root.querySelector<HTMLElement>("[data-movcues-builder-surface]");
+    this.previewRootStyle = !checklist ? this.surface?.querySelector(".movcues-widget")?.getAttribute("style") ?? null : null;
     this.toolbar = document.createElement("div"); this.toolbar.dataset.movcuesCompositionToolbar = "";
     this.palette = document.createElement("div"); this.palette.dataset.movcuesBlockPalette = ""; this.palette.hidden = true;
     this.imageInput = document.createElement("input"); this.imageInput.type = "file"; this.imageInput.accept = "image/png,image/jpeg,image/webp";
@@ -467,12 +471,13 @@ export class OnsiteCompositionEditor {
     this.compiledState = this.historyState();
     const template = document.createElement("template"); template.innerHTML = compiled.html; this.surface?.replaceChildren(...Array.from(template.content.childNodes));
     if (this.surface) this.source?.prepareSurface(this.surface);
+    if (this.previewRootStyle) this.surface?.querySelector(".movcues-widget")?.setAttribute("style", this.previewRootStyle);
     this.imagePlaceholders.clear();
     this.surface?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-movcues-question-input]").forEach(input => { input.readOnly = true; input.tabIndex = -1; });
     this.savedRange = null;
     this.surface?.querySelectorAll<HTMLElement>("[data-movcues-node-id]").forEach(cell => {
       cell.tabIndex = 0; if (!cell.hasAttribute("data-movcues-block-id")) cell.setAttribute("aria-label", "Layout cell");
-      if (!cell.children.length && !cell.hasAttribute("data-movcues-block-id")) { const add = document.createElement("button"); add.type = "button"; add.dataset.movcuesEmptyCell = ""; add.textContent = "+ Add content"; cell.append(add); }
+      if (!this.source && !cell.children.length && !cell.hasAttribute("data-movcues-block-id")) { const add = document.createElement("button"); add.type = "button"; add.dataset.movcuesEmptyCell = ""; add.textContent = "+ Add content"; cell.append(add); }
     });
     this.surface?.querySelectorAll<HTMLImageElement>('img[data-movcues-block-id][src=""]').forEach(image => {
       const placeholder = document.createElement("button"); placeholder.type = "button"; placeholder.className = image.className;
@@ -481,7 +486,7 @@ export class OnsiteCompositionEditor {
       placeholder.innerHTML = '<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 3-3 6 6"/></svg><span>Drop an image or click to browse</span>';
       image.replaceWith(placeholder); this.imagePlaceholders.set(placeholder, image);
     });
-    const style = this.root.querySelector<HTMLStyleElement>("style[data-movcues-builder-style]"); if (style) style.textContent = `${compiled.css}\n[data-movcues-builder-surface]{position:relative;overflow:visible;contain:layout style}[data-movcues-builder-surface]>.movcues-widget{position:relative!important;inset:auto!important}`;
+    const style = this.root.querySelector<HTMLStyleElement>("style[data-movcues-builder-style]"); if (style) style.textContent = builderPreviewCss(compiled.css, this.themeCss, Boolean(this.source));
     this.callbacks.onPatch?.();
   }
   private scheduleCompile(): void { clearTimeout(this.compileTimer); this.compileTimer = window.setTimeout(() => { if (!this.destroyed && !this.composing) this.flush(); }, 160); }

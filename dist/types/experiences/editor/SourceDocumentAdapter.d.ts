@@ -1,5 +1,5 @@
 import { type OnsiteChecklistContext } from "../checklist/ChecklistMarkup";
-import type { ExperienceContent, SurveyQuestion, WidgetBuilderState } from "../types";
+import type { ExperienceContent, SurveyQuestion, WidgetBuilderState, WidgetType } from "../types";
 import { type OnsiteDocument } from "../onsite/OnsiteDocument";
 import { validateSourceMarkup } from "./SourceAuthoring";
 type Options = Parameters<typeof validateSourceMarkup>[1];
@@ -51,4 +51,6 @@ export declare class SourceDocumentAdapter {
     private updateCell;
     private updateBlock;
 }
+export declare function stageThemeSource(builder: WidgetBuilderState, content: ExperienceContent, root: HTMLElement, themeCss: string, widgetType: WidgetType): SourceSnapshot;
+export declare function restoreThemeCells(builder: WidgetBuilderState, widgetType: WidgetType): SourceSnapshot | null;
 export {};

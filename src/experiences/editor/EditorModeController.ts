@@ -28,6 +28,8 @@ import { clearEditorContinuation, readEditorContinuation, storeEditorContinuatio
 import { exchangeEditorSession } from "../editorFastStart";
 import { RouteObserver } from "../../dom/RouteObserver";
 import { ExperienceRenderer } from "../runtime/ExperienceRenderer";
+import { resolveBuilderPresentation } from "../runtime/BuilderContent";
+import { restoreThemeCells, stageThemeSource } from "./SourceDocumentAdapter";
 import { findTarget } from "../runtime/AnchoredCardRenderer";
 import { DraftConflictError, EditorAiRequestError, EditorBridge, EditorSessionExpiredError } from "./EditorBridge";
 import type { EditorAiStreamEvent, EditorAiProgressStage } from "./EditorAiProgress";
@@ -662,6 +664,11 @@ export class EditorModeController {
     if(render)this.changed();
   }
 
+  private setThemeStatus(message: string): void {
+    const status = this.root?.querySelector<HTMLElement>("[data-style-status]");
+    if (status) { status.hidden = !message; status.textContent = message; }
+  }
+
   private bindThemeControls():void{
     const root = this.root!;
     const manage = root.querySelector<HTMLAnchorElement>("[data-manage-themes]");
@@ -670,6 +677,24 @@ export class EditorModeController {
     // Keep the snapshot on open. Only an explicit selection applies the current library tokens.
     root.querySelector<HTMLSelectElement>("[data-theme-source]")?.addEventListener("change", event => {
       const value = (event.currentTarget as HTMLSelectElement).value;
+      if (!this.flushContent()) { this.syncPanel(); return; }
+      this.setThemeStatus("");
+      const builder = this.currentBuilder(), content = this.currentContent();
+      const widgetType = this.draft?.experience.widgetType;
+      if (builder?.projectData.themeSourceBaseline !== undefined && content && widgetType) {
+        const restored = restoreThemeCells(builder, widgetType);
+        if (!restored) {
+          this.syncPanel();
+          this.setThemeStatus("This layout has local design edits. The current theme and widget were kept. Undo those edits to switch layouts.");
+          return;
+        }
+        Object.assign(builder, restored.builder);
+        Object.assign(content, restored.content);
+      }
+      this.compositionEditor?.destroy();
+      this.compositionEditor = null;
+      this.contentEditor?.destroy();
+      this.contentEditor = null;
       const state = this.ensureThemeState();
       const component = this.checklist ? "checklist" : this.guide ? "guide" : this.draft?.experience.widgetType ?? "modal";
       const style = this.draft?.references?.stylePresets?.find(item => `saved:${item.id}` === value);
@@ -1265,6 +1290,10 @@ export class EditorModeController {
       if (isGuideDefinition(rendered)) rendered.steps.forEach(step => { step.behavior.dismissible = false; step.advance = { type: "button" }; delete step.presentation; });
       else { rendered.behavior = { ...rendered.behavior, autoDismissMs: null, dismissible: false, closeOnBackdrop: false }; }
     }
+    if (this.mode !== "preview" && this.draft.experience.widgetType === "cursor_follow") {
+      const theme = rendered.design.theme.siteTheme;
+      if (theme?.presentations) theme.presentations.toast = theme.presentations.cursor_follow;
+    }
     if (this.mode === "target") {
       if (isGuideDefinition(rendered)) rendered.steps.forEach(step => { step.behavior.backdrop = false; });
       else if (this.draft.experience.widgetType === "anchored_card") rendered.behavior.backdrop = false;
@@ -1320,19 +1349,51 @@ export class EditorModeController {
     // Only the authoring instance moves; visitor rendering and positioning stay intact.
     if (document.body && !document.body.contains(host)) document.body.appendChild(host);
     this.contentEditor?.destroy(); this.compositionEditor?.destroy();
+    const widgetType = this.draft.experience.widgetType ?? "modal";
+    const component = this.guide ? "guide" : widgetType;
+    const theme = this.definition?.design.theme.siteTheme;
+    const presentation = component === "guide"
+      ? (this.definition?.visualTheme?.baseTokens ?? theme)?.presentations?.guide
+      : theme?.presentations?.[component];
+    const surface = host.shadowRoot.querySelector<HTMLElement>("[data-movcues-builder-surface] > .movcues-widget");
+    const layoutMounted = Boolean(presentation?.html && !isSourceAuthored(builder) && surface?.hasAttribute("data-movcues-themed-presentation"));
+    const resolved = !layoutMounted && !this.checklist && !this.survey
+      ? resolveBuilderPresentation(builder, surface?.cloneNode(true) as HTMLElement | undefined, presentation, this.guide ? "guide" : "widget")
+      : undefined;
+    if (resolved?.reason && builder.projectData.themeSourceBaseline === undefined) {
+      this.setThemeStatus({
+        stylesheet: "This theme’s stylesheet could not be validated.",
+        authored: "The theme’s tokens apply. Your authored layout and actions were kept.",
+        layout: "The theme’s tokens apply. Your local layout and styles were kept.",
+        content: "The theme layout could not fit this widget’s content and actions. Your layout was kept.",
+      }[resolved.reason]);
+    }
     try {
-        this.compositionEditor = new OnsiteCompositionEditor(host.shadowRoot, builder, content, this.checklist ? "checklist" : this.guide ? getGuideStepPattern(this.guide.steps[this.stepIndex]) : this.draft.experience.widgetType ?? "modal", Boolean(this.guide), {
+        const staged = layoutMounted && surface && presentation ? stageThemeSource(builder, content, surface, presentation.css, widgetType) : null;
+        const initialSource = staged?.builder.projectData;
+        const persistSourceEdits = () => {
+          if (staged && staged.builder.projectData !== initialSource) {
+            Object.assign(builder, staged.builder);
+            Object.assign(content, staged.content);
+          }
+        };
+        this.compositionEditor = new OnsiteCompositionEditor(host.shadowRoot, staged?.builder ?? builder, staged?.content ?? content, this.checklist ? "checklist" : this.guide ? getGuideStepPattern(this.guide.steps[this.stepIndex]) : widgetType, Boolean(this.guide), {
           onPatch: () => { this.checklistEditor?.applyDesign(this.draft!.experience.id); },
-          onChange: typing => { this.historyTyping = Boolean(typing); try { this.syncOnsiteAnchoredPointer(host.shadowRoot!, builder); this.changed(false); } finally { this.historyTyping = false; } },
+          onChange: typing => { persistSourceEdits(); this.historyTyping = Boolean(typing); try { this.syncOnsiteAnchoredPointer(host.shadowRoot!, builder); this.changed(false); } finally { this.historyTyping = false; } },
           onValidation: errors => this.showValidation(errors),
           onImageStatus: message => this.setText("[data-image-status]", message),
           onSelectionChange: selection => { this.history.endGroup(); this.compositionSelection = selection; this.recordHistory(); this.syncCompositionInspector(); this.syncAiPanel(); },
           onUndo: () => this.globalUndo(), onRedo: () => this.globalRedo(),
-          canUndo: () => this.history.canUndo(), canRedo: () => this.history.canRedo(), onTransaction: () => this.recordHistory(),
-        }, this.survey ? { config: this.survey, step: this.survey.steps[this.stepIndex] } : undefined, this.checklist ?? undefined);
+          canUndo: () => this.history.canUndo(), canRedo: () => this.history.canRedo(), onTransaction: () => { persistSourceEdits(); this.recordHistory(); },
+        }, this.survey ? { config: this.survey, step: this.survey.steps[this.stepIndex] } : undefined, this.checklist ?? undefined, resolved?.mode === "css" ? resolved.css : "");
         this.compositionEditor.start(); if (this.preferredSelection) { this.compositionEditor.restoreSelection(this.preferredSelection); this.preferredSelection = null; } this.syncOnsiteAnchoredPointer(host.shadowRoot, builder); return;
-    } catch (error) { this.showValidation([error instanceof Error ? error.message : "This layout could not be converted safely."]); this.compositionEditor = null; }
-    if (isSourceAuthored(builder)) { this.contentEditor = null; this.compositionSelection = { kind: "step", label: "Source design" }; this.syncCompositionInspector(); this.syncAiPanel(); return; }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "This layout could not be converted safely.";
+      this.showValidation([message]);
+      if (layoutMounted) this.setThemeStatus(message);
+      this.compositionEditor = null;
+    }
+    if (layoutMounted || isSourceAuthored(builder)) { this.contentEditor = null; this.compositionSelection = { kind: "step", label: "Source design" }; this.syncCompositionInspector(); this.syncAiPanel(); return; }
     this.contentEditor = new OnsiteContentEditor(host.shadowRoot, builder, content, {
       onChange: () => this.changed(false),
       onValidation: errors => this.showValidation(errors),

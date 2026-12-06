@@ -1,8 +1,13 @@
-import { openDockPopup } from "../fixtures/openDockPopup";
+import { closeDockPopup, openDockPopup } from "../fixtures/openDockPopup";
 import { expect, test } from "@playwright/test";
 
 const api = "http://127.0.0.1:4310";
 const host = "http://127.0.0.1:4179";
+
+test.beforeEach(async ({ context }) => {
+  // Keep dashboard telemetry and any other external assets out of the fixture.
+  await context.route(url => url.hostname !== "127.0.0.1", route => route.abort());
+});
 
 test("renders real SDK previews, edits a saved theme and preserves a published snapshot", async ({ context, page, request }) => {
   const email = `theme-studio-${Date.now()}@example.test`;
@@ -94,6 +99,15 @@ test("renders real SDK previews, edits a saved theme and preserves a published s
   await page.getByRole("button", { name: "Save template", exact: true }).click();
   await expect(page.getByText("Template saved to this site's library.")).toBeVisible();
   await page.getByRole("button", { name: "Done", exact: true }).click();
+  const ocean = draft.draftVersion.definition.design.theme.siteTheme;
+  const otherTheme = await request.post(`${base}/style-presets`, { headers, data: {
+    name: "Coral", tokens: { ...ocean, presentations: { modal: {
+      ...ocean.presentations.modal,
+      html: ocean.presentations.modal.html.replace("editorial", "coral"),
+      css: ocean.presentations.modal.css.replaceAll("editorial", "coral").replace("#007788", "#aa3300"),
+    } } },
+  } });
+  expect(otherTheme.status(), await otherTheme.text()).toBe(201);
   const session = await request.post(`${base}/experiences/${draft.id}/editor-sessions`, { headers });
   expect(session.status(), await session.text()).toBe(201);
   const editor = await context.newPage();
@@ -102,17 +116,79 @@ test("renders real SDK previews, edits a saved theme and preserves a published s
   const appearance = editor.getByRole("region", { name: "Appearance" });
   await expect(appearance.getByLabel("Theme", { exact: true })).toHaveValue("site");
   await expect(appearance.getByRole("link", { name: "Manage themes" })).toHaveAttribute("href", /\/experiences\/themes$/);
-  await appearance.getByLabel("Template").selectOption({ label: "Ocean layout" });
-  await appearance.getByRole("button", { name: "Apply layout" }).click();
-  await expect(appearance.getByRole("status").filter({ hasText: "Layout applied" })).toBeVisible();
-  await expect(editor.locator("[data-movcues-experience]").getByRole("heading", { name: "A helpful message" })).toBeVisible();
-  await appearance.getByLabel("Theme", { exact: true }).selectOption({ label: "Midnight" });
-  await expect(editor.locator("[data-movcues-experience]").getByRole("button", { name: "Got it" })).toHaveCSS("background-color", "rgb(245, 189, 104)");
-  await openDockPopup(editor, "session");
-  await editor.locator("[data-global-undo]").click();
+  const design = editor.locator("[data-movcues-experience] .editorial");
+  await expect(design.getByRole("heading", { name: "A helpful message" })).toBeVisible();
+  await expect(design.getByRole("button", { name: "Got it" })).toHaveCSS("background-color", "rgb(0, 119, 136)");
+  await closeDockPopup(editor);
+  await expect(editor.locator("[data-content-error]")).toHaveText("");
+  await expect(editor.locator("[data-movcues-composition-toolbar]")).toHaveCount(1);
+  const heading = design.getByRole("heading");
+  await heading.dblclick();
+  await expect(heading).toHaveAttribute("contenteditable", "true");
+  await heading.fill("Experience-specific heading");
+  await heading.press("Tab");
+  await expect.poll(async () => {
+    const record = await (await request.get(`${base}/experiences/${draft.id}`, { headers })).json();
+    return record.draftVersion.definition.content.heading;
+  }).toBe("Experience-specific heading");
+  const edited = await (await request.get(`${base}/experiences/${draft.id}`, { headers })).json();
+  expect(edited.draftVersion.definition.builder.html).toContain("editorial");
+  const binding = draft.draftVersion.definition.builder.projectData.movcues.actionBindings;
+  const actionId = Object.keys(binding)[0];
+  expect(edited.draftVersion.definition.builder.projectData.movcues.actionBindings).toEqual({ [actionId]: { type: binding[actionId].type } });
+  expect(edited.publishedVersion.definition.content.heading).toBe("A helpful message");
+
+  await editor.reload();
+  await expect(design.getByRole("heading", { name: "Experience-specific heading" })).toBeVisible();
   await openDockPopup(editor, "settings");
-  await expect(appearance.getByLabel("Theme", { exact: true })).toHaveValue("site");
+  await appearance.getByLabel("Theme", { exact: true }).selectOption({ label: "Coral" });
+  const coral = editor.locator("[data-movcues-experience] .coral");
+  await expect(coral.getByRole("heading", { name: "Experience-specific heading" })).toBeVisible();
+  await expect(coral.getByRole("button")).toHaveCSS("background-color", "rgb(170, 51, 0)");
+  await expect(design).toHaveCount(0);
+  await appearance.getByLabel("Theme", { exact: true }).selectOption({ label: "Midnight" });
+  await expect(design).toHaveCount(0);
+  await expect(editor.locator("[data-movcues-experience]").getByRole("heading", { name: "Experience-specific heading" })).toBeVisible();
+  await expect(editor.locator("[data-movcues-experience]").getByRole("button", { name: "Got it" })).toHaveCSS("background-color", "rgb(245, 189, 104)");
+  await appearance.getByLabel("Theme", { exact: true }).selectOption({ label: "Ocean" });
+  await expect(design.getByRole("heading", { name: "Experience-specific heading" })).toBeVisible();
+  await appearance.getByLabel("Theme", { exact: true }).selectOption("site");
+  await closeDockPopup(editor);
+  await heading.click();
+  await openDockPopup(editor, "settings");
+  await editor.getByText("Advanced text styles", { exact: true }).click();
+  await editor.locator("[data-block-color]").fill("#3256aa");
+  await editor.locator("[data-block-color]").dispatchEvent("change");
+  await expect(heading).toHaveCSS("color", "rgb(50, 86, 170)");
+  await expect.poll(async () => {
+    const record = await (await request.get(`${base}/experiences/${draft.id}`, { headers })).json();
+    return record.draftVersion.definition.builder.css;
+  }).toContain("#3256aa");
+  await editor.reload();
+  await expect(heading).toHaveCSS("color", "rgb(50, 86, 170)");
+  await expect(design.getByRole("button", { name: "Got it" })).toHaveCSS("background-color", "rgb(0, 119, 136)");
   await editor.close();
+
+  const fresh = await request.post(`${base}/experiences`, { headers, data: { kind: "widget", widgetType: "modal", builderMode: "onsite", name: "Apply a native layout", buildUrl: `${host}/tests/integration/host.html?site=${setup.site.siteId}` } });
+  expect(fresh.status(), await fresh.text()).toBe(201);
+  const freshDraft = await fresh.json();
+  const templateSession = await request.post(`${base}/experiences/${freshDraft.id}/editor-sessions`, { headers });
+  expect(templateSession.status(), await templateSession.text()).toBe(201);
+  const templateEditor = await context.newPage();
+  await templateEditor.goto((await templateSession.json()).launchUrl);
+  await openDockPopup(templateEditor, "settings");
+  const templateAppearance = templateEditor.getByRole("region", { name: "Appearance" });
+  await templateAppearance.getByLabel("Template").selectOption({ label: "Ocean layout" });
+  await templateAppearance.getByRole("button", { name: "Apply layout" }).click();
+  await expect(templateAppearance.getByRole("status").filter({ hasText: "Layout applied" })).toBeVisible();
+  await expect(templateEditor.locator("[data-movcues-experience]").getByRole("heading", { name: "A helpful message" })).toBeVisible();
+  await templateAppearance.getByLabel("Theme", { exact: true }).selectOption({ label: "Midnight" });
+  await expect(templateEditor.locator("[data-movcues-experience]").getByRole("button", { name: "Got it" })).toHaveCSS("background-color", "rgb(245, 189, 104)");
+  await openDockPopup(templateEditor, "session");
+  await templateEditor.locator("[data-global-undo]").click();
+  await openDockPopup(templateEditor, "settings");
+  await expect(templateAppearance.getByLabel("Theme", { exact: true })).toHaveValue("site");
+  await templateEditor.close();
   await page.goto("/experiences/themes");
   await page.getByLabel("Theme", { exact: true }).selectOption({ label: "Ocean" });
   await page.getByLabel("Theme actions").click();

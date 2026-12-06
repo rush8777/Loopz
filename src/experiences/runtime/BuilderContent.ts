@@ -12,13 +12,9 @@ export function mountBuilderContent(root: ShadowRoot, card: HTMLElement, builder
   if (!html || css === null) return false;
   let style = root.querySelector<HTMLStyleElement>("style[data-movcues-builder-style]");
   if (!style) { style = document.createElement("style"); style.dataset.movcuesBuilderStyle = ""; root.appendChild(style); }
-  const themeCss = presentation?.version === 1 && typeof presentation.css === "string" && themeCssIsSafe(presentation.css) ? presentation.css : "";
-  const metadata = builder.projectData.movcues as { authoringSurface?: string } | undefined;
-  const isDefaultLayout = themeCss && metadata?.authoringSurface !== "source" &&
-    builder.projectData.defaultThemeLayout === defaultThemeLayoutKey(builder.html, builder.css);
   const surface = html.find((node): node is HTMLElement => node instanceof HTMLElement && node.matches(".movcues-widget"));
-  const applied = isDefaultLayout && surface && presentation?.html && actionContext === "widget" ? applyThemeLayout(surface, presentation.html) : false;
-  style.textContent = `${css}\n${isDefaultLayout && (!presentation?.html || applied) ? themeCss : ""}\n${ISOLATION_CSS}`;
+  const resolved = resolveBuilderPresentation(builder, surface, presentation, actionContext);
+  style.textContent = builderPreviewCss(css, resolved.css, resolved.mode === "css" && isSourceBuilder(builder));
   const content = document.createElement("div");
   content.className = "builder-content";
   content.dataset.movcuesBuilderSurface = "";
@@ -39,6 +35,41 @@ export function mountBuilderContent(root: ShadowRoot, card: HTMLElement, builder
   return true;
 }
 
+export function resolveBuilderPresentation(builder: WidgetBuilderState, surface: HTMLElement | undefined, presentation: ThemePresentation | undefined, actionContext: OrdinaryButtonContext = "widget"): {
+  mode: "none" | "css" | "layout" | "incompatible"; css: string; reason?: "stylesheet" | "authored" | "layout" | "content";
+} {
+  if (!presentation) return { mode: "none", css: "" };
+  if (presentation.version !== 1 || typeof presentation.css !== "string" || !themeCssIsSafe(presentation.css)) {
+    return { mode: "incompatible", css: "", reason: "stylesheet" };
+  }
+  if (presentation.html === undefined) return { mode: "css", css: presentation.css };
+  if (isSourceBuilder(builder) || actionContext !== "widget") {
+    return { mode: "incompatible", css: "", reason: "authored" };
+  }
+  const hasTemplateStyle = builder.projectData.defaultThemeStyle !== undefined && builder.projectData.defaultThemeStyle === defaultThemeLayoutKey("", builder.css);
+  if (!hasTemplateStyle && builder.projectData.defaultThemeLayout !== defaultThemeLayoutKey(builder.html, builder.css)) {
+    return { mode: "incompatible", css: "", reason: "layout" };
+  }
+  if (!surface || !applyThemeLayout(surface, presentation.html)) {
+    return { mode: "incompatible", css: "", reason: "content" };
+  }
+  return { mode: "layout", css: presentation.css };
+}
+
+function isSourceBuilder(builder: WidgetBuilderState): boolean {
+  return (builder.projectData.movcues as { authoringSurface?: string } | undefined)?.authoringSurface === "source";
+}
+
+export function builderPreviewCss(css: string, themeCss = "", authoredSource = false): string {
+  return authoredSource && themeCss
+    ? `@layer movcues-presentation{${themeCss}}
+${css}
+${ISOLATION_CSS}`
+    : `${css}
+${themeCss}
+${ISOLATION_CSS}`;
+}
+
 function applyThemeLayout(source: HTMLElement, html: string): boolean {
   if (typeof html !== "string" || html.length > 2400) return false;
   const template = document.createElement("template");
@@ -49,20 +80,33 @@ function applyThemeLayout(source: HTMLElement, html: string): boolean {
     layout.dataset.movcuesDocumentVersion !== "1" || template.content.textContent?.trim()) return false;
   const elements = Array.from(template.content.querySelectorAll<HTMLElement>("*"));
   if (elements.length > 32 || elements.some(element => !/^(?:DIV|SECTION|HEADER|H[1-4]|P|SPAN|BR|HR)$/.test(element.tagName) ||
+    element.hasAttribute("data-movcues-content") && element === layout ||
     element.getAttributeNames().some(name => !/^(?:class|aria-hidden|data-movcues-(?:content|widget-type|document-version))$/.test(name)) ||
     element.hasAttribute("aria-hidden") && (element === layout || element.childNodes.length || element.hasAttribute("data-movcues-content")))) return false;
   const slots = ["heading", "body", "image", "primary", "secondary"] as const;
   const containers = slots.map(slot => layout.querySelectorAll<HTMLElement>(`[data-movcues-content="${slot}"]`));
   if (containers.some(nodes => nodes.length !== 1 || nodes[0].childNodes.length || !nodes[0].matches("div,span")) ||
     layout.querySelectorAll("[data-movcues-content]").length !== slots.length) return false;
-  const sources = [
-    source.querySelector('[data-movcues-content="heading"]'),
-    source.querySelector('[data-movcues-content="body"]'),
-    source.querySelector("img"),
-    ...Array.from(source.querySelectorAll("button[data-movcues-action-id]")),
+  const roles = [
+    '[data-movcues-content="heading"]',
+    '[data-movcues-content="body"]',
+    "img",
+    'button:is(.movcues-button--primary,[data-movcues-action-id="primary"])',
+    'button:is(.movcues-button--secondary,.movcues-button--outline,[data-movcues-action-id="secondary"])',
   ];
-  if (sources.length > slots.length || Array.from(source.querySelectorAll("a[href],img,button")).some(node =>
-    !sources.some(content => content === node || content?.contains(node)))) return false;
+  const matches = roles.map(selector => Array.from(source.querySelectorAll(selector)));
+  // Inline images and links stay inside their rich-text component.
+  matches[2] = matches[2].filter(image => !matches[0].concat(matches[1]).some(copy => copy.contains(image)));
+  if (matches.some(nodes => nodes.length > 1)) return false;
+  const sources = matches.map(nodes => nodes[0]);
+  const present = sources.filter(Boolean);
+  if (new Set(present).size !== present.length) return false;
+  // Lose neither arbitrary content nor actions when replacing the native layout.
+  const compatible = (element: Element): boolean => present.includes(element) || (
+    element.matches(".movcues-cell") &&
+    Array.from(element.childNodes).every(node => node instanceof Element ? compatible(node) : !node.textContent?.trim())
+  );
+  if (!Array.from(source.childNodes).every(node => node instanceof Element ? compatible(node) : !node.textContent?.trim())) return false;
   containers.forEach((nodes, index) => {
     const slot = nodes[0];
     const node = sources[index];

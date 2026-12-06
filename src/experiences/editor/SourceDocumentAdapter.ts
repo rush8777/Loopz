@@ -1,9 +1,10 @@
 import { checklistCopy, type OnsiteChecklistContext } from "../checklist/ChecklistMarkup";
 import postcss from "postcss";
-import type { ExperienceContent, SurveyQuestion, WidgetBuilderState } from "../types";
-import { cloneOnsite, compileOnsiteDocument, createBlock, emptyCell, findCell, parentCell, onsiteId, type OnsiteBlock, type OnsiteCell, type OnsiteDocument } from "../onsite/OnsiteDocument";
+import type { ExperienceContent, SurveyQuestion, WidgetBuilderState, WidgetType } from "../types";
+import { applyOnsiteDocument, cloneOnsite, compileOnsiteDocument, createBlock, emptyCell, findCell, listBlocks, onsiteDocumentFromBuilder, parentCell, onsiteId, sanitizeRichText, validateOnsiteDocument, type OnsiteBlock, type OnsiteCell, type OnsiteDocument } from "../onsite/OnsiteDocument";
 import { applySourceMarkup, sourceContext, sourceElement, validateSourceMarkup, type ReplaceMarkupOperation } from "./SourceAuthoring";
 import { sourceComponentKind } from "./SourceEditability";
+import { defaultThemeLayoutKey } from "../runtime/BuilderContentContract";
 import { SourceStyles, remapSourceSelector } from "./SourceStyles";
 
 type Options = Parameters<typeof validateSourceMarkup>[1];
@@ -320,4 +321,71 @@ export class SourceDocumentAdapter {
     if (block.type === "icon" && changed("size")) styles.set(el, "font-size", `${block.size}px`);
     if (block.type === "icon" && changed("icon")) { const compiled = this.newBlock(block, new SourceStyles("", this.root)); el.innerHTML = compiled.innerHTML; el.setAttribute("aria-label", block.icon); }
   }
+}
+
+// Use the same rendered markup the visitor sees. Stage the conversion on a copy
+// so opening Design doesn't dirty the draft or leave a half-converted widget.
+export function stageThemeSource(builder: WidgetBuilderState, content: ExperienceContent, root: HTMLElement, themeCss: string, widgetType: WidgetType): SourceSnapshot {
+  const candidate = cloneOnsite(builder), copy = cloneOnsite(content);
+  const metadata = candidate.projectData.movcues as Record<string, unknown>;
+  if (!onsiteDocumentFromBuilder(builder)) throw new Error("The theme layout is visible, but this old widget has no editable template document.");
+  metadata.authoringSurface = "source";
+  const authoredRoot = root.cloneNode(true) as HTMLElement;
+  // The renderer adds its sizing envelope to the mounted root. Store only
+  // authored markup. The editor reapplies the envelope to the live preview.
+  authoredRoot.removeAttribute("style");
+  candidate.html = authoredRoot.outerHTML;
+  candidate.css = `${builder.css}\n${themeCss}`;
+  new SourceDocumentAdapter(candidate, copy, { widgetType, guide: false });
+  candidate.projectData.themeSourceBaseline = themeSourceKey(parse(candidate.html), candidate.css);
+  return { builder: candidate, content: copy };
+}
+
+// Switching themes can carry edits to stable template blocks back into cells.
+// A locally redesigned layout or stylesheet needs its original source preserved.
+export function restoreThemeCells(builder: WidgetBuilderState, widgetType: WidgetType): SourceSnapshot | null {
+  const original = onsiteDocumentFromBuilder(builder);
+  if (!original) return null;
+  const root = parse(builder.html);
+  if (builder.projectData.themeSourceBaseline !== themeSourceKey(root, builder.css)) return null;
+  const document = cloneOnsite(original), next = cloneOnsite(builder);
+  const bindings = sourceContext(builder, false).actionBindings as ReplaceMarkupOperation["actionBindings"];
+  for (const block of listBlocks(document.root)) {
+    const node = root.querySelector<HTMLElement>(`[data-movcues-block-id="${block.id}"]`);
+    if (!node) return null;
+    if (block.type === "heading" || block.type === "text") {
+      const html = sanitizeRichText(node.innerHTML);
+      if (html !== node.innerHTML) return null;
+      block.html = html;
+    }
+    if (block.type === "image") {
+      block.src = node.getAttribute("src") ?? "";
+      block.alt = node.getAttribute("alt") ?? "";
+    }
+    if (block.type === "button") {
+      if (node.children.length) return null;
+      const id = node.dataset.movcuesActionId;
+      if (!id || !bindings[id]) return null;
+      block.label = node.textContent ?? "";
+      block.action = { id, ...bindings[id] };
+    }
+  }
+  if (!validateOnsiteDocument(document).valid) return null;
+  delete next.projectData.themeSourceBaseline;
+  const metadata = next.projectData.movcues as Record<string, unknown>;
+  delete metadata.sourceVersion;
+  delete metadata.sourceEditabilityVersion;
+  const compiled = applyOnsiteDocument(next, document, widgetType);
+  next.projectData.defaultThemeStyle = defaultThemeLayoutKey("", compiled.css);
+  return { builder: next, content: compiled.content };
+}
+
+function themeSourceKey(root: HTMLElement, css: string): number {
+  const copy = root.cloneNode(true) as HTMLElement;
+  for (const node of copy.querySelectorAll("[data-movcues-content],button[data-movcues-action-id]")) node.replaceChildren();
+  for (const image of copy.querySelectorAll("img")) {
+    image.removeAttribute("src");
+    image.removeAttribute("alt");
+  }
+  return defaultThemeLayoutKey(copy.outerHTML, css);
 }

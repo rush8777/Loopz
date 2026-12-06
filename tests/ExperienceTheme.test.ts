@@ -79,6 +79,38 @@ describe("experience visual themes", () => {
     expect(invalidCard.querySelector(".ornament")).toBeNull();
   });
 
+  it("maps actions by role, accepts changed image content and keeps extra blocks intact", () => {
+    const html = '<section class="movcues-widget" data-movcues-widget-type="modal"><div class="movcues-cell">'
+      + '<button data-movcues-action-id="secondary">Later</button><img src="https://example.com/real.jpg" alt="Actual artwork">'
+      + '<button data-movcues-action-id="primary">Continue</button></div></section>';
+    const css = ".movcues-widget{color:blue}";
+    const theme = { version: 1 as const, css: ".movcues-widget{display:grid}", html:
+      '<section class="movcues-widget" data-movcues-widget-type="modal" data-movcues-document-version="1">'
+      + ["heading", "body", "image", "primary", "secondary"].map(slot => `<div data-movcues-content="${slot}"></div>`).join("")
+      + "</section>" };
+    const builder = { version: 1 as const, html, css, projectData: { defaultThemeStyle: defaultThemeLayoutKey("", css) } };
+    const root = document.createElement("div").attachShadow({ mode: "open" });
+    const callbacks = { onPrimary: vi.fn(), onSecondary: vi.fn(), onDismiss: vi.fn() };
+    const card = document.createElement("div");
+    mountBuilderContent(root, card, builder, callbacks, false, "widget", theme);
+    expect(card.querySelector('[data-movcues-theme-slot="image"] img')?.getAttribute("alt")).toBe("Actual artwork");
+    card.querySelector<HTMLButtonElement>('[data-movcues-theme-slot="primary"] button')?.click();
+    card.querySelector<HTMLButtonElement>('[data-movcues-theme-slot="secondary"] button')?.click();
+    expect(callbacks.onPrimary).toHaveBeenCalledOnce();
+    expect(callbacks.onSecondary).toHaveBeenCalledOnce();
+
+    const customized = document.createElement("div");
+    const extraCopy = html.replace("</section>", '<p class="local-copy">Local copy</p></section>');
+    mountBuilderContent(root, customized, { ...builder, html: extraCopy }, callbacks, false, "widget", theme);
+    expect(customized.querySelector("[data-movcues-themed-presentation]")).toBeNull();
+    expect(customized.querySelector(".local-copy")?.textContent).toBe("Local copy");
+
+    const cssOnly = document.createElement("div");
+    mountBuilderContent(root, cssOnly, { ...builder, html: extraCopy }, callbacks, false, "widget", { version: 1, css: theme.css });
+    expect(cssOnly.querySelector(".local-copy")).not.toBeNull();
+    expect(root.querySelector("style")?.textContent).toContain(theme.css);
+  });
+
   it("restores template defaults by clearing only experience overrides", () => {
     const templateTokens = structuredClone(EXPERIENCE_PRESETS.soft);
     const state: VisualThemeState = {

@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { restoreThemeCells, stageThemeSource } from "../src/experiences/editor/SourceDocumentAdapter";
+import { applyOnsiteDocument, createOnsiteDocument } from "../src/experiences/onsite/OnsiteDocument";
+import { mountBuilderContent } from "../src/experiences/runtime/BuilderContent";
+import { defaultThemeLayoutKey } from "../src/experiences/runtime/BuilderContentContract";
 import { OnsiteCompositionEditor } from "../src/experiences/editor/OnsiteCompositionEditor";
 import { applySourceMarkup, sourceContext, validateSourceMarkup } from "../src/experiences/editor/SourceAuthoring";
 import fixture from "./fixtures/source-editability.json";
@@ -99,4 +103,41 @@ describe("source adapter through the existing composition editor", () => {
     for (const html of [sourceHtml.replace('data-movcues-block-id="body_block"', 'data-movcues-block-id="title_block"'), sourceHtml.replace('data-movcues-node-id="hero_node"', ""), sourceHtml.replace("<strong>something</strong>", '<button data-movcues-action-id="nested_button">Bad</button>')]) expect(validateSourceMarkup({ ...operation, html }, { widgetType: "modal", guide: false, editable: true }).length).toBeGreaterThan(0);
     expect(validateSourceMarkup({ ...operation, css: ".movcues-widget .hero{position:absolute}" }, { widgetType: "modal", guide: false, editable: true }).join(" ")).toContain("layout");
   });
+});
+
+it("opens native template content in a materialized live-editable theme", () => {
+  const builder: WidgetBuilderState = { version: 1, html: "", css: "", projectData: {} };
+  const content = { heading: "A helpful message", body: "Real copy", primaryAction: { type: "dismiss", label: "Got it" } } as const;
+  const documentState = createOnsiteDocument();
+  const heading = documentState.root.children?.[0].block;
+  if (heading?.type !== "heading") throw new Error("Missing template heading");
+  heading.html = content.heading;
+  applyOnsiteDocument(builder, documentState, "modal");
+  builder.projectData.defaultThemeStyle = defaultThemeLayoutKey("", builder.css);
+  const root = document.createElement("div").attachShadow({ mode: "open" }), card = document.createElement("article");
+  const theme = {
+    version: 1 as const,
+    html: '<section class="movcues-widget editorial" data-movcues-widget-type="modal" data-movcues-document-version="1"><div class="copy">'
+      + ["heading", "body", "primary", "secondary", "image"].map(slot => `<div data-movcues-content="${slot}"></div>`).join("") + "</div></section>",
+    css: ".movcues-widget .movcues-button--primary{background:#007788}.movcues-widget.editorial{background:linear-gradient(45deg,#dff1ea,#f7f2df);display:grid;gap:16px}",
+  };
+  const noop = () => {};
+  mountBuilderContent(root, card, builder, { onDismiss: noop, onPrimary: noop, onSecondary: noop }, false, "widget", theme);
+  const themed = card.querySelector<HTMLElement>(".editorial")!;
+  expect(themed).not.toBeNull();
+  themed.style.maxHeight = "calc(100dvh - 32px)";
+  const staged = stageThemeSource(builder, content, themed, theme.css, "modal");
+  expect(staged.builder.html).toContain('data-movcues-themed-presentation=""');
+  expect(staged.builder.html).toContain("A helpful message");
+  expect(staged.builder.html).not.toContain("style=");
+  expect(staged.builder.css).toContain("background:#007788");
+  expect(builder.html).not.toContain("editorial");
+  const contentEdit = { ...staged.builder, html: staged.builder.html.replace("A helpful message", "My <strong>edited</strong> heading") };
+  const restored = restoreThemeCells(contentEdit, "modal");
+  expect(restored?.content.heading).toBe("My edited heading");
+  expect(restored?.builder.html).toContain("My <strong>edited</strong> heading");
+  expect(restored?.builder.html).not.toContain("editorial");
+  const unsupportedCopy = { ...contentEdit, html: contentEdit.html.replace("<strong>edited</strong>", '<span class="accent">edited</span>') };
+  expect(restoreThemeCells(unsupportedCopy, "modal")).toBeNull();
+  expect(restoreThemeCells({ ...contentEdit, css: contentEdit.css + ".movcues-widget{color:red}" }, "modal")).toBeNull();
 });

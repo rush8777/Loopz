@@ -4080,7 +4080,7 @@
   }
   const BUILDER_ALLOWED_TAGS = /* @__PURE__ */ new Set(["DIV", "SECTION", "HEADER", "H1", "H2", "H3", "H4", "P", "SPAN", "BR", "BUTTON", "IMG", "HR", "LABEL", "STRONG", "EM", "U", "A", "UL", "OL", "LI"]);
   const BUILDER_SURVEY_INPUT_TAGS = /* @__PURE__ */ new Set(["INPUT", "TEXTAREA"]);
-  const BUILDER_ALLOWED_ATTRIBUTES = /* @__PURE__ */ new Set(["class", "id", "title", "role", "aria-label", "aria-live", "aria-hidden", "aria-pressed", "aria-required", "alt", "src", "href", "target", "rel", "width", "height", "type", "placeholder", "maxlength", "data-movcues-action-id", "data-movcues-content", "data-movcues-widget-type", "data-movcues-document-version", "data-movcues-node-id", "data-movcues-block-id", "data-movcues-sizing", "data-movcues-responsive-stack", "data-movcues-question-id", "data-movcues-question-type", "data-movcues-question-input", "data-movcues-option-id", "data-movcues-survey-action", "data-movcues-survey-controls", "data-movcues-survey-progress", "data-movcues-survey-progress-bar", "data-movcues-survey-step-id", "data-movcues-checklist-role", "data-movcues-checklist-item-id", "data-movcues-checklist-item-role", "data-movcues-checklist-view"]);
+  const BUILDER_ALLOWED_ATTRIBUTES = /* @__PURE__ */ new Set(["class", "id", "title", "role", "aria-label", "aria-live", "aria-hidden", "aria-pressed", "aria-required", "alt", "src", "href", "target", "rel", "width", "height", "type", "placeholder", "maxlength", "data-movcues-action-id", "data-movcues-content", "data-movcues-theme-slot", "data-movcues-themed-presentation", "data-movcues-widget-type", "data-movcues-document-version", "data-movcues-node-id", "data-movcues-block-id", "data-movcues-sizing", "data-movcues-responsive-stack", "data-movcues-question-id", "data-movcues-question-type", "data-movcues-question-input", "data-movcues-option-id", "data-movcues-survey-action", "data-movcues-survey-controls", "data-movcues-survey-progress", "data-movcues-survey-progress-bar", "data-movcues-survey-step-id", "data-movcues-checklist-role", "data-movcues-checklist-item-id", "data-movcues-checklist-item-role", "data-movcues-checklist-view"]);
   const BUILDER_BLOCKED_TAGS = /^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|FORM|INPUT|TEXTAREA|SELECT|VIDEO|AUDIO|SOURCE)$/i;
   const BUILDER_UNSAFE_CSS = /@(?:import|charset|namespace|layer|supports|keyframes)\b|expression\s*\(|javascript\s*:|behavior\s*:|-moz-binding|(?:^|[;{}])\s*(?:animation|transition)\s*:|url\s*\(/i;
   function builderImageUrlIsSafe(value) {
@@ -4919,17 +4919,21 @@
     maxDepth: 8,
     maxNodes: 120,
     containers: ["div", "section", "header"],
-    components: ["h1", "h2", "h3", "h4", "p", "span", "label", "a", "ul", "ol", "button", "img", "hr"],
+    components: ["h1", "h2", "h3", "h4", "p", "span", "label", "a", "ul", "ol", "button", "img", "hr", "br"],
     inline: ["span", "strong", "em", "u", "a", "br", "ul", "ol", "li"]
   };
   const idPattern = /^[A-Za-z][A-Za-z0-9_-]{2,63}$/;
   const layouts = new Set(SOURCE_EDITABILITY.containers);
   const components = new Set(SOURCE_EDITABILITY.components);
   const inline = new Set(SOURCE_EDITABILITY.inline);
+  function themeSlot(element) {
+    return element.tag === "span" && /^(?:heading|body|image|primary|secondary)$/.test(element.attrs["data-movcues-theme-slot"] ?? "");
+  }
   function sourceComponentKind(element) {
     const a = element.attrs, role = a["data-movcues-checklist-role"];
     if (a["data-movcues-block-id"] && element.children.some((child) => child.attrs["data-movcues-checklist-role"] || child.attrs["data-movcues-survey-controls"])) return "protected";
     if (a["data-movcues-question-id"] || "data-movcues-survey-controls" in a || a["data-movcues-checklist-item-id"] || role && !["root", "items"].includes(role)) return "protected";
+    if (themeSlot(element)) return "layout";
     if (a["data-movcues-block-id"] || !layouts.has(element.tag)) return "component";
     return "layout";
   }
@@ -4952,7 +4956,7 @@
       if (!a[required]) errors.push(`${element.tag} needs ${required} for live editing.`);
       if (kind !== "layout" && !a["data-movcues-node-id"] && !((parent == null ? void 0 : parent.attrs["data-movcues-node-id"]) && parent.children.length === 1 && sourceComponentKind(parent) === "layout")) errors.push(`Component ${a[required] ?? element.tag} needs a node ID or a dedicated layout wrapper.`);
       if (kind === "layout") {
-        if (!layouts.has(element.tag) || element.text.trim()) errors.push(`Layout ${a[required] ?? element.tag} has ambiguous mixed text; wrap text in a component.`);
+        if (!layouts.has(element.tag) && !themeSlot(element) || element.text.trim()) errors.push(`Layout ${a[required] ?? element.tag} has ambiguous mixed text; wrap text in a component.`);
         element.children.forEach((child) => visit(child, depth + 1, element));
       } else if (kind === "component") {
         if (!components.has(element.tag) && !layouts.has(element.tag)) errors.push(`Unsupported editable component: ${element.tag}.`);
@@ -5023,6 +5027,7 @@
     }
     return [...new Set(errors)];
   }
+  const decorativePseudo = /::(?:before|after)\s*$/;
   function sourceEditingCssErrors(css) {
     let root2;
     try {
@@ -5039,13 +5044,15 @@
       if (((_a = rule2.parent) == null ? void 0 : _a.type) === "rule") errors.push("Nested CSS rules are not supported by live editing.");
       for (const selector2 of rule2.selectors) {
         if (!/^\.movcues-widget(?:\b|[.#:[>+~\s])/.test(selector2.trim())) errors.push(`Unscoped selector: ${selector2}`);
-        if (selector2.includes("::") || /#[A-Za-z_-]/.test(selector2) || selector2.length > 512) errors.push(`Editable selectors must use classes/attributes, without IDs or pseudo-elements: ${selector2}`);
+        if (selector2.replace(decorativePseudo, "").includes("::") || /#[A-Za-z_-]/.test(selector2) || selector2.length > 512) errors.push(`Editable selectors must use classes/attributes, without IDs or unsupported pseudo-elements: ${selector2}`);
       }
     });
     root2.walkDecls((decl) => {
+      var _a;
       const property2 = decl.prop.toLowerCase(), value = decl.value.trim().toLowerCase();
       if (/^(?:animation|transition)(?:-|$)/.test(property2) || ["behavior", "-moz-binding"].includes(property2) || /expression\s*\(|javascript\s*:|url\s*\(/i.test(value)) errors.push(`Unsafe or unsupported CSS declaration: ${property2}`);
-      if (property2 === "position" && /^(absolute|fixed)$/.test(value) || property2 === "order" && value !== "0" || property2 === "flex-direction" && value.includes("reverse") || property2 === "grid-auto-flow" && value.includes("dense") || property2 === "content" && !["normal", "none"].includes(value)) errors.push(`Visual ordering/layout is not supported for live editing: ${property2}: ${value}`);
+      const emptyDecoration = ((_a = decl.parent) == null ? void 0 : _a.type) === "rule" && decl.parent.selectors.every((selector2) => decorativePseudo.test(selector2)) && /^(?:""|'')$/.test(value);
+      if (property2 === "position" && /^(absolute|fixed)$/.test(value) || property2 === "order" && value !== "0" || property2 === "flex-direction" && value.includes("reverse") || property2 === "grid-auto-flow" && value.includes("dense") || property2 === "content" && !["normal", "none"].includes(value) && !emptyDecoration) errors.push(`Visual ordering/layout is not supported for live editing: ${property2}: ${value}`);
     });
     return [...new Set(errors)];
   }
@@ -5923,6 +5930,140 @@
       return this.canRedo() ? structuredClone(this.entries[++this.index].value) : void 0;
     }
   }
+  const controlNames = {
+    primaryButton: "primary",
+    secondaryButton: "secondary",
+    input: "input",
+    selection: "selection",
+    progress: "progress",
+    closeButton: "close",
+    checklistItem: "checklist-item",
+    navigation: "navigation",
+    validation: "validation"
+  };
+  const glassFinish = "linear-gradient(153deg, color-mix(in srgb, white 24%, var(--movcues-bg)), transparent 58%), linear-gradient(0deg, color-mix(in srgb, #94bcff 35%, var(--movcues-bg)), transparent 80%)";
+  function setVariable(element, name, value, unit = "") {
+    if (value !== void 0) element.style.setProperty(`--movcues-${name}`, `${value}${unit}`);
+  }
+  function applyThemeStyles(element, design, checklist = false) {
+    var _a;
+    const { background, foreground, primary, spacing, siteTheme } = design.theme;
+    setVariable(element, "bg", background);
+    setVariable(element, "fg", foreground);
+    setVariable(element, "primary", primary);
+    setVariable(element, "theme-spacing", spacing, "px");
+    if ((siteTheme == null ? void 0 : siteTheme.version) === 2 && siteTheme.surfaceFinish === "glass") {
+      element.dataset.movcuesSurfaceFinish = "glass";
+      setVariable(element, "surface-finish", glassFinish);
+    } else if (element.dataset.movcuesSurfaceFinish) {
+      delete element.dataset.movcuesSurfaceFinish;
+      element.style.removeProperty("--movcues-surface-finish");
+    }
+    if (!siteTheme) return;
+    const { colors, typography, radii, shadows } = siteTheme;
+    setVariable(element, "surface", colors.surface);
+    setVariable(element, "muted", colors.mutedText);
+    setVariable(element, "border", colors.border);
+    setVariable(element, "primary-fg", colors.primaryForeground);
+    setVariable(element, "font-body", typography.bodyFontFamily);
+    setVariable(element, "font-heading", typography.headingFontFamily);
+    setVariable(element, "theme-radius", radii.lg, "px");
+    setVariable(element, "button-radius", radii.md, "px");
+    const { x: x2, y, blur, spread, color } = shadows.md;
+    setVariable(element, "theme-shadow", `${x2}px ${y}px ${blur}px ${spread}px ${color}`);
+    if (!checklist || siteTheme.version === 2) {
+      setVariable(element, "font-body-size", typography.bodyFontSize, "px");
+      setVariable(element, "font-heading-size", typography.headingFontSize, "px");
+      setVariable(element, "font-body-weight", typography.bodyFontWeight);
+      setVariable(element, "font-heading-weight", typography.headingFontWeight);
+      setVariable(element, "font-body-line-height", typography.bodyLineHeight);
+      setVariable(element, "font-heading-line-height", typography.headingLineHeight);
+    }
+    if (siteTheme.version !== 2) return;
+    element.dataset.movcuesTheme = "2";
+    setVariable(element, "survey-body-size", typography.bodyFontSize, "px");
+    if (siteTheme.motion === "off") element.dataset.movcuesMotion = "off";
+    setVariable(element, "focus", siteTheme.focusColor ?? colors.primary);
+    if (siteTheme.width !== void 0) {
+      element.dataset.movcuesThemedWidth = "";
+      setVariable(element, "theme-width", siteTheme.width, "px");
+    }
+    for (const control of Object.keys(controlNames)) {
+      const settings = (_a = siteTheme.shared) == null ? void 0 : _a[control];
+      if (!settings) continue;
+      const name = controlNames[control];
+      setVariable(element, `${name}-radius`, settings.radius, "px");
+      setVariable(element, `${name}-height`, settings.minHeight, "px");
+      setVariable(element, `${name}-bg`, settings.background);
+      setVariable(element, name === "primary" ? "primary-fg" : `${name}-fg`, settings.foreground);
+    }
+  }
+  function mountThemePresentation(surface, root2, presentation, authoredSource = false) {
+    if ((presentation == null ? void 0 : presentation.version) !== 1 || presentation.html !== void 0 || typeof presentation.css !== "string" || !themeCssIsSafe(presentation.css)) return;
+    surface.classList.add("movcues-widget");
+    const style = document.createElement("style");
+    style.textContent = `${authoredSource ? `@layer movcues-presentation{${presentation.css}}` : presentation.css}
+.movcues-widget[hidden],.movcues-widget [hidden]{display:none!important}`;
+    root2.append(style);
+  }
+  function styleRuntimeClose(button, theme) {
+    var _a;
+    const control = (theme == null ? void 0 : theme.version) === 2 ? (_a = theme.shared) == null ? void 0 : _a.closeButton : void 0;
+    if ((theme == null ? void 0 : theme.version) !== 2) return;
+    button.style.minHeight = `${(control == null ? void 0 : control.minHeight) ?? 24}px`;
+    button.style.minWidth = button.style.minHeight;
+    button.style.borderRadius = `${(control == null ? void 0 : control.radius) ?? 7}px`;
+    button.style.background = (control == null ? void 0 : control.background) ?? "transparent";
+    button.style.color = (control == null ? void 0 : control.foreground) ?? theme.colors.text;
+  }
+  const THEME_RUNTIME_CSS = `
+  .card[data-movcues-theme="2"]:not(.builder-card) {
+    padding:var(--movcues-theme-spacing,18px);border-radius:var(--movcues-theme-radius);border-color:var(--movcues-border);
+    box-shadow:var(--movcues-theme-shadow);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
+  }
+  .card[data-movcues-surface-finish="glass"]:not(.builder-card),
+  .card[data-movcues-surface-finish="glass"] .builder-content > .movcues-widget,
+  .movcues-widget[data-movcues-surface-finish="glass"] {
+    background-image:var(--movcues-surface-finish);
+  }
+  [data-movcues-theme="2"] .legacy-content h2,
+  .movcues-widget[data-movcues-theme="2"] :is([data-movcues-checklist-role="title"],[data-movcues-checklist-role="completion-title"]){
+    font:var(--movcues-font-heading-weight) var(--movcues-font-heading-size)/var(--movcues-font-heading-line-height) var(--movcues-font-heading);
+  }
+  .movcues-widget[data-movcues-theme="2"] :is([data-movcues-checklist-role="description"],[data-movcues-checklist-role="completion-description"]){
+    font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
+  }
+  .card[data-movcues-theme="2"] :is(.legacy-content,.builder-content) {overflow-wrap:anywhere}
+  .card[data-movcues-theme="2"]:not(.banner) .builder-content > .movcues-widget {max-height:calc(100dvh - 32px);overflow:auto;scrollbar-width:thin}
+  :where([data-movcues-theme="2"]) :is(button,input,textarea,select,[tabindex]):focus-visible {
+    outline:2px solid var(--movcues-focus);outline-offset:2px;
+  }
+  :where([data-movcues-theme="2"]) .legacy-content .primary {min-height:var(--movcues-primary-height,32px);border-radius:var(--movcues-primary-radius,var(--movcues-button-radius));background:var(--movcues-primary-bg,var(--movcues-primary));color:var(--movcues-primary-fg)}
+  :where([data-movcues-theme="2"]) .legacy-content .secondary {min-height:var(--movcues-secondary-height,32px);border-radius:var(--movcues-secondary-radius,var(--movcues-button-radius));background:var(--movcues-secondary-bg,transparent);color:var(--movcues-secondary-fg,inherit)}
+  .card[data-movcues-theme="2"] > footer .secondary {
+    min-height:var(--movcues-navigation-height,36px);border-radius:var(--movcues-navigation-radius,var(--movcues-button-radius));border-color:var(--movcues-border);
+    background:var(--movcues-navigation-bg,var(--movcues-surface));color:var(--movcues-navigation-fg,var(--movcues-fg));
+  }
+  .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-track {
+    height:var(--movcues-progress-height,4px);border-radius:var(--movcues-progress-radius,4px);background:var(--movcues-progress-bg,var(--movcues-border));
+  }
+  .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-fill {
+    background:var(--movcues-progress-fg,var(--movcues-primary));
+  }
+  .movcues-widget:where([data-movcues-theme="2"]) .movcues-checklist__item {
+    min-height:var(--movcues-checklist-item-height,36px);border-radius:var(--movcues-checklist-item-radius,var(--movcues-button-radius));
+    background:var(--movcues-checklist-item-bg,var(--movcues-surface));color:var(--movcues-checklist-item-fg,var(--movcues-fg));
+  }
+  .movcues-widget[data-movcues-themed-width]:where(:not(:has([data-movcues-checklist-view="launcher"].is-active))) {
+    min-width:0;width:var(--movcues-theme-width,360px);
+  }
+  .movcues-widget[data-movcues-theme="2"] [data-movcues-checklist-role="dismiss"] {
+    min-height:var(--movcues-close-height,24px);border-radius:var(--movcues-close-radius,var(--movcues-button-radius));
+    background:var(--movcues-close-bg,transparent);color:var(--movcues-close-fg,var(--movcues-fg));
+  }
+  [data-movcues-motion="off"] *,[data-movcues-motion="off"]::after {animation:none!important;transition:none!important}
+  @media(prefers-reduced-motion:reduce){[data-movcues-theme="2"] *,[data-movcues-theme="2"]::after{animation:none!important;transition:none!important}}
+`;
   const MINIMAL_CHECKLIST_CSS = `
   .movcues-checklist--minimal-layout {
     padding:var(--movcues-theme-spacing,20px);
@@ -6033,140 +6174,6 @@
       track.setAttribute("aria-valuenow", String(completed));
     }
   }
-  const controlNames = {
-    primaryButton: "primary",
-    secondaryButton: "secondary",
-    input: "input",
-    selection: "selection",
-    progress: "progress",
-    closeButton: "close",
-    checklistItem: "checklist-item",
-    navigation: "navigation",
-    validation: "validation"
-  };
-  const glassFinish = "linear-gradient(153deg, color-mix(in srgb, white 24%, var(--movcues-bg)), transparent 58%), linear-gradient(0deg, color-mix(in srgb, #94bcff 35%, var(--movcues-bg)), transparent 80%)";
-  function setVariable(element, name, value, unit = "") {
-    if (value !== void 0) element.style.setProperty(`--movcues-${name}`, `${value}${unit}`);
-  }
-  function applyThemeStyles(element, design, checklist = false) {
-    var _a;
-    const { background, foreground, primary, spacing, siteTheme } = design.theme;
-    setVariable(element, "bg", background);
-    setVariable(element, "fg", foreground);
-    setVariable(element, "primary", primary);
-    setVariable(element, "theme-spacing", spacing, "px");
-    if ((siteTheme == null ? void 0 : siteTheme.version) === 2 && siteTheme.surfaceFinish === "glass") {
-      element.dataset.movcuesSurfaceFinish = "glass";
-      setVariable(element, "surface-finish", glassFinish);
-    } else if (element.dataset.movcuesSurfaceFinish) {
-      delete element.dataset.movcuesSurfaceFinish;
-      element.style.removeProperty("--movcues-surface-finish");
-    }
-    if (!siteTheme) return;
-    const { colors, typography, radii, shadows } = siteTheme;
-    setVariable(element, "surface", colors.surface);
-    setVariable(element, "muted", colors.mutedText);
-    setVariable(element, "border", colors.border);
-    setVariable(element, "primary-fg", colors.primaryForeground);
-    setVariable(element, "font-body", typography.bodyFontFamily);
-    setVariable(element, "font-heading", typography.headingFontFamily);
-    setVariable(element, "theme-radius", radii.lg, "px");
-    setVariable(element, "button-radius", radii.md, "px");
-    const { x: x2, y, blur, spread, color } = shadows.md;
-    setVariable(element, "theme-shadow", `${x2}px ${y}px ${blur}px ${spread}px ${color}`);
-    if (!checklist || siteTheme.version === 2) {
-      setVariable(element, "font-body-size", typography.bodyFontSize, "px");
-      setVariable(element, "font-heading-size", typography.headingFontSize, "px");
-      setVariable(element, "font-body-weight", typography.bodyFontWeight);
-      setVariable(element, "font-heading-weight", typography.headingFontWeight);
-      setVariable(element, "font-body-line-height", typography.bodyLineHeight);
-      setVariable(element, "font-heading-line-height", typography.headingLineHeight);
-    }
-    if (siteTheme.version !== 2) return;
-    element.dataset.movcuesTheme = "2";
-    setVariable(element, "survey-body-size", typography.bodyFontSize, "px");
-    if (siteTheme.motion === "off") element.dataset.movcuesMotion = "off";
-    setVariable(element, "focus", siteTheme.focusColor ?? colors.primary);
-    if (siteTheme.width !== void 0) {
-      element.dataset.movcuesThemedWidth = "";
-      setVariable(element, "theme-width", siteTheme.width, "px");
-    }
-    for (const control of Object.keys(controlNames)) {
-      const settings = (_a = siteTheme.shared) == null ? void 0 : _a[control];
-      if (!settings) continue;
-      const name = controlNames[control];
-      setVariable(element, `${name}-radius`, settings.radius, "px");
-      setVariable(element, `${name}-height`, settings.minHeight, "px");
-      setVariable(element, `${name}-bg`, settings.background);
-      setVariable(element, name === "primary" ? "primary-fg" : `${name}-fg`, settings.foreground);
-    }
-  }
-  function mountThemePresentation(surface, root2, presentation) {
-    if ((presentation == null ? void 0 : presentation.version) !== 1 || presentation.html !== void 0 || typeof presentation.css !== "string" || !themeCssIsSafe(presentation.css)) return;
-    surface.classList.add("movcues-widget");
-    const style = document.createElement("style");
-    style.textContent = `${presentation.css}
-.movcues-widget[hidden],.movcues-widget [hidden]{display:none!important}`;
-    root2.append(style);
-  }
-  function styleRuntimeClose(button, theme) {
-    var _a;
-    const control = (theme == null ? void 0 : theme.version) === 2 ? (_a = theme.shared) == null ? void 0 : _a.closeButton : void 0;
-    if ((theme == null ? void 0 : theme.version) !== 2) return;
-    button.style.minHeight = `${(control == null ? void 0 : control.minHeight) ?? 24}px`;
-    button.style.minWidth = button.style.minHeight;
-    button.style.borderRadius = `${(control == null ? void 0 : control.radius) ?? 7}px`;
-    button.style.background = (control == null ? void 0 : control.background) ?? "transparent";
-    button.style.color = (control == null ? void 0 : control.foreground) ?? theme.colors.text;
-  }
-  const THEME_RUNTIME_CSS = `
-  .card[data-movcues-theme="2"]:not(.builder-card) {
-    padding:var(--movcues-theme-spacing,18px);border-radius:var(--movcues-theme-radius);border-color:var(--movcues-border);
-    box-shadow:var(--movcues-theme-shadow);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
-  }
-  .card[data-movcues-surface-finish="glass"]:not(.builder-card),
-  .card[data-movcues-surface-finish="glass"] .builder-content > .movcues-widget,
-  .movcues-widget[data-movcues-surface-finish="glass"] {
-    background-image:var(--movcues-surface-finish);
-  }
-  [data-movcues-theme="2"] .legacy-content h2,
-  .movcues-widget[data-movcues-theme="2"] :is([data-movcues-checklist-role="title"],[data-movcues-checklist-role="completion-title"]){
-    font:var(--movcues-font-heading-weight) var(--movcues-font-heading-size)/var(--movcues-font-heading-line-height) var(--movcues-font-heading);
-  }
-  .movcues-widget[data-movcues-theme="2"] :is([data-movcues-checklist-role="description"],[data-movcues-checklist-role="completion-description"]){
-    font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
-  }
-  .card[data-movcues-theme="2"] :is(.legacy-content,.builder-content) {overflow-wrap:anywhere}
-  .card[data-movcues-theme="2"]:not(.banner) .builder-content > .movcues-widget {max-height:calc(100dvh - 32px);overflow:auto;scrollbar-width:thin}
-  :where([data-movcues-theme="2"]) :is(button,input,textarea,select,[tabindex]):focus-visible {
-    outline:2px solid var(--movcues-focus);outline-offset:2px;
-  }
-  :where([data-movcues-theme="2"]) .legacy-content .primary {min-height:var(--movcues-primary-height,32px);border-radius:var(--movcues-primary-radius,var(--movcues-button-radius));background:var(--movcues-primary-bg,var(--movcues-primary));color:var(--movcues-primary-fg)}
-  :where([data-movcues-theme="2"]) .legacy-content .secondary {min-height:var(--movcues-secondary-height,32px);border-radius:var(--movcues-secondary-radius,var(--movcues-button-radius));background:var(--movcues-secondary-bg,transparent);color:var(--movcues-secondary-fg,inherit)}
-  .card[data-movcues-theme="2"] > footer .secondary {
-    min-height:var(--movcues-navigation-height,36px);border-radius:var(--movcues-navigation-radius,var(--movcues-button-radius));border-color:var(--movcues-border);
-    background:var(--movcues-navigation-bg,var(--movcues-surface));color:var(--movcues-navigation-fg,var(--movcues-fg));
-  }
-  .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-track {
-    height:var(--movcues-progress-height,4px);border-radius:var(--movcues-progress-radius,4px);background:var(--movcues-progress-bg,var(--movcues-border));
-  }
-  .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-fill {
-    background:var(--movcues-progress-fg,var(--movcues-primary));
-  }
-  .movcues-widget:where([data-movcues-theme="2"]) .movcues-checklist__item {
-    min-height:var(--movcues-checklist-item-height,36px);border-radius:var(--movcues-checklist-item-radius,var(--movcues-button-radius));
-    background:var(--movcues-checklist-item-bg,var(--movcues-surface));color:var(--movcues-checklist-item-fg,var(--movcues-fg));
-  }
-  .movcues-widget[data-movcues-themed-width]:where(:not(:has([data-movcues-checklist-view="launcher"].is-active))) {
-    min-width:0;width:var(--movcues-theme-width,360px);
-  }
-  .movcues-widget[data-movcues-theme="2"] [data-movcues-checklist-role="dismiss"] {
-    min-height:var(--movcues-close-height,24px);border-radius:var(--movcues-close-radius,var(--movcues-button-radius));
-    background:var(--movcues-close-bg,transparent);color:var(--movcues-close-fg,var(--movcues-fg));
-  }
-  [data-movcues-motion="off"] *,[data-movcues-motion="off"]::after {animation:none!important;transition:none!important}
-  @media(prefers-reduced-motion:reduce){[data-movcues-theme="2"] *,[data-movcues-theme="2"]::after{animation:none!important;transition:none!important}}
-`;
   function mountBuilderContent(root2, card, builder, callbacks, allowSurveyInputs = false, actionContext = "widget", presentation) {
     const html = sanitizeBuilderHtml(builder.html, allowSurveyInputs);
     const css = safeBuilderCss(builder.css);
@@ -6177,14 +6184,9 @@
       style.dataset.movcuesBuilderStyle = "";
       root2.appendChild(style);
     }
-    const themeCss = (presentation == null ? void 0 : presentation.version) === 1 && typeof presentation.css === "string" && themeCssIsSafe(presentation.css) ? presentation.css : "";
-    const metadata = builder.projectData.movcues;
-    const isDefaultLayout = themeCss && (metadata == null ? void 0 : metadata.authoringSurface) !== "source" && builder.projectData.defaultThemeLayout === defaultThemeLayoutKey(builder.html, builder.css);
     const surface = html.find((node2) => node2 instanceof HTMLElement && node2.matches(".movcues-widget"));
-    const applied = isDefaultLayout && surface && (presentation == null ? void 0 : presentation.html) && actionContext === "widget" ? applyThemeLayout(surface, presentation.html) : false;
-    style.textContent = `${css}
-${isDefaultLayout && (!(presentation == null ? void 0 : presentation.html) || applied) ? themeCss : ""}
-${ISOLATION_CSS}`;
+    const resolved = resolveBuilderPresentation(builder, surface, presentation, actionContext);
+    style.textContent = builderPreviewCss(css, resolved.css, resolved.mode === "css" && isSourceBuilder(builder));
     const content = document.createElement("div");
     content.className = "builder-content";
     content.dataset.movcuesBuilderSurface = "";
@@ -6205,6 +6207,35 @@ ${ISOLATION_CSS}`;
     });
     return true;
   }
+  function resolveBuilderPresentation(builder, surface, presentation, actionContext = "widget") {
+    if (!presentation) return { mode: "none", css: "" };
+    if (presentation.version !== 1 || typeof presentation.css !== "string" || !themeCssIsSafe(presentation.css)) {
+      return { mode: "incompatible", css: "", reason: "stylesheet" };
+    }
+    if (presentation.html === void 0) return { mode: "css", css: presentation.css };
+    if (isSourceBuilder(builder) || actionContext !== "widget") {
+      return { mode: "incompatible", css: "", reason: "authored" };
+    }
+    const hasTemplateStyle = builder.projectData.defaultThemeStyle !== void 0 && builder.projectData.defaultThemeStyle === defaultThemeLayoutKey("", builder.css);
+    if (!hasTemplateStyle && builder.projectData.defaultThemeLayout !== defaultThemeLayoutKey(builder.html, builder.css)) {
+      return { mode: "incompatible", css: "", reason: "layout" };
+    }
+    if (!surface || !applyThemeLayout(surface, presentation.html)) {
+      return { mode: "incompatible", css: "", reason: "content" };
+    }
+    return { mode: "layout", css: presentation.css };
+  }
+  function isSourceBuilder(builder) {
+    var _a;
+    return ((_a = builder.projectData.movcues) == null ? void 0 : _a.authoringSurface) === "source";
+  }
+  function builderPreviewCss(css, themeCss = "", authoredSource = false) {
+    return authoredSource && themeCss ? `@layer movcues-presentation{${themeCss}}
+${css}
+${ISOLATION_CSS}` : `${css}
+${themeCss}
+${ISOLATION_CSS}`;
+  }
   function applyThemeLayout(source, html) {
     var _a;
     if (typeof html !== "string" || html.length > 2400) return false;
@@ -6213,17 +6244,31 @@ ${ISOLATION_CSS}`;
     const layout = template.content.firstElementChild;
     if (!(layout instanceof HTMLElement) || template.content.childElementCount !== 1 || !layout.matches(".movcues-widget") || layout.dataset.movcuesWidgetType !== source.dataset.movcuesWidgetType || layout.dataset.movcuesDocumentVersion !== "1" || ((_a = template.content.textContent) == null ? void 0 : _a.trim())) return false;
     const elements = Array.from(template.content.querySelectorAll("*"));
-    if (elements.length > 32 || elements.some((element) => !/^(?:DIV|SECTION|HEADER|H[1-4]|P|SPAN|BR|HR)$/.test(element.tagName) || element.getAttributeNames().some((name) => !/^(?:class|aria-hidden|data-movcues-(?:content|widget-type|document-version))$/.test(name)) || element.hasAttribute("aria-hidden") && (element === layout || element.childNodes.length || element.hasAttribute("data-movcues-content")))) return false;
+    if (elements.length > 32 || elements.some((element) => !/^(?:DIV|SECTION|HEADER|H[1-4]|P|SPAN|BR|HR)$/.test(element.tagName) || element.hasAttribute("data-movcues-content") && element === layout || element.getAttributeNames().some((name) => !/^(?:class|aria-hidden|data-movcues-(?:content|widget-type|document-version))$/.test(name)) || element.hasAttribute("aria-hidden") && (element === layout || element.childNodes.length || element.hasAttribute("data-movcues-content")))) return false;
     const slots = ["heading", "body", "image", "primary", "secondary"];
     const containers = slots.map((slot) => layout.querySelectorAll(`[data-movcues-content="${slot}"]`));
     if (containers.some((nodes) => nodes.length !== 1 || nodes[0].childNodes.length || !nodes[0].matches("div,span")) || layout.querySelectorAll("[data-movcues-content]").length !== slots.length) return false;
-    const sources = [
-      source.querySelector('[data-movcues-content="heading"]'),
-      source.querySelector('[data-movcues-content="body"]'),
-      source.querySelector("img"),
-      ...Array.from(source.querySelectorAll("button[data-movcues-action-id]"))
+    const roles = [
+      '[data-movcues-content="heading"]',
+      '[data-movcues-content="body"]',
+      "img",
+      'button:is(.movcues-button--primary,[data-movcues-action-id="primary"])',
+      'button:is(.movcues-button--secondary,.movcues-button--outline,[data-movcues-action-id="secondary"])'
     ];
-    if (sources.length > slots.length || Array.from(source.querySelectorAll("a[href],img,button")).some((node2) => !sources.some((content) => content === node2 || (content == null ? void 0 : content.contains(node2))))) return false;
+    const matches = roles.map((selector2) => Array.from(source.querySelectorAll(selector2)));
+    matches[2] = matches[2].filter((image) => !matches[0].concat(matches[1]).some((copy) => copy.contains(image)));
+    if (matches.some((nodes) => nodes.length > 1)) return false;
+    const sources = matches.map((nodes) => nodes[0]);
+    const present = sources.filter(Boolean);
+    if (new Set(present).size !== present.length) return false;
+    const compatible = (element) => present.includes(element) || element.matches(".movcues-cell") && Array.from(element.childNodes).every((node2) => {
+      var _a2;
+      return node2 instanceof Element ? compatible(node2) : !((_a2 = node2.textContent) == null ? void 0 : _a2.trim());
+    });
+    if (!Array.from(source.childNodes).every((node2) => {
+      var _a2;
+      return node2 instanceof Element ? compatible(node2) : !((_a2 = node2.textContent) == null ? void 0 : _a2.trim());
+    })) return false;
     containers.forEach((nodes, index) => {
       const slot = nodes[0];
       const node2 = sources[index];
@@ -6435,7 +6480,7 @@ ${ISOLATION_CSS}`;
       this.host = null;
     }
     render(checklist, callbacks, forceLauncher = false) {
-      var _a, _b, _c;
+      var _a, _b, _c, _d;
       this.destroy();
       const nodes = sanitizeBuilderHtml(checklist.definition.builder.html);
       const css = safeBuilderCss(checklist.definition.builder.css);
@@ -6465,8 +6510,8 @@ ${ISOLATION_CSS}`;
       const design = checklist.definition.design;
       if (design) {
         applyThemeStyles(authoredRoot, design, true);
-        const source = checklist.definition.builder.projectData.movcues;
-        if ((source == null ? void 0 : source.authoringSurface) !== "source") mountThemePresentation(authoredRoot, root2, (_b = (_a = design.theme.siteTheme) == null ? void 0 : _a.presentations) == null ? void 0 : _b.checklist);
+        const localSource = ((_a = checklist.definition.builder.projectData.movcues) == null ? void 0 : _a.authoringSurface) === "source";
+        mountThemePresentation(authoredRoot, root2, (_c = (_b = design.theme.siteTheme) == null ? void 0 : _b.presentations) == null ? void 0 : _c.checklist, localSource);
       }
       const requiredRoles = ["title", "description", "progress", "items", "launcher-label", "remaining-count", "completion-title", "completion-description", "completion-acknowledge"];
       const requiredViews = ["expanded", "launcher", "completion"];
@@ -6522,7 +6567,7 @@ ${ISOLATION_CSS}`;
       if (minimal && launcher && launcher.tagName !== "BUTTON") {
         launcher.setAttribute("role", "button");
         launcher.tabIndex = 0;
-        (_c = launcher.querySelector(".movcues-icon")) == null ? void 0 : _c.setAttribute("aria-hidden", "true");
+        (_d = launcher.querySelector(".movcues-icon")) == null ? void 0 : _d.setAttribute("aria-hidden", "true");
         launcher.addEventListener("keydown", (event) => {
           if (event.target !== launcher || event.key !== "Enter" && event.key !== " ") return;
           event.preventDefault();
@@ -6775,7 +6820,10 @@ ${ISOLATION_CSS}`;
       });
       const checklist = root2.querySelector('[data-movcues-checklist-role="root"]');
       const completed = this.definition.items.filter((item) => this.sample.get(item.id) === "completed").length;
-      if (checklist) setChecklistProgress(checklist, completed, this.definition.items.length);
+      if (checklist) {
+        if (this.definition.design) applyThemeStyles(checklist, this.definition.design, true);
+        setChecklistProgress(checklist, completed, this.definition.items.length);
+      }
       root2.querySelectorAll("[data-movcues-checklist-role=dismiss]").forEach((node2) => node2.hidden = !this.definition.behavior.dismissible);
       const count = root2.querySelector("[data-movcues-checklist-role=remaining-count]");
       if (count) count.textContent = this.definition.behavior.showRemainingCount ? String(this.definition.items.length) : "";
@@ -8379,6 +8427,493 @@ ${ISOLATION_CSS}`;
   .banner{max-width:none;border-radius:0!important}.banner[data-display-mode=overlay]{left:0;right:0;width:auto!important}.banner[data-display-mode=overlay][data-position=top]{top:0}.banner[data-display-mode=overlay][data-position=bottom]{bottom:0}.banner[data-display-mode=inline]{position:relative;inset:auto;width:100%!important;max-width:none}.banner.builder-card{display:block}.banner .builder-content{width:100%;max-width:100%}.banner:not(.builder-card) .legacy-content{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:center}.banner:not(.builder-card) h2,.banner:not(.builder-card) p{grid-column:1}.banner:not(.builder-card) footer{grid-column:2;grid-row:1/span 2;margin:0;padding-right:24px}
   .hotspot{pointer-events:auto;position:fixed;width:18px;height:18px;padding:0;border:3px solid #fff;border-radius:50%;background:var(--movcues-hotspot);box-shadow:0 1px 5px rgba(0,0,0,.35);color:#fff;font:700 12px/12px ui-sans-serif,system-ui,sans-serif}.hotspot[data-style=pulse]::after{content:"";position:absolute;inset:-7px;border:2px solid var(--movcues-hotspot);border-radius:50%;animation:movcues-pulse 1.8s ease-out infinite}.hotspot[data-style=dot]{width:14px;height:14px}.hotspot[data-style=question]{width:22px;height:22px}@keyframes movcues-pulse{0%{transform:scale(.65);opacity:.85}100%{transform:scale(1.45);opacity:0}}@media(prefers-reduced-motion:reduce){.hotspot::after{animation:none}}
 `;
+  const cells = (cell) => [cell, ...(cell.children ?? []).flatMap(cells)];
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const parse = (html) => {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    const root2 = template.content.firstElementChild;
+    if (!(root2 instanceof HTMLElement)) throw new Error("Source has no widget root.");
+    return root2;
+  };
+  class SourceDocumentAdapter {
+    constructor(builder, content, options) {
+      this.builder = builder;
+      this.content = content;
+      this.options = options;
+      this.duplicates = /* @__PURE__ */ new Map();
+      this.pendingHtml = /* @__PURE__ */ new Map();
+      this.root = parse(builder.html);
+      const metadata = builder.projectData.movcues;
+      this.upgraded = metadata.sourceEditabilityVersion !== 1;
+      if (this.upgraded) {
+        const previous = this.root.cloneNode(true);
+        this.addLegacyIdentities(this.root);
+        const before = [previous, ...Array.from(previous.querySelectorAll("*"))], after = [this.root, ...Array.from(this.root.querySelectorAll("*"))];
+        postcss$1.parse(builder.css).walkRules((rule2) => {
+          for (const selector2 of rule2.selectors) if (before.some((element, index) => element.matches(selector2) !== after[index].matches(selector2))) throw new Error("Editing identities would change this legacy design's CSS selectors. Its original source is preserved.");
+        });
+      }
+      const errors = validateSourceMarkup(this.operation(this.root.outerHTML), { ...options, editable: true });
+      if (errors.length) throw new Error(`This source design cannot be edited safely: ${errors.join(" ")} Its original source is preserved.`);
+      if (this.upgraded) applySourceMarkup(builder, content, this.operation(this.root.outerHTML), options);
+      this.view = this.project();
+    }
+    setContracts(questions, items) {
+      if (questions) this.options.survey = { questions };
+      if (items) this.options.checklist = { items };
+    }
+    getDocument() {
+      return cloneOnsite(this.view);
+    }
+    snapshot() {
+      return { builder: cloneOnsite(this.builder), content: cloneOnsite(this.content) };
+    }
+    restore(snapshot, view) {
+      Object.assign(this.builder, cloneOnsite(snapshot.builder));
+      Object.assign(this.content, cloneOnsite(snapshot.content));
+      this.root = parse(this.builder.html);
+      this.view = cloneOnsite(view);
+      this.duplicates.clear();
+      this.pendingHtml.clear();
+    }
+    captureButtonHtml(blockId, html) {
+      this.pendingHtml.set(blockId, html);
+    }
+    refresh() {
+      this.root = parse(this.builder.html);
+      this.view = this.project();
+    }
+    synchronizeQuestion(next, current, questions) {
+      const options = (question) => "options" in question ? question.options.map((option) => option.id) : question.type === "rating" ? [question.min, question.max] : [];
+      if (next.id !== current.id || next.type !== current.type || !same(options(next), options(current))) throw new Error("Source question type and answer identities are protected. Its label, input settings and visual styles remain editable.");
+      const root2 = this.root.cloneNode(true), group = root2.querySelector(`[data-movcues-question-id="${next.id}"]`);
+      if (!group) throw new Error("The canonical question is missing from this source design.");
+      const label = Array.from(group.children).find((element) => element.tagName === "P");
+      if (!label) throw new Error("The canonical question label is missing.");
+      label.textContent = `${next.label}${next.required ? " *" : ""}`;
+      if (next.type === "short_text" || next.type === "long_text") {
+        const input2 = group.querySelector("[data-movcues-question-input]");
+        input2.setAttribute("aria-label", next.label);
+        input2.setAttribute("placeholder", next.placeholder ?? "");
+        input2.setAttribute("maxlength", String(next.maxLength ?? 1e4));
+        if (next.required) input2.setAttribute("aria-required", "true");
+        else input2.removeAttribute("aria-required");
+      } else if ("options" in next) for (const option of next.options) {
+        const node2 = group.querySelector(`[data-movcues-option-id="${option.id}"]`);
+        if (node2) node2.textContent = option.label;
+      }
+      const contract = { ...this.options, survey: { questions }, previousHtml: "" };
+      applySourceMarkup(this.builder, this.content, this.operation(root2.outerHTML), contract);
+      this.options.survey = { questions };
+      this.refresh();
+    }
+    synchronizeChecklist(next) {
+      var _a;
+      if (!same(next.items.map((item) => item.id), (_a = this.options.checklist) == null ? void 0 : _a.items.map((item) => item.id))) throw new Error("Protected source task identities must remain unchanged.");
+      const root2 = this.root.cloneNode(true), copy = checklistCopy(next);
+      const text = (selector2, value) => {
+        var _a2;
+        const element = root2.querySelector(selector2);
+        if (!element || element.textContent === value) return;
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        let node2;
+        while (node2 = walker.nextNode()) if ((_a2 = node2.textContent) == null ? void 0 : _a2.trim()) nodes.push(node2);
+        if (nodes.length > 1) throw new Error("This protected label contains composed text. Use AI to change it while retaining its design.");
+        if (nodes[0]) nodes[0].textContent = value;
+        else element.append(document.createTextNode(value));
+      };
+      for (const [role, value] of Object.entries(copy)) if (role !== "remaining-count") text(`[data-movcues-checklist-role="${role}"]`, value);
+      text('[data-movcues-checklist-role="completion-acknowledge"]', next.completionMessage.acknowledgeLabel);
+      for (const item of next.items) for (const role of ["title", "description"]) text(`[data-movcues-checklist-item-id="${item.id}"] [data-movcues-checklist-item-role="${role}"]`, item[role] ?? "");
+      applySourceMarkup(this.builder, this.content, this.operation(root2.outerHTML), this.options);
+      this.refresh();
+    }
+    duplicate(from, to) {
+      this.duplicates.set(to, from);
+    }
+    removeCell(view, id) {
+      const parent = parentCell(view, id);
+      if (!(parent == null ? void 0 : parent.children)) return false;
+      parent.children = parent.children.filter((cell) => cell.id !== id);
+      return true;
+    }
+    isProtected(cellId) {
+      const element = this.element(cellId);
+      return !!element && (sourceComponentKind(sourceElement(element)) === "protected" || !!element.querySelector("[data-movcues-question-id],[data-movcues-survey-controls],[data-movcues-checklist-role],[data-movcues-checklist-view],[data-movcues-checklist-item-id]"));
+    }
+    componentIsCell(id) {
+      var _a;
+      return Boolean((_a = this.element(id)) == null ? void 0 : _a.dataset.movcuesBlockId);
+    }
+    canResize(parentId) {
+      const el = this.element(parentId);
+      return !!el && this.styles().value(el, "display") === "flex";
+    }
+    validate(view) {
+      try {
+        this.candidate(view);
+        return [];
+      } catch (error) {
+        return [error instanceof Error ? error.message : "Invalid source edit."];
+      }
+    }
+    apply(view) {
+      if (!same(view, this.view)) {
+        const operation = this.candidate(view);
+        applySourceMarkup(this.builder, this.content, operation, { ...this.options, previousHtml: this.builder.html });
+        this.root = parse(this.builder.html);
+        this.view = cloneOnsite(view);
+        this.duplicates.clear();
+        this.pendingHtml.clear();
+      }
+      return { html: this.builder.html, css: this.builder.css, content: this.content };
+    }
+    operation(html = this.builder.html, css = this.builder.css) {
+      return { type: "replace_markup", html, css, actionBindings: sourceContext(this.builder, this.options.guide).actionBindings };
+    }
+    prepareSurface(surface) {
+      for (const cell of cells(this.view.root)) {
+        const el = this.element(cell.id, surface.querySelector(".movcues-widget"));
+        if (el && !el.dataset.movcuesNodeId) el.dataset.movcuesNodeId = cell.id;
+      }
+    }
+    element(id, root2 = this.root) {
+      var _a;
+      const elements = [root2, ...Array.from(root2.querySelectorAll("*"))];
+      const node2 = elements.find((el) => el.dataset.movcuesNodeId === id);
+      if (node2) return node2;
+      const block = this.view && ((_a = findCell(this.view, id)) == null ? void 0 : _a.block);
+      return block ? elements.find((el) => el.dataset.movcuesBlockId === block.id) : void 0;
+    }
+    styles() {
+      return new SourceStyles(this.builder.css, this.root);
+    }
+    addLegacyIdentities(element) {
+      var _a, _b;
+      const facts = sourceElement(element);
+      const kind = sourceComponentKind(facts);
+      (_a = element.dataset).movcuesNodeId || (_a.movcuesNodeId = onsiteId("cell"));
+      if (kind !== "layout" || facts.text.trim() && !element.classList.contains("movcues-widget")) {
+        (_b = element.dataset).movcuesBlockId || (_b.movcuesBlockId = onsiteId("block"));
+        return;
+      }
+      Array.from(element.children).forEach((child) => this.addLegacyIdentities(child));
+    }
+    project() {
+      const styles = this.styles();
+      const projectCell = (element) => {
+        var _a;
+        const value = (property2) => styles.value(element, property2);
+        const number = (property2, fallback) => Number.parseFloat(value(property2) ?? "") || fallback;
+        const cell = { ...emptyCell(), id: element.dataset.movcuesNodeId ?? `view_${element.dataset.movcuesBlockId}`, direction: value("flex-direction") === "row" || (((_a = value("grid-template-columns")) == null ? void 0 : _a.split(/\s+/).length) ?? 0) > 1 ? "row" : "column" };
+        const basis = value("flex-basis"), width = value("width"), fixed = (basis == null ? void 0 : basis.endsWith("px")) ? basis : (width == null ? void 0 : width.endsWith("px")) ? width : void 0;
+        const grow = Number.parseFloat(value("flex-grow") ?? "0");
+        cell.sizing = fixed ? { mode: "fixed", value: Math.max(24, Math.min(1200, Number.parseFloat(fixed))) } : grow > 0 ? { mode: "flexible", weight: grow } : { mode: "hug" };
+        cell.responsiveStack = element.dataset.movcuesResponsiveStack === "true";
+        cell.gap = Math.min(96, Math.max(0, number("gap", 0)));
+        cell.padding = { top: number("padding-top", number("padding", 0)), right: number("padding-right", number("padding", 0)), bottom: number("padding-bottom", number("padding", 0)), left: number("padding-left", number("padding", 0)) };
+        cell.style = { background: value("background") ?? value("background-color"), borderWidth: number("border-width", 0), borderRadius: number("border-radius", 0) };
+        const facts = sourceElement(element), kind = sourceComponentKind(facts);
+        if (kind === "layout") {
+          const children = Array.from(element.children);
+          if (children.length === 1 && children[0].dataset.movcuesBlockId && !children[0].dataset.movcuesNodeId) cell.block = projectCell(children[0]).block;
+          else cell.children = children.map(projectCell);
+          return cell;
+        }
+        const id = element.dataset.movcuesBlockId, fontSize = number("font-size", 15), color = value("color");
+        if (kind === "protected") {
+          const role = element.dataset.movcuesChecklistRole;
+          cell.block = element.dataset.movcuesQuestionId ? { id, type: "question", questionId: element.dataset.movcuesQuestionId, fontSize, color } : element.hasAttribute("data-movcues-survey-controls") ? { id, type: "survey_controls" } : element.dataset.movcuesChecklistItemId ? { id, type: "checklist_task", itemId: element.dataset.movcuesChecklistItemId, fontSize, color, indicator: "check" } : role && ["title", "description", "launcher-label", "remaining-count", "completion-title", "completion-description"].includes(role) ? { id, type: "checklist_text", role, fontSize, color } : role && ["collapse", "dismiss", "completion-acknowledge"].includes(role) ? { id, type: "checklist_control", role, fontSize, color } : { id, type: "checklist_progress", fontSize, color };
+        } else if (element.tagName === "IMG") cell.block = { ...createBlock("image"), id, type: "image", src: element.getAttribute("src") ?? "", alt: element.getAttribute("alt") ?? "", fit: value("object-fit") === "contain" ? "contain" : "cover", width: 100, radius: number("border-radius", 0) };
+        else if (element.tagName === "BUTTON") {
+          const actionId = element.dataset.movcuesActionId, action = this.operation().actionBindings[actionId];
+          cell.block = { ...createBlock("button", this.options.guide), id, type: "button", label: element.textContent ?? "", action: { id: actionId, ...action }, variant: "primary", width: "hug", radius: number("border-radius", 8), paddingX: number("padding-left", 16), paddingY: number("padding-top", 9) };
+        } else if (element.tagName === "HR") cell.block = { id, type: "divider", orientation: "horizontal", thickness: number("height", 1), color: value("background") ?? "#dbe2ea" };
+        else if (element.classList.contains("movcues-spacer")) cell.block = { id, type: "spacer", size: number("height", 24) };
+        else if (element.classList.contains("movcues-icon") || element.getAttribute("role") === "img") cell.block = { id, type: "icon", icon: element.getAttribute("aria-label") ?? "info", size: fontSize, color };
+        else {
+          const base = { id, html: element.innerHTML, fontSize, weight: number("font-weight", 400), color, lineHeight: number("line-height", 1.5) };
+          cell.block = /^H[1-4]$/.test(element.tagName) ? { ...base, type: "heading", level: Number(element.tagName[1]) } : { ...base, type: "text" };
+        }
+        return cell;
+      };
+      return { schemaVersion: 2, id: "source_inspector_view", root: projectCell(this.root) };
+    }
+    candidate(view) {
+      var _a, _b, _c, _d, _e, _f;
+      const root2 = this.root.cloneNode(true), styles = new SourceStyles(this.builder.css, root2);
+      const old = new Map(cells(this.view.root).map((cell) => [cell.id, cell]));
+      const original = new Map(cells(this.view.root).map((cell) => [cell.id, this.element(cell.id, root2)]));
+      const nextIds = new Set(cells(view.root).map((cell) => cell.id));
+      const parent = (doc, id) => cells(doc.root).find((cell) => {
+        var _a2;
+        return (_a2 = cell.children) == null ? void 0 : _a2.some((child) => child.id === id);
+      });
+      for (const cell of old.values()) if (this.isProtected(cell.id)) {
+        const next = findCell(view, cell.id);
+        if (!next || !same(next.block, cell.block) && cell.block && !same({ ...next.block, fontSize: void 0, color: void 0, align: void 0 }, { ...cell.block, fontSize: void 0, color: void 0, align: void 0 }) || ((_a = parent(view, cell.id)) == null ? void 0 : _a.id) !== ((_b = parent(this.view, cell.id)) == null ? void 0 : _b.id)) throw new Error("Protected Survey/Checklist components must keep their structure and parent. Style their container instead.");
+        const before = (_d = (_c = parent(this.view, cell.id)) == null ? void 0 : _c.children) == null ? void 0 : _d.filter((value) => this.isProtected(value.id)).map((value) => value.id);
+        const after = (_f = (_e = parent(view, cell.id)) == null ? void 0 : _e.children) == null ? void 0 : _f.filter((value) => this.isProtected(value.id)).map((value) => value.id);
+        if (!same(before, after)) throw new Error("Protected component order cannot be changed visually.");
+      }
+      const operation = this.operation();
+      operation.actionBindings = {};
+      const build = (cell) => {
+        var _a2;
+        let element = original.get(cell.id);
+        const previous = old.get(cell.id);
+        if (!element) {
+          const duplicatedFrom = this.duplicates.get(cell.id);
+          if (duplicatedFrom) {
+            const from = findCell(this.view, duplicatedFrom);
+            if (this.isProtected(from.id)) throw new Error("Protected components cannot be duplicated.");
+            this.cloneDuplicate(from, cell, original, old, styles, root2);
+            element = original.get(cell.id);
+          }
+        }
+        if (!element) {
+          element = document.createElement("div");
+          element.dataset.movcuesNodeId = cell.id;
+        }
+        if (cell.block) {
+          const previousBlock = (previous == null ? void 0 : previous.block) ?? ((_a2 = old.get(cell.id)) == null ? void 0 : _a2.block);
+          let component = element.dataset.movcuesBlockId === cell.block.id ? element : element.querySelector(`[data-movcues-block-id="${cell.block.id}"]`);
+          if (!component) {
+            component = this.newBlock(cell.block, styles);
+            if (element === root2) throw new Error("The widget root must remain a layout.");
+            element.replaceChildren(component);
+          }
+          this.updateBlock(component, cell.block, previousBlock, styles);
+          if (cell.block.type === "button") {
+            const { id, ...action } = cell.block.action;
+            operation.actionBindings[id] = action;
+          }
+        } else {
+          const children = (cell.children ?? []).map(build);
+          if (element.children.length !== children.length || children.some((child, index) => child !== element.children[index])) element.replaceChildren(...children);
+        }
+        this.updateCell(element, cell, previous ?? old.get(cell.id), styles);
+        return element;
+      };
+      const built = build(view.root);
+      if (built !== root2) throw new Error("The source root identity must remain stable.");
+      for (const [id, element] of original) if (!nextIds.has(id) && element !== root2) element.remove();
+      styles.removeIdentities(Array.from(old.values()).filter((cell) => !nextIds.has(cell.id)).flatMap((cell) => [cell.id, ...cell.block ? [cell.block.id] : []]));
+      operation.html = root2.outerHTML;
+      operation.css = styles.toString();
+      const errors = validateSourceMarkup(operation, { ...this.options, editable: true, previousHtml: this.builder.html });
+      if (errors.length) throw new Error(errors.join(" "));
+      return operation;
+    }
+    cloneDuplicate(from, to, elements, old, styles, root2) {
+      const element = elements.get(from.id).cloneNode(true);
+      const mapping = /* @__PURE__ */ new Map();
+      const map = (a, b) => {
+        var _a;
+        mapping.set(a.id, b.id);
+        if (a.block && b.block) {
+          mapping.set(a.block.id, b.block.id);
+          if (a.block.type === "button" && b.block.type === "button") mapping.set(a.block.action.id, b.block.action.id);
+        }
+        (_a = a.children) == null ? void 0 : _a.forEach((child, index) => map(child, b.children[index]));
+      };
+      map(from, to);
+      for (const el of [element, ...Array.from(element.querySelectorAll("*"))]) {
+        el.removeAttribute("id");
+        for (const key of ["data-movcues-node-id", "data-movcues-block-id", "data-movcues-action-id"]) {
+          const value = el.getAttribute(key);
+          if (value && mapping.has(value)) el.setAttribute(key, mapping.get(value));
+        }
+      }
+      const register = (cell) => {
+        var _a;
+        const el = this.element(cell.id, element) ?? [element, ...Array.from(element.querySelectorAll("*"))].find((el2) => {
+          var _a2;
+          return el2.dataset.movcuesBlockId === ((_a2 = cell.block) == null ? void 0 : _a2.id);
+        });
+        elements.set(cell.id, el);
+        old.set(cell.id, cloneOnsite(cell));
+        (_a = cell.children) == null ? void 0 : _a.forEach(register);
+      };
+      register(to);
+      const sheet = postcss$1.parse(styles.toString()), additions = postcss$1.root();
+      sheet.each((node2) => {
+        const copy = node2.clone();
+        let found = false;
+        const remap = (rule2) => {
+          let changed = false;
+          for (const key of ["node", "block"]) {
+            const selector2 = remapSourceSelector(rule2.selector, `data-movcues-${key}-id`, mapping);
+            if (selector2 !== rule2.selector) {
+              rule2.selector = selector2;
+              changed = true;
+            }
+          }
+          if (!changed) rule2.remove();
+          else found = true;
+        };
+        if (copy.type === "rule") remap(copy);
+        else if (copy.type === "atrule") copy.walkRules(remap);
+        else return;
+        if (found) additions.append(copy);
+      });
+      for (const node2 of additions.nodes) styles.append(node2);
+    }
+    newBlock(block, styles) {
+      if (["question", "survey_controls", "checklist_task", "checklist_text", "checklist_control", "checklist_progress"].includes(block.type)) throw new Error("Insert protected components through their canonical editor.");
+      const compiled = compileOnsiteDocument({ schemaVersion: 2, id: "source_insert", root: emptyCell(block) }, this.options.widgetType);
+      const element = parse(compiled.html).querySelector(`[data-movcues-block-id="${block.id}"]`);
+      const css = postcss$1.parse(compiled.css);
+      css.walkRules((rule2) => {
+        var _a;
+        if (((_a = rule2.parent) == null ? void 0 : _a.type) === "root" && rule2.selector.includes(`[data-movcues-block-id="${block.id}"]`)) styles.append(rule2.clone());
+      });
+      return element;
+    }
+    updateCell(el, cell, before, styles) {
+      var _a, _b;
+      const changed = (key) => !before || !same(cell[key], before[key]);
+      if (!before || changed("direction")) {
+        styles.set(el, "display", "flex");
+        styles.set(el, "flex-direction", cell.direction);
+      }
+      if (changed("align")) styles.set(el, "align-items", cell.align);
+      if (changed("justify")) styles.set(el, "justify-content", cell.justify);
+      if (changed("gap")) styles.set(el, "gap", `${cell.gap}px`);
+      if (changed("padding")) {
+        for (const side of ["top", "right", "bottom", "left"]) if (!before || cell.padding[side] !== before.padding[side]) styles.set(el, `padding-${side}`, `${cell.padding[side]}px`);
+      }
+      if (changed("sizing")) {
+        const size = cell.sizing;
+        el.dataset.movcuesSizing = size.mode;
+        if (size.mode === "fixed") {
+          styles.set(el, "flex-basis", `${size.value}px`);
+          const parent = el.parentElement;
+          if (!parent || styles.value(parent, "display") !== "flex") styles.set(el, "width", `${size.value}px`);
+        } else styles.set(el, "flex", size.mode === "hug" ? "0 0 auto" : `${size.weight} 1 0px`);
+      }
+      if (changed("style")) for (const [key, property2, unit] of [["background", "background", ""], ["borderWidth", "border-width", "px"], ["borderColor", "border-color", ""], ["borderRadius", "border-radius", "px"]]) {
+        const value = (_a = cell.style) == null ? void 0 : _a[key];
+        if (value !== void 0 && value !== ((_b = before == null ? void 0 : before.style) == null ? void 0 : _b[key])) {
+          styles.set(el, property2, `${value}${unit}`);
+          if (key === "borderWidth") styles.set(el, "border-style", "solid");
+        }
+      }
+      if (changed("responsiveStack")) styles.responsiveStack(el, Boolean(cell.responsiveStack));
+    }
+    updateBlock(el, block, before, styles) {
+      var _a, _b;
+      const current = block, previous = before;
+      const changed = (key) => previous && !same(current[key], previous[key]);
+      if ((block.type === "text" || block.type === "heading") && changed("html")) {
+        el.innerHTML = block.html;
+      }
+      if (block.type === "button" && changed("label")) {
+        const edited = this.pendingHtml.get(block.id);
+        if (edited !== void 0) el.innerHTML = edited;
+        else {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          const nodes = [];
+          let node2;
+          while (node2 = walker.nextNode()) if (((_a = node2.textContent) == null ? void 0 : _a.trim()) && !((_b = node2.parentElement) == null ? void 0 : _b.closest('[aria-hidden="true"],[role="img"]'))) nodes.push(node2);
+          if (nodes.length > 1) throw new Error("This button has composed text. Double-click its label to edit it while preserving its markup.");
+          if (nodes[0]) nodes[0].textContent = block.label;
+          else el.append(document.createTextNode(block.label));
+        }
+      }
+      if (block.type === "image") {
+        if (changed("src")) el.setAttribute("src", block.src);
+        if (changed("alt")) el.setAttribute("alt", block.alt);
+      }
+      const properties = [["align", "text-align", ""], ["fontSize", "font-size", "px"], ["lineHeight", "line-height", ""], ["weight", "font-weight", ""], ["color", block.type === "divider" ? "background" : "color", ""], ["background", "background", ""], ["radius", "border-radius", "px"], ["fit", "object-fit", ""]];
+      for (const [key, property2, unit] of properties) if (changed(key) && current[key] !== void 0) styles.set(el, property2, `${current[key]}${unit}`);
+      if (block.type === "button") {
+        if (changed("paddingX")) {
+          styles.set(el, "padding-left", `${block.paddingX}px`);
+          styles.set(el, "padding-right", `${block.paddingX}px`);
+        }
+        if (changed("paddingY")) {
+          styles.set(el, "padding-top", `${block.paddingY}px`);
+          styles.set(el, "padding-bottom", `${block.paddingY}px`);
+        }
+        if (changed("width")) styles.set(el, "width", block.width === "full" ? "100%" : "auto");
+        if (changed("variant")) {
+          styles.set(el, "background", block.variant === "primary" ? "#2563eb" : "transparent");
+          styles.set(el, "border", block.variant === "outline" ? "1px solid currentColor" : "0");
+        }
+      }
+      if (block.type === "image" && changed("width")) styles.set(el, "width", `${block.width}%`);
+      if (block.type === "divider" && changed("thickness")) styles.set(el, "height", `${block.thickness}px`);
+      if (block.type === "spacer" && changed("size")) styles.set(el, "height", `${block.size}px`);
+      if (block.type === "icon" && changed("size")) styles.set(el, "font-size", `${block.size}px`);
+      if (block.type === "icon" && changed("icon")) {
+        const compiled = this.newBlock(block, new SourceStyles("", this.root));
+        el.innerHTML = compiled.innerHTML;
+        el.setAttribute("aria-label", block.icon);
+      }
+    }
+  }
+  function stageThemeSource(builder, content, root2, themeCss, widgetType) {
+    const candidate = cloneOnsite(builder), copy = cloneOnsite(content);
+    const metadata = candidate.projectData.movcues;
+    if (!onsiteDocumentFromBuilder(builder)) throw new Error("The theme layout is visible, but this old widget has no editable template document.");
+    metadata.authoringSurface = "source";
+    const authoredRoot = root2.cloneNode(true);
+    authoredRoot.removeAttribute("style");
+    candidate.html = authoredRoot.outerHTML;
+    candidate.css = `${builder.css}
+${themeCss}`;
+    new SourceDocumentAdapter(candidate, copy, { widgetType, guide: false });
+    candidate.projectData.themeSourceBaseline = themeSourceKey(parse(candidate.html), candidate.css);
+    return { builder: candidate, content: copy };
+  }
+  function restoreThemeCells(builder, widgetType) {
+    const original = onsiteDocumentFromBuilder(builder);
+    if (!original) return null;
+    const root2 = parse(builder.html);
+    if (builder.projectData.themeSourceBaseline !== themeSourceKey(root2, builder.css)) return null;
+    const document2 = cloneOnsite(original), next = cloneOnsite(builder);
+    const bindings = sourceContext(builder, false).actionBindings;
+    for (const block of listBlocks(document2.root)) {
+      const node2 = root2.querySelector(`[data-movcues-block-id="${block.id}"]`);
+      if (!node2) return null;
+      if (block.type === "heading" || block.type === "text") {
+        const html = sanitizeRichText(node2.innerHTML);
+        if (html !== node2.innerHTML) return null;
+        block.html = html;
+      }
+      if (block.type === "image") {
+        block.src = node2.getAttribute("src") ?? "";
+        block.alt = node2.getAttribute("alt") ?? "";
+      }
+      if (block.type === "button") {
+        if (node2.children.length) return null;
+        const id = node2.dataset.movcuesActionId;
+        if (!id || !bindings[id]) return null;
+        block.label = node2.textContent ?? "";
+        block.action = { id, ...bindings[id] };
+      }
+    }
+    if (!validateOnsiteDocument(document2).valid) return null;
+    delete next.projectData.themeSourceBaseline;
+    const metadata = next.projectData.movcues;
+    delete metadata.sourceVersion;
+    delete metadata.sourceEditabilityVersion;
+    const compiled = applyOnsiteDocument(next, document2, widgetType);
+    next.projectData.defaultThemeStyle = defaultThemeLayoutKey("", compiled.css);
+    return { builder: next, content: compiled.content };
+  }
+  function themeSourceKey(root2, css) {
+    const copy = root2.cloneNode(true);
+    for (const node2 of copy.querySelectorAll("[data-movcues-content],button[data-movcues-action-id]")) node2.replaceChildren();
+    for (const image of copy.querySelectorAll("img")) {
+      image.removeAttribute("src");
+      image.removeAttribute("alt");
+    }
+    return defaultThemeLayoutKey(copy.outerHTML, css);
+  }
   const EDITOR_AI_STREAM_MEDIA_TYPE = "application/x-ndjson";
   function parseEditorAiStreamEvent(line) {
     const value = JSON.parse(line);
@@ -10752,434 +11287,6 @@ ${ISOLATION_CSS}`;
       Object.assign(this.outline.style, { left: `${rect.left - 2}px`, top: `${rect.top - 2}px`, width: `${rect.width + 4}px`, height: `${rect.height + 4}px` });
     }
   }
-  const cells = (cell) => [cell, ...(cell.children ?? []).flatMap(cells)];
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const parse = (html) => {
-    const template = document.createElement("template");
-    template.innerHTML = html;
-    const root2 = template.content.firstElementChild;
-    if (!(root2 instanceof HTMLElement)) throw new Error("Source has no widget root.");
-    return root2;
-  };
-  class SourceDocumentAdapter {
-    constructor(builder, content, options) {
-      this.builder = builder;
-      this.content = content;
-      this.options = options;
-      this.duplicates = /* @__PURE__ */ new Map();
-      this.pendingHtml = /* @__PURE__ */ new Map();
-      this.root = parse(builder.html);
-      const metadata = builder.projectData.movcues;
-      this.upgraded = metadata.sourceEditabilityVersion !== 1;
-      if (this.upgraded) {
-        const previous = this.root.cloneNode(true);
-        this.addLegacyIdentities(this.root);
-        const before = [previous, ...Array.from(previous.querySelectorAll("*"))], after = [this.root, ...Array.from(this.root.querySelectorAll("*"))];
-        postcss$1.parse(builder.css).walkRules((rule2) => {
-          for (const selector2 of rule2.selectors) if (before.some((element, index) => element.matches(selector2) !== after[index].matches(selector2))) throw new Error("Editing identities would change this legacy design's CSS selectors. Its original source is preserved.");
-        });
-      }
-      const errors = validateSourceMarkup(this.operation(this.root.outerHTML), { ...options, editable: true });
-      if (errors.length) throw new Error(`This source design cannot be edited safely: ${errors.join(" ")} Its original source is preserved.`);
-      if (this.upgraded) applySourceMarkup(builder, content, this.operation(this.root.outerHTML), options);
-      this.view = this.project();
-    }
-    setContracts(questions, items) {
-      if (questions) this.options.survey = { questions };
-      if (items) this.options.checklist = { items };
-    }
-    getDocument() {
-      return cloneOnsite(this.view);
-    }
-    snapshot() {
-      return { builder: cloneOnsite(this.builder), content: cloneOnsite(this.content) };
-    }
-    restore(snapshot, view) {
-      Object.assign(this.builder, cloneOnsite(snapshot.builder));
-      Object.assign(this.content, cloneOnsite(snapshot.content));
-      this.root = parse(this.builder.html);
-      this.view = cloneOnsite(view);
-      this.duplicates.clear();
-      this.pendingHtml.clear();
-    }
-    captureButtonHtml(blockId, html) {
-      this.pendingHtml.set(blockId, html);
-    }
-    refresh() {
-      this.root = parse(this.builder.html);
-      this.view = this.project();
-    }
-    synchronizeQuestion(next, current, questions) {
-      const options = (question) => "options" in question ? question.options.map((option) => option.id) : question.type === "rating" ? [question.min, question.max] : [];
-      if (next.id !== current.id || next.type !== current.type || !same(options(next), options(current))) throw new Error("Source question type and answer identities are protected. Its label, input settings and visual styles remain editable.");
-      const root2 = this.root.cloneNode(true), group = root2.querySelector(`[data-movcues-question-id="${next.id}"]`);
-      if (!group) throw new Error("The canonical question is missing from this source design.");
-      const label = Array.from(group.children).find((element) => element.tagName === "P");
-      if (!label) throw new Error("The canonical question label is missing.");
-      label.textContent = `${next.label}${next.required ? " *" : ""}`;
-      if (next.type === "short_text" || next.type === "long_text") {
-        const input2 = group.querySelector("[data-movcues-question-input]");
-        input2.setAttribute("aria-label", next.label);
-        input2.setAttribute("placeholder", next.placeholder ?? "");
-        input2.setAttribute("maxlength", String(next.maxLength ?? 1e4));
-        if (next.required) input2.setAttribute("aria-required", "true");
-        else input2.removeAttribute("aria-required");
-      } else if ("options" in next) for (const option of next.options) {
-        const node2 = group.querySelector(`[data-movcues-option-id="${option.id}"]`);
-        if (node2) node2.textContent = option.label;
-      }
-      const contract = { ...this.options, survey: { questions }, previousHtml: "" };
-      applySourceMarkup(this.builder, this.content, this.operation(root2.outerHTML), contract);
-      this.options.survey = { questions };
-      this.refresh();
-    }
-    synchronizeChecklist(next) {
-      var _a;
-      if (!same(next.items.map((item) => item.id), (_a = this.options.checklist) == null ? void 0 : _a.items.map((item) => item.id))) throw new Error("Protected source task identities must remain unchanged.");
-      const root2 = this.root.cloneNode(true), copy = checklistCopy(next);
-      const text = (selector2, value) => {
-        var _a2;
-        const element = root2.querySelector(selector2);
-        if (!element || element.textContent === value) return;
-        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-        const nodes = [];
-        let node2;
-        while (node2 = walker.nextNode()) if ((_a2 = node2.textContent) == null ? void 0 : _a2.trim()) nodes.push(node2);
-        if (nodes.length > 1) throw new Error("This protected label contains composed text. Use AI to change it while retaining its design.");
-        if (nodes[0]) nodes[0].textContent = value;
-        else element.append(document.createTextNode(value));
-      };
-      for (const [role, value] of Object.entries(copy)) if (role !== "remaining-count") text(`[data-movcues-checklist-role="${role}"]`, value);
-      text('[data-movcues-checklist-role="completion-acknowledge"]', next.completionMessage.acknowledgeLabel);
-      for (const item of next.items) for (const role of ["title", "description"]) text(`[data-movcues-checklist-item-id="${item.id}"] [data-movcues-checklist-item-role="${role}"]`, item[role] ?? "");
-      applySourceMarkup(this.builder, this.content, this.operation(root2.outerHTML), this.options);
-      this.refresh();
-    }
-    duplicate(from, to) {
-      this.duplicates.set(to, from);
-    }
-    removeCell(view, id) {
-      const parent = parentCell(view, id);
-      if (!(parent == null ? void 0 : parent.children)) return false;
-      parent.children = parent.children.filter((cell) => cell.id !== id);
-      return true;
-    }
-    isProtected(cellId) {
-      const element = this.element(cellId);
-      return !!element && (sourceComponentKind(sourceElement(element)) === "protected" || !!element.querySelector("[data-movcues-question-id],[data-movcues-survey-controls],[data-movcues-checklist-role],[data-movcues-checklist-view],[data-movcues-checklist-item-id]"));
-    }
-    componentIsCell(id) {
-      var _a;
-      return Boolean((_a = this.element(id)) == null ? void 0 : _a.dataset.movcuesBlockId);
-    }
-    canResize(parentId) {
-      const el = this.element(parentId);
-      return !!el && this.styles().value(el, "display") === "flex";
-    }
-    validate(view) {
-      try {
-        this.candidate(view);
-        return [];
-      } catch (error) {
-        return [error instanceof Error ? error.message : "Invalid source edit."];
-      }
-    }
-    apply(view) {
-      if (!same(view, this.view)) {
-        const operation = this.candidate(view);
-        applySourceMarkup(this.builder, this.content, operation, { ...this.options, previousHtml: this.builder.html });
-        this.root = parse(this.builder.html);
-        this.view = cloneOnsite(view);
-        this.duplicates.clear();
-        this.pendingHtml.clear();
-      }
-      return { html: this.builder.html, css: this.builder.css, content: this.content };
-    }
-    operation(html = this.builder.html, css = this.builder.css) {
-      return { type: "replace_markup", html, css, actionBindings: sourceContext(this.builder, this.options.guide).actionBindings };
-    }
-    prepareSurface(surface) {
-      for (const cell of cells(this.view.root)) {
-        const el = this.element(cell.id, surface.querySelector(".movcues-widget"));
-        if (el && !el.dataset.movcuesNodeId) el.dataset.movcuesNodeId = cell.id;
-      }
-    }
-    element(id, root2 = this.root) {
-      var _a;
-      const elements = [root2, ...Array.from(root2.querySelectorAll("*"))];
-      const node2 = elements.find((el) => el.dataset.movcuesNodeId === id);
-      if (node2) return node2;
-      const block = this.view && ((_a = findCell(this.view, id)) == null ? void 0 : _a.block);
-      return block ? elements.find((el) => el.dataset.movcuesBlockId === block.id) : void 0;
-    }
-    styles() {
-      return new SourceStyles(this.builder.css, this.root);
-    }
-    addLegacyIdentities(element) {
-      var _a, _b;
-      const facts = sourceElement(element);
-      const kind = sourceComponentKind(facts);
-      (_a = element.dataset).movcuesNodeId || (_a.movcuesNodeId = onsiteId("cell"));
-      if (kind !== "layout" || facts.text.trim() && !element.classList.contains("movcues-widget")) {
-        (_b = element.dataset).movcuesBlockId || (_b.movcuesBlockId = onsiteId("block"));
-        return;
-      }
-      Array.from(element.children).forEach((child) => this.addLegacyIdentities(child));
-    }
-    project() {
-      const styles = this.styles();
-      const projectCell = (element) => {
-        var _a;
-        const value = (property2) => styles.value(element, property2);
-        const number = (property2, fallback) => Number.parseFloat(value(property2) ?? "") || fallback;
-        const cell = { ...emptyCell(), id: element.dataset.movcuesNodeId ?? `view_${element.dataset.movcuesBlockId}`, direction: value("flex-direction") === "row" || (((_a = value("grid-template-columns")) == null ? void 0 : _a.split(/\s+/).length) ?? 0) > 1 ? "row" : "column" };
-        const basis = value("flex-basis"), width = value("width"), fixed = (basis == null ? void 0 : basis.endsWith("px")) ? basis : (width == null ? void 0 : width.endsWith("px")) ? width : void 0;
-        const grow = Number.parseFloat(value("flex-grow") ?? "0");
-        cell.sizing = fixed ? { mode: "fixed", value: Math.max(24, Math.min(1200, Number.parseFloat(fixed))) } : grow > 0 ? { mode: "flexible", weight: grow } : { mode: "hug" };
-        cell.responsiveStack = element.dataset.movcuesResponsiveStack === "true";
-        cell.gap = Math.min(96, Math.max(0, number("gap", 0)));
-        cell.padding = { top: number("padding-top", number("padding", 0)), right: number("padding-right", number("padding", 0)), bottom: number("padding-bottom", number("padding", 0)), left: number("padding-left", number("padding", 0)) };
-        cell.style = { background: value("background") ?? value("background-color"), borderWidth: number("border-width", 0), borderRadius: number("border-radius", 0) };
-        const facts = sourceElement(element), kind = sourceComponentKind(facts);
-        if (kind === "layout") {
-          const children = Array.from(element.children);
-          if (children.length === 1 && children[0].dataset.movcuesBlockId && !children[0].dataset.movcuesNodeId) cell.block = projectCell(children[0]).block;
-          else cell.children = children.map(projectCell);
-          return cell;
-        }
-        const id = element.dataset.movcuesBlockId, fontSize = number("font-size", 15), color = value("color");
-        if (kind === "protected") {
-          const role = element.dataset.movcuesChecklistRole;
-          cell.block = element.dataset.movcuesQuestionId ? { id, type: "question", questionId: element.dataset.movcuesQuestionId, fontSize, color } : element.hasAttribute("data-movcues-survey-controls") ? { id, type: "survey_controls" } : element.dataset.movcuesChecklistItemId ? { id, type: "checklist_task", itemId: element.dataset.movcuesChecklistItemId, fontSize, color, indicator: "check" } : role && ["title", "description", "launcher-label", "remaining-count", "completion-title", "completion-description"].includes(role) ? { id, type: "checklist_text", role, fontSize, color } : role && ["collapse", "dismiss", "completion-acknowledge"].includes(role) ? { id, type: "checklist_control", role, fontSize, color } : { id, type: "checklist_progress", fontSize, color };
-        } else if (element.tagName === "IMG") cell.block = { ...createBlock("image"), id, type: "image", src: element.getAttribute("src") ?? "", alt: element.getAttribute("alt") ?? "", fit: value("object-fit") === "contain" ? "contain" : "cover", width: 100, radius: number("border-radius", 0) };
-        else if (element.tagName === "BUTTON") {
-          const actionId = element.dataset.movcuesActionId, action = this.operation().actionBindings[actionId];
-          cell.block = { ...createBlock("button", this.options.guide), id, type: "button", label: element.textContent ?? "", action: { id: actionId, ...action }, variant: "primary", width: "hug", radius: number("border-radius", 8), paddingX: number("padding-left", 16), paddingY: number("padding-top", 9) };
-        } else if (element.tagName === "HR") cell.block = { id, type: "divider", orientation: "horizontal", thickness: number("height", 1), color: value("background") ?? "#dbe2ea" };
-        else if (element.classList.contains("movcues-spacer")) cell.block = { id, type: "spacer", size: number("height", 24) };
-        else if (element.classList.contains("movcues-icon") || element.getAttribute("role") === "img") cell.block = { id, type: "icon", icon: element.getAttribute("aria-label") ?? "info", size: fontSize, color };
-        else {
-          const base = { id, html: element.innerHTML, fontSize, weight: number("font-weight", 400), color, lineHeight: number("line-height", 1.5) };
-          cell.block = /^H[1-4]$/.test(element.tagName) ? { ...base, type: "heading", level: Number(element.tagName[1]) } : { ...base, type: "text" };
-        }
-        return cell;
-      };
-      return { schemaVersion: 2, id: "source_inspector_view", root: projectCell(this.root) };
-    }
-    candidate(view) {
-      var _a, _b, _c, _d, _e, _f;
-      const root2 = this.root.cloneNode(true), styles = new SourceStyles(this.builder.css, root2);
-      const old = new Map(cells(this.view.root).map((cell) => [cell.id, cell]));
-      const original = new Map(cells(this.view.root).map((cell) => [cell.id, this.element(cell.id, root2)]));
-      const nextIds = new Set(cells(view.root).map((cell) => cell.id));
-      const parent = (doc, id) => cells(doc.root).find((cell) => {
-        var _a2;
-        return (_a2 = cell.children) == null ? void 0 : _a2.some((child) => child.id === id);
-      });
-      for (const cell of old.values()) if (this.isProtected(cell.id)) {
-        const next = findCell(view, cell.id);
-        if (!next || !same(next.block, cell.block) && cell.block && !same({ ...next.block, fontSize: void 0, color: void 0, align: void 0 }, { ...cell.block, fontSize: void 0, color: void 0, align: void 0 }) || ((_a = parent(view, cell.id)) == null ? void 0 : _a.id) !== ((_b = parent(this.view, cell.id)) == null ? void 0 : _b.id)) throw new Error("Protected Survey/Checklist components must keep their structure and parent. Style their container instead.");
-        const before = (_d = (_c = parent(this.view, cell.id)) == null ? void 0 : _c.children) == null ? void 0 : _d.filter((value) => this.isProtected(value.id)).map((value) => value.id);
-        const after = (_f = (_e = parent(view, cell.id)) == null ? void 0 : _e.children) == null ? void 0 : _f.filter((value) => this.isProtected(value.id)).map((value) => value.id);
-        if (!same(before, after)) throw new Error("Protected component order cannot be changed visually.");
-      }
-      const operation = this.operation();
-      operation.actionBindings = {};
-      const build = (cell) => {
-        var _a2;
-        let element = original.get(cell.id);
-        const previous = old.get(cell.id);
-        if (!element) {
-          const duplicatedFrom = this.duplicates.get(cell.id);
-          if (duplicatedFrom) {
-            const from = findCell(this.view, duplicatedFrom);
-            if (this.isProtected(from.id)) throw new Error("Protected components cannot be duplicated.");
-            this.cloneDuplicate(from, cell, original, old, styles, root2);
-            element = original.get(cell.id);
-          }
-        }
-        if (!element) {
-          element = document.createElement("div");
-          element.dataset.movcuesNodeId = cell.id;
-        }
-        if (cell.block) {
-          const previousBlock = (previous == null ? void 0 : previous.block) ?? ((_a2 = old.get(cell.id)) == null ? void 0 : _a2.block);
-          let component = element.dataset.movcuesBlockId === cell.block.id ? element : element.querySelector(`[data-movcues-block-id="${cell.block.id}"]`);
-          if (!component) {
-            component = this.newBlock(cell.block, styles);
-            if (element === root2) throw new Error("The widget root must remain a layout.");
-            element.replaceChildren(component);
-          }
-          this.updateBlock(component, cell.block, previousBlock, styles);
-          if (cell.block.type === "button") {
-            const { id, ...action } = cell.block.action;
-            operation.actionBindings[id] = action;
-          }
-        } else {
-          const children = (cell.children ?? []).map(build);
-          if (element.children.length !== children.length || children.some((child, index) => child !== element.children[index])) element.replaceChildren(...children);
-        }
-        this.updateCell(element, cell, previous ?? old.get(cell.id), styles);
-        return element;
-      };
-      const built = build(view.root);
-      if (built !== root2) throw new Error("The source root identity must remain stable.");
-      for (const [id, element] of original) if (!nextIds.has(id) && element !== root2) element.remove();
-      styles.removeIdentities(Array.from(old.values()).filter((cell) => !nextIds.has(cell.id)).flatMap((cell) => [cell.id, ...cell.block ? [cell.block.id] : []]));
-      operation.html = root2.outerHTML;
-      operation.css = styles.toString();
-      const errors = validateSourceMarkup(operation, { ...this.options, editable: true, previousHtml: this.builder.html });
-      if (errors.length) throw new Error(errors.join(" "));
-      return operation;
-    }
-    cloneDuplicate(from, to, elements, old, styles, root2) {
-      const element = elements.get(from.id).cloneNode(true);
-      const mapping = /* @__PURE__ */ new Map();
-      const map = (a, b) => {
-        var _a;
-        mapping.set(a.id, b.id);
-        if (a.block && b.block) {
-          mapping.set(a.block.id, b.block.id);
-          if (a.block.type === "button" && b.block.type === "button") mapping.set(a.block.action.id, b.block.action.id);
-        }
-        (_a = a.children) == null ? void 0 : _a.forEach((child, index) => map(child, b.children[index]));
-      };
-      map(from, to);
-      for (const el of [element, ...Array.from(element.querySelectorAll("*"))]) {
-        el.removeAttribute("id");
-        for (const key of ["data-movcues-node-id", "data-movcues-block-id", "data-movcues-action-id"]) {
-          const value = el.getAttribute(key);
-          if (value && mapping.has(value)) el.setAttribute(key, mapping.get(value));
-        }
-      }
-      const register = (cell) => {
-        var _a;
-        const el = this.element(cell.id, element) ?? [element, ...Array.from(element.querySelectorAll("*"))].find((el2) => {
-          var _a2;
-          return el2.dataset.movcuesBlockId === ((_a2 = cell.block) == null ? void 0 : _a2.id);
-        });
-        elements.set(cell.id, el);
-        old.set(cell.id, cloneOnsite(cell));
-        (_a = cell.children) == null ? void 0 : _a.forEach(register);
-      };
-      register(to);
-      const sheet = postcss$1.parse(styles.toString()), additions = postcss$1.root();
-      sheet.each((node2) => {
-        const copy = node2.clone();
-        let found = false;
-        const remap = (rule2) => {
-          let changed = false;
-          for (const key of ["node", "block"]) {
-            const selector2 = remapSourceSelector(rule2.selector, `data-movcues-${key}-id`, mapping);
-            if (selector2 !== rule2.selector) {
-              rule2.selector = selector2;
-              changed = true;
-            }
-          }
-          if (!changed) rule2.remove();
-          else found = true;
-        };
-        if (copy.type === "rule") remap(copy);
-        else if (copy.type === "atrule") copy.walkRules(remap);
-        else return;
-        if (found) additions.append(copy);
-      });
-      for (const node2 of additions.nodes) styles.append(node2);
-    }
-    newBlock(block, styles) {
-      if (["question", "survey_controls", "checklist_task", "checklist_text", "checklist_control", "checklist_progress"].includes(block.type)) throw new Error("Insert protected components through their canonical editor.");
-      const compiled = compileOnsiteDocument({ schemaVersion: 2, id: "source_insert", root: emptyCell(block) }, this.options.widgetType);
-      const element = parse(compiled.html).querySelector(`[data-movcues-block-id="${block.id}"]`);
-      const css = postcss$1.parse(compiled.css);
-      css.walkRules((rule2) => {
-        var _a;
-        if (((_a = rule2.parent) == null ? void 0 : _a.type) === "root" && rule2.selector.includes(`[data-movcues-block-id="${block.id}"]`)) styles.append(rule2.clone());
-      });
-      return element;
-    }
-    updateCell(el, cell, before, styles) {
-      var _a, _b;
-      const changed = (key) => !before || !same(cell[key], before[key]);
-      if (!before || changed("direction")) {
-        styles.set(el, "display", "flex");
-        styles.set(el, "flex-direction", cell.direction);
-      }
-      if (changed("align")) styles.set(el, "align-items", cell.align);
-      if (changed("justify")) styles.set(el, "justify-content", cell.justify);
-      if (changed("gap")) styles.set(el, "gap", `${cell.gap}px`);
-      if (changed("padding")) {
-        for (const side of ["top", "right", "bottom", "left"]) if (!before || cell.padding[side] !== before.padding[side]) styles.set(el, `padding-${side}`, `${cell.padding[side]}px`);
-      }
-      if (changed("sizing")) {
-        const size = cell.sizing;
-        el.dataset.movcuesSizing = size.mode;
-        if (size.mode === "fixed") {
-          styles.set(el, "flex-basis", `${size.value}px`);
-          const parent = el.parentElement;
-          if (!parent || styles.value(parent, "display") !== "flex") styles.set(el, "width", `${size.value}px`);
-        } else styles.set(el, "flex", size.mode === "hug" ? "0 0 auto" : `${size.weight} 1 0px`);
-      }
-      if (changed("style")) for (const [key, property2, unit] of [["background", "background", ""], ["borderWidth", "border-width", "px"], ["borderColor", "border-color", ""], ["borderRadius", "border-radius", "px"]]) {
-        const value = (_a = cell.style) == null ? void 0 : _a[key];
-        if (value !== void 0 && value !== ((_b = before == null ? void 0 : before.style) == null ? void 0 : _b[key])) {
-          styles.set(el, property2, `${value}${unit}`);
-          if (key === "borderWidth") styles.set(el, "border-style", "solid");
-        }
-      }
-      if (changed("responsiveStack")) styles.responsiveStack(el, Boolean(cell.responsiveStack));
-    }
-    updateBlock(el, block, before, styles) {
-      var _a, _b;
-      const current = block, previous = before;
-      const changed = (key) => previous && !same(current[key], previous[key]);
-      if ((block.type === "text" || block.type === "heading") && changed("html")) {
-        el.innerHTML = block.html;
-      }
-      if (block.type === "button" && changed("label")) {
-        const edited = this.pendingHtml.get(block.id);
-        if (edited !== void 0) el.innerHTML = edited;
-        else {
-          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-          const nodes = [];
-          let node2;
-          while (node2 = walker.nextNode()) if (((_a = node2.textContent) == null ? void 0 : _a.trim()) && !((_b = node2.parentElement) == null ? void 0 : _b.closest('[aria-hidden="true"],[role="img"]'))) nodes.push(node2);
-          if (nodes.length > 1) throw new Error("This button has composed text. Double-click its label to edit it while preserving its markup.");
-          if (nodes[0]) nodes[0].textContent = block.label;
-          else el.append(document.createTextNode(block.label));
-        }
-      }
-      if (block.type === "image") {
-        if (changed("src")) el.setAttribute("src", block.src);
-        if (changed("alt")) el.setAttribute("alt", block.alt);
-      }
-      const properties = [["align", "text-align", ""], ["fontSize", "font-size", "px"], ["lineHeight", "line-height", ""], ["weight", "font-weight", ""], ["color", block.type === "divider" ? "background" : "color", ""], ["background", "background", ""], ["radius", "border-radius", "px"], ["fit", "object-fit", ""]];
-      for (const [key, property2, unit] of properties) if (changed(key) && current[key] !== void 0) styles.set(el, property2, `${current[key]}${unit}`);
-      if (block.type === "button") {
-        if (changed("paddingX")) {
-          styles.set(el, "padding-left", `${block.paddingX}px`);
-          styles.set(el, "padding-right", `${block.paddingX}px`);
-        }
-        if (changed("paddingY")) {
-          styles.set(el, "padding-top", `${block.paddingY}px`);
-          styles.set(el, "padding-bottom", `${block.paddingY}px`);
-        }
-        if (changed("width")) styles.set(el, "width", block.width === "full" ? "100%" : "auto");
-        if (changed("variant")) {
-          styles.set(el, "background", block.variant === "primary" ? "#2563eb" : "transparent");
-          styles.set(el, "border", block.variant === "outline" ? "1px solid currentColor" : "0");
-        }
-      }
-      if (block.type === "image" && changed("width")) styles.set(el, "width", `${block.width}%`);
-      if (block.type === "divider" && changed("thickness")) styles.set(el, "height", `${block.thickness}px`);
-      if (block.type === "spacer" && changed("size")) styles.set(el, "height", `${block.size}px`);
-      if (block.type === "icon" && changed("size")) styles.set(el, "font-size", `${block.size}px`);
-      if (block.type === "icon" && changed("icon")) {
-        const compiled = this.newBlock(block, new SourceStyles("", this.root));
-        el.innerHTML = compiled.innerHTML;
-        el.setAttribute("aria-label", block.icon);
-      }
-    }
-  }
   function newSurveyQuestion(type) {
     const base = { id: onsiteId("question"), label: "Your question", required: false };
     if (type === "single_choice" || type === "multiple_choice") return { ...base, type, options: [{ id: onsiteId("option"), label: "Yes" }, { id: onsiteId("option"), label: "No" }] };
@@ -11231,8 +11338,8 @@ ${ISOLATION_CSS}`;
   const HISTORY_LIMIT = 50;
   const HISTORY_BYTES = 2e6;
   class OnsiteCompositionEditor {
-    constructor(root2, builder, content, widgetType, guide, callbacks, survey, checklist) {
-      var _a, _b;
+    constructor(root2, builder, content, widgetType, guide, callbacks, survey, checklist, themeCss = "") {
+      var _a, _b, _c, _d;
       this.root = root2;
       this.builder = builder;
       this.content = content;
@@ -11241,6 +11348,7 @@ ${ISOLATION_CSS}`;
       this.callbacks = callbacks;
       this.survey = survey;
       this.checklist = checklist;
+      this.themeCss = themeCss;
       this.source = null;
       this.edgeButtons = [];
       this.insertion = null;
@@ -11294,7 +11402,7 @@ ${ISOLATION_CSS}`;
         }
       };
       this.onImageDragOver = (event) => {
-        var _a2, _b2, _c;
+        var _a2, _b2, _c2;
         if (this.moveSource && ((_a2 = event.dataTransfer) == null ? void 0 : _a2.types.includes("application/x-movcues-cell"))) {
           event.preventDefault();
           event.stopPropagation();
@@ -11309,7 +11417,7 @@ ${ISOLATION_CSS}`;
           } else event.dataTransfer.dropEffect = "none";
           return;
         }
-        if (!((_c = event.dataTransfer) == null ? void 0 : _c.types.includes("Files"))) return;
+        if (!((_c2 = event.dataTransfer) == null ? void 0 : _c2.types.includes("Files"))) return;
         event.preventDefault();
         event.stopPropagation();
         const target = event.target instanceof Element ? event.target.closest("[data-movcues-block-id]") : null;
@@ -11493,7 +11601,7 @@ ${ISOLATION_CSS}`;
         target.dispatchEvent(new Event("input", { bubbles: true }));
       };
       this.onToolbarClick = (event) => {
-        var _a2, _b2, _c;
+        var _a2, _b2, _c2;
         const button = event.target instanceof Element ? event.target.closest("button[data-command]") : null;
         if (!button || button.disabled) return;
         event.preventDefault();
@@ -11516,7 +11624,7 @@ ${ISOLATION_CSS}`;
             (_b2 = this.surface) == null ? void 0 : _b2.setAttribute("data-movcues-moving", "");
             button.setAttribute("aria-pressed", "true");
             button.title = "Choose a destination cell, or press Escape to cancel";
-            if (event.detail === 0) (_c = this.moveDestinations()[0]) == null ? void 0 : _c.focus({ preventScroll: true });
+            if (event.detail === 0) (_c2 = this.moveDestinations()[0]) == null ? void 0 : _c2.focus({ preventScroll: true });
           }
         }
       };
@@ -11557,7 +11665,7 @@ ${ISOLATION_CSS}`;
         });
       };
       this.startResize = (event) => {
-        var _a2, _b2, _c;
+        var _a2, _b2, _c2;
         if (this.composing) return;
         const handle = event.currentTarget;
         const firstId = handle.dataset.first;
@@ -11597,7 +11705,7 @@ ${ISOLATION_CSS}`;
         };
         const stop = () => finish(true);
         const cancel = () => finish(false);
-        (_c = this.resizeCleanup) == null ? void 0 : _c.call(this);
+        (_c2 = this.resizeCleanup) == null ? void 0 : _c2.call(this);
         this.resizeCleanup = cancel;
         window.addEventListener("pointermove", move);
         window.addEventListener("pointerup", stop);
@@ -11622,6 +11730,7 @@ ${ISOLATION_CSS}`;
       })();
       this.migrated = ((_b = this.source) == null ? void 0 : _b.upgraded) ?? !existing;
       this.surface = root2.querySelector("[data-movcues-builder-surface]");
+      this.previewRootStyle = !checklist ? ((_d = (_c = this.surface) == null ? void 0 : _c.querySelector(".movcues-widget")) == null ? void 0 : _d.getAttribute("style")) ?? null : null;
       this.toolbar = document.createElement("div");
       this.toolbar.dataset.movcuesCompositionToolbar = "";
       this.palette = document.createElement("div");
@@ -12392,7 +12501,7 @@ ${ISOLATION_CSS}`;
       return true;
     }
     compileAndPatch() {
-      var _a, _b, _c, _d, _e, _f, _g;
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i;
       const compiled = this.compile();
       Object.assign(this.content, compiled.content);
       this.compiledState = this.historyState();
@@ -12400,16 +12509,17 @@ ${ISOLATION_CSS}`;
       template.innerHTML = compiled.html;
       (_a = this.surface) == null ? void 0 : _a.replaceChildren(...Array.from(template.content.childNodes));
       if (this.surface) (_b = this.source) == null ? void 0 : _b.prepareSurface(this.surface);
+      if (this.previewRootStyle) (_d = (_c = this.surface) == null ? void 0 : _c.querySelector(".movcues-widget")) == null ? void 0 : _d.setAttribute("style", this.previewRootStyle);
       this.imagePlaceholders.clear();
-      (_c = this.surface) == null ? void 0 : _c.querySelectorAll("[data-movcues-question-input]").forEach((input2) => {
+      (_e = this.surface) == null ? void 0 : _e.querySelectorAll("[data-movcues-question-input]").forEach((input2) => {
         input2.readOnly = true;
         input2.tabIndex = -1;
       });
       this.savedRange = null;
-      (_d = this.surface) == null ? void 0 : _d.querySelectorAll("[data-movcues-node-id]").forEach((cell) => {
+      (_f = this.surface) == null ? void 0 : _f.querySelectorAll("[data-movcues-node-id]").forEach((cell) => {
         cell.tabIndex = 0;
         if (!cell.hasAttribute("data-movcues-block-id")) cell.setAttribute("aria-label", "Layout cell");
-        if (!cell.children.length && !cell.hasAttribute("data-movcues-block-id")) {
+        if (!this.source && !cell.children.length && !cell.hasAttribute("data-movcues-block-id")) {
           const add = document.createElement("button");
           add.type = "button";
           add.dataset.movcuesEmptyCell = "";
@@ -12417,7 +12527,7 @@ ${ISOLATION_CSS}`;
           cell.append(add);
         }
       });
-      (_e = this.surface) == null ? void 0 : _e.querySelectorAll('img[data-movcues-block-id][src=""]').forEach((image) => {
+      (_g = this.surface) == null ? void 0 : _g.querySelectorAll('img[data-movcues-block-id][src=""]').forEach((image) => {
         const placeholder = document.createElement("button");
         placeholder.type = "button";
         placeholder.className = image.className;
@@ -12430,9 +12540,8 @@ ${ISOLATION_CSS}`;
         this.imagePlaceholders.set(placeholder, image);
       });
       const style = this.root.querySelector("style[data-movcues-builder-style]");
-      if (style) style.textContent = `${compiled.css}
-[data-movcues-builder-surface]{position:relative;overflow:visible;contain:layout style}[data-movcues-builder-surface]>.movcues-widget{position:relative!important;inset:auto!important}`;
-      (_g = (_f = this.callbacks).onPatch) == null ? void 0 : _g.call(_f);
+      if (style) style.textContent = builderPreviewCss(compiled.css, this.themeCss, Boolean(this.source));
+      (_i = (_h = this.callbacks).onPatch) == null ? void 0 : _i.call(_h);
     }
     scheduleCompile() {
       clearTimeout(this.compileTimer);
@@ -13872,6 +13981,14 @@ ${ISOLATION_CSS}`;
       }
       if (render) this.changed();
     }
+    setThemeStatus(message) {
+      var _a;
+      const status = (_a = this.root) == null ? void 0 : _a.querySelector("[data-style-status]");
+      if (status) {
+        status.hidden = !message;
+        status.textContent = message;
+      }
+    }
     bindThemeControls() {
       var _a, _b, _c, _d, _e, _f;
       const root2 = this.root;
@@ -13882,12 +13999,33 @@ ${ISOLATION_CSS}`;
         manage.hidden = false;
       }
       (_c = root2.querySelector("[data-theme-source]")) == null ? void 0 : _c.addEventListener("change", (event) => {
-        var _a2, _b2, _c2, _d2, _e2, _f2;
+        var _a2, _b2, _c2, _d2, _e2, _f2, _g, _h, _i;
         const value = event.currentTarget.value;
+        if (!this.flushContent()) {
+          this.syncPanel();
+          return;
+        }
+        this.setThemeStatus("");
+        const builder = this.currentBuilder(), content = this.currentContent();
+        const widgetType = (_a2 = this.draft) == null ? void 0 : _a2.experience.widgetType;
+        if ((builder == null ? void 0 : builder.projectData.themeSourceBaseline) !== void 0 && content && widgetType) {
+          const restored = restoreThemeCells(builder, widgetType);
+          if (!restored) {
+            this.syncPanel();
+            this.setThemeStatus("This layout has local design edits. The current theme and widget were kept. Undo those edits to switch layouts.");
+            return;
+          }
+          Object.assign(builder, restored.builder);
+          Object.assign(content, restored.content);
+        }
+        (_b2 = this.compositionEditor) == null ? void 0 : _b2.destroy();
+        this.compositionEditor = null;
+        (_c2 = this.contentEditor) == null ? void 0 : _c2.destroy();
+        this.contentEditor = null;
         const state = this.ensureThemeState();
-        const component = this.checklist ? "checklist" : this.guide ? "guide" : ((_a2 = this.draft) == null ? void 0 : _a2.experience.widgetType) ?? "modal";
-        const style = (_d2 = (_c2 = (_b2 = this.draft) == null ? void 0 : _b2.references) == null ? void 0 : _c2.stylePresets) == null ? void 0 : _d2.find((item) => `saved:${item.id}` === value);
-        const site = (_f2 = (_e2 = this.draft) == null ? void 0 : _e2.references) == null ? void 0 : _f2.siteTheme;
+        const component = this.checklist ? "checklist" : this.guide ? "guide" : ((_d2 = this.draft) == null ? void 0 : _d2.experience.widgetType) ?? "modal";
+        const style = (_g = (_f2 = (_e2 = this.draft) == null ? void 0 : _e2.references) == null ? void 0 : _f2.stylePresets) == null ? void 0 : _g.find((item) => `saved:${item.id}` === value);
+        const site = (_i = (_h = this.draft) == null ? void 0 : _h.references) == null ? void 0 : _i.siteTheme;
         delete state.preset;
         delete state.savedStyleId;
         if (style) {
@@ -14748,6 +14886,10 @@ ${ISOLATION_CSS}`;
           rendered.behavior = { ...rendered.behavior, autoDismissMs: null, dismissible: false, closeOnBackdrop: false };
         }
       }
+      if (this.mode !== "preview" && this.draft.experience.widgetType === "cursor_follow") {
+        const theme = rendered.design.theme.siteTheme;
+        if (theme == null ? void 0 : theme.presentations) theme.presentations.toast = theme.presentations.cursor_follow;
+      }
       if (this.mode === "target") {
         if (isGuideDefinition(rendered)) rendered.steps.forEach((step) => {
           step.behavior.backdrop = false;
@@ -14832,7 +14974,7 @@ ${ISOLATION_CSS}`;
       }
     }
     attachContentEditor() {
-      var _a, _b, _c;
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i;
       if (((_a = this.draft) == null ? void 0 : _a.experience.builderMode) !== "onsite" || this.mode !== "design") return;
       const host = Array.from(document.querySelectorAll("[data-movcues-experience],[data-movcues-checklist]")).find(
         (element) => (element.dataset.movcuesExperience ?? element.dataset.movcuesChecklist) === this.draft.experience.id
@@ -14843,13 +14985,37 @@ ${ISOLATION_CSS}`;
       if (document.body && !document.body.contains(host)) document.body.appendChild(host);
       (_b = this.contentEditor) == null ? void 0 : _b.destroy();
       (_c = this.compositionEditor) == null ? void 0 : _c.destroy();
+      const widgetType = this.draft.experience.widgetType ?? "modal";
+      const component = this.guide ? "guide" : widgetType;
+      const theme = (_d = this.definition) == null ? void 0 : _d.design.theme.siteTheme;
+      const presentation = component === "guide" ? (_h = (_g = ((_f = (_e = this.definition) == null ? void 0 : _e.visualTheme) == null ? void 0 : _f.baseTokens) ?? theme) == null ? void 0 : _g.presentations) == null ? void 0 : _h.guide : (_i = theme == null ? void 0 : theme.presentations) == null ? void 0 : _i[component];
+      const surface = host.shadowRoot.querySelector("[data-movcues-builder-surface] > .movcues-widget");
+      const layoutMounted = Boolean((presentation == null ? void 0 : presentation.html) && !isSourceAuthored(builder) && (surface == null ? void 0 : surface.hasAttribute("data-movcues-themed-presentation")));
+      const resolved = !layoutMounted && !this.checklist && !this.survey ? resolveBuilderPresentation(builder, surface == null ? void 0 : surface.cloneNode(true), presentation, this.guide ? "guide" : "widget") : void 0;
+      if ((resolved == null ? void 0 : resolved.reason) && builder.projectData.themeSourceBaseline === void 0) {
+        this.setThemeStatus({
+          stylesheet: "This theme’s stylesheet could not be validated.",
+          authored: "The theme’s tokens apply. Your authored layout and actions were kept.",
+          layout: "The theme’s tokens apply. Your local layout and styles were kept.",
+          content: "The theme layout could not fit this widget’s content and actions. Your layout was kept."
+        }[resolved.reason]);
+      }
       try {
-        this.compositionEditor = new OnsiteCompositionEditor(host.shadowRoot, builder, content, this.checklist ? "checklist" : this.guide ? getGuideStepPattern(this.guide.steps[this.stepIndex]) : this.draft.experience.widgetType ?? "modal", Boolean(this.guide), {
+        const staged = layoutMounted && surface && presentation ? stageThemeSource(builder, content, surface, presentation.css, widgetType) : null;
+        const initialSource = staged == null ? void 0 : staged.builder.projectData;
+        const persistSourceEdits = () => {
+          if (staged && staged.builder.projectData !== initialSource) {
+            Object.assign(builder, staged.builder);
+            Object.assign(content, staged.content);
+          }
+        };
+        this.compositionEditor = new OnsiteCompositionEditor(host.shadowRoot, (staged == null ? void 0 : staged.builder) ?? builder, (staged == null ? void 0 : staged.content) ?? content, this.checklist ? "checklist" : this.guide ? getGuideStepPattern(this.guide.steps[this.stepIndex]) : widgetType, Boolean(this.guide), {
           onPatch: () => {
             var _a2;
             (_a2 = this.checklistEditor) == null ? void 0 : _a2.applyDesign(this.draft.experience.id);
           },
           onChange: (typing) => {
+            persistSourceEdits();
             this.historyTyping = Boolean(typing);
             try {
               this.syncOnsiteAnchoredPointer(host.shadowRoot, builder);
@@ -14871,8 +15037,11 @@ ${ISOLATION_CSS}`;
           onRedo: () => this.globalRedo(),
           canUndo: () => this.history.canUndo(),
           canRedo: () => this.history.canRedo(),
-          onTransaction: () => this.recordHistory()
-        }, this.survey ? { config: this.survey, step: this.survey.steps[this.stepIndex] } : void 0, this.checklist ?? void 0);
+          onTransaction: () => {
+            persistSourceEdits();
+            this.recordHistory();
+          }
+        }, this.survey ? { config: this.survey, step: this.survey.steps[this.stepIndex] } : void 0, this.checklist ?? void 0, (resolved == null ? void 0 : resolved.mode) === "css" ? resolved.css : "");
         this.compositionEditor.start();
         if (this.preferredSelection) {
           this.compositionEditor.restoreSelection(this.preferredSelection);
@@ -14881,10 +15050,12 @@ ${ISOLATION_CSS}`;
         this.syncOnsiteAnchoredPointer(host.shadowRoot, builder);
         return;
       } catch (error) {
-        this.showValidation([error instanceof Error ? error.message : "This layout could not be converted safely."]);
+        const message = error instanceof Error ? error.message : "This layout could not be converted safely.";
+        this.showValidation([message]);
+        if (layoutMounted) this.setThemeStatus(message);
         this.compositionEditor = null;
       }
-      if (isSourceAuthored(builder)) {
+      if (layoutMounted || isSourceAuthored(builder)) {
         this.contentEditor = null;
         this.compositionSelection = { kind: "step", label: "Source design" };
         this.syncCompositionInspector();

@@ -1,20 +1,24 @@
-import { w as ordinaryButtonActionsFor, L as safeScopedBuilderCss, M as BUILDER_ALLOWED_TAGS, N as BUILDER_SURVEY_INPUT_TAGS, O as BUILDER_ALLOWED_ATTRIBUTES, q as builderImageUrlIsSafe, o as builderLinkUrlIsSafe, Q as builderInputTypeIsSafe, T as ORDINARY_ACTION_ID_PATTERN, U as ordinaryButtonActionErrors } from "./module-kvPPBxqz.js";
+import { y as ordinaryButtonActionsFor, O as safeScopedBuilderCss, Q as BUILDER_ALLOWED_TAGS, T as BUILDER_SURVEY_INPUT_TAGS, U as BUILDER_ALLOWED_ATTRIBUTES, r as builderImageUrlIsSafe, q as builderLinkUrlIsSafe, V as builderInputTypeIsSafe, W as ORDINARY_ACTION_ID_PATTERN, X as ordinaryButtonActionErrors } from "./module-DuBr308A.js";
 const SOURCE_EDITABILITY = {
   version: 1,
   maxDepth: 8,
   maxNodes: 120,
   containers: ["div", "section", "header"],
-  components: ["h1", "h2", "h3", "h4", "p", "span", "label", "a", "ul", "ol", "button", "img", "hr"],
+  components: ["h1", "h2", "h3", "h4", "p", "span", "label", "a", "ul", "ol", "button", "img", "hr", "br"],
   inline: ["span", "strong", "em", "u", "a", "br", "ul", "ol", "li"]
 };
 const idPattern = /^[A-Za-z][A-Za-z0-9_-]{2,63}$/;
 const layouts = new Set(SOURCE_EDITABILITY.containers);
 const components = new Set(SOURCE_EDITABILITY.components);
 const inline = new Set(SOURCE_EDITABILITY.inline);
+function themeSlot(element) {
+  return element.tag === "span" && /^(?:heading|body|image|primary|secondary)$/.test(element.attrs["data-movcues-theme-slot"] ?? "");
+}
 function sourceComponentKind(element) {
   const a = element.attrs, role = a["data-movcues-checklist-role"];
   if (a["data-movcues-block-id"] && element.children.some((child) => child.attrs["data-movcues-checklist-role"] || child.attrs["data-movcues-survey-controls"])) return "protected";
   if (a["data-movcues-question-id"] || "data-movcues-survey-controls" in a || a["data-movcues-checklist-item-id"] || role && !["root", "items"].includes(role)) return "protected";
+  if (themeSlot(element)) return "layout";
   if (a["data-movcues-block-id"] || !layouts.has(element.tag)) return "component";
   return "layout";
 }
@@ -37,7 +41,7 @@ function sourceEditabilityErrors(root2, previous, questions) {
     if (!a[required]) errors.push(`${element.tag} needs ${required} for live editing.`);
     if (kind !== "layout" && !a["data-movcues-node-id"] && !((parent == null ? void 0 : parent.attrs["data-movcues-node-id"]) && parent.children.length === 1 && sourceComponentKind(parent) === "layout")) errors.push(`Component ${a[required] ?? element.tag} needs a node ID or a dedicated layout wrapper.`);
     if (kind === "layout") {
-      if (!layouts.has(element.tag) || element.text.trim()) errors.push(`Layout ${a[required] ?? element.tag} has ambiguous mixed text; wrap text in a component.`);
+      if (!layouts.has(element.tag) && !themeSlot(element) || element.text.trim()) errors.push(`Layout ${a[required] ?? element.tag} has ambiguous mixed text; wrap text in a component.`);
       element.children.forEach((child) => visit(child, depth + 1, element));
     } else if (kind === "component") {
       if (!components.has(element.tag) && !layouts.has(element.tag)) errors.push(`Unsupported editable component: ${element.tag}.`);
@@ -4133,6 +4137,7 @@ postcss$1.Input;
 postcss$1.Rule;
 postcss$1.Root;
 postcss$1.Node;
+const decorativePseudo = /::(?:before|after)\s*$/;
 function sourceEditingCssErrors(css) {
   let root2;
   try {
@@ -4149,13 +4154,15 @@ function sourceEditingCssErrors(css) {
     if (((_a = rule2.parent) == null ? void 0 : _a.type) === "rule") errors.push("Nested CSS rules are not supported by live editing.");
     for (const selector of rule2.selectors) {
       if (!/^\.movcues-widget(?:\b|[.#:[>+~\s])/.test(selector.trim())) errors.push(`Unscoped selector: ${selector}`);
-      if (selector.includes("::") || /#[A-Za-z_-]/.test(selector) || selector.length > 512) errors.push(`Editable selectors must use classes/attributes, without IDs or pseudo-elements: ${selector}`);
+      if (selector.replace(decorativePseudo, "").includes("::") || /#[A-Za-z_-]/.test(selector) || selector.length > 512) errors.push(`Editable selectors must use classes/attributes, without IDs or unsupported pseudo-elements: ${selector}`);
     }
   });
   root2.walkDecls((decl) => {
+    var _a;
     const property = decl.prop.toLowerCase(), value = decl.value.trim().toLowerCase();
     if (/^(?:animation|transition)(?:-|$)/.test(property) || ["behavior", "-moz-binding"].includes(property) || /expression\s*\(|javascript\s*:|url\s*\(/i.test(value)) errors.push(`Unsafe or unsupported CSS declaration: ${property}`);
-    if (property === "position" && /^(absolute|fixed)$/.test(value) || property === "order" && value !== "0" || property === "flex-direction" && value.includes("reverse") || property === "grid-auto-flow" && value.includes("dense") || property === "content" && !["normal", "none"].includes(value)) errors.push(`Visual ordering/layout is not supported for live editing: ${property}: ${value}`);
+    const emptyDecoration = ((_a = decl.parent) == null ? void 0 : _a.type) === "rule" && decl.parent.selectors.every((selector) => decorativePseudo.test(selector)) && /^(?:""|'')$/.test(value);
+    if (property === "position" && /^(absolute|fixed)$/.test(value) || property === "order" && value !== "0" || property === "flex-direction" && value.includes("reverse") || property === "grid-auto-flow" && value.includes("dense") || property === "content" && !["normal", "none"].includes(value) && !emptyDecoration) errors.push(`Visual ordering/layout is not supported for live editing: ${property}: ${value}`);
   });
   return [...new Set(errors)];
 }
@@ -5180,18 +5187,18 @@ function duplicateSurveyStep(source, submitLabel) {
   return copy;
 }
 export {
-  duplicateCell as A,
-  splitCell as B,
-  insertEdgeCell as C,
-  duplicateChecklistCell as D,
-  duplicateSurveyCell as E,
-  listBlocks as F,
-  removeCell as G,
-  moveCell as H,
-  newSurveyQuestion as I,
-  surveyQuestionErrors as J,
-  sanitizeRichText as K,
-  applyOnsiteDocument as L,
+  validateOnsiteChecklistDocument as A,
+  cellForBlock as B,
+  insertAdjacentCell as C,
+  duplicateCell as D,
+  splitCell as E,
+  insertEdgeCell as F,
+  duplicateChecklistCell as G,
+  duplicateSurveyCell as H,
+  removeCell as I,
+  moveCell as J,
+  newSurveyQuestion as K,
+  surveyQuestionErrors as L,
   aiDocumentContext as M,
   duplicateDocument as N,
   ONSITE_LIMITS as O,
@@ -5201,31 +5208,31 @@ export {
   SourceStyles as S,
   duplicateSurveyStep as T,
   createOnsiteSurveyDocument as U,
-  applySourceMarkup as a,
-  checklistCopy as b,
+  sanitizeRichText as a,
+  applyOnsiteDocument as b,
   cloneOnsite as c,
-  parentCell as d,
-  sourceElement as e,
-  sourceContext as f,
-  findCell as g,
-  compileOnsiteDocument as h,
+  validateSourceMarkup as d,
+  applySourceMarkup as e,
+  checklistCopy as f,
+  parentCell as g,
+  sourceComponentKind as h,
   isSourceAuthored as i,
-  emptyCell as j,
-  createBlock as k,
-  onsiteImageSourceIsSafe as l,
-  findBlock as m,
-  resizeSiblings as n,
-  onsiteId as o,
+  sourceElement as j,
+  findCell as k,
+  listBlocks as l,
+  onsiteId as m,
+  compileOnsiteDocument as n,
+  onsiteDocumentFromBuilder as o,
   postcss$1 as p,
-  onsiteDocumentFromBuilder as q,
-  remapSourceSelector as r,
-  sourceComponentKind as s,
-  migrateV1Builder as t,
-  validateOnsiteDocument as u,
-  validateSourceMarkup as v,
-  validateOnsiteSurveyDocument as w,
-  validateOnsiteChecklistDocument as x,
-  cellForBlock as y,
-  insertAdjacentCell as z
+  emptyCell as q,
+  createBlock as r,
+  sourceContext as s,
+  remapSourceSelector as t,
+  onsiteImageSourceIsSafe as u,
+  validateOnsiteDocument as v,
+  findBlock as w,
+  resizeSiblings as x,
+  migrateV1Builder as y,
+  validateOnsiteSurveyDocument as z
 };
-//# sourceMappingURL=SurveyEditing-Bu4h-zu3.js.map
+//# sourceMappingURL=SurveyEditing-CLazIhy-.js.map

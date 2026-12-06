@@ -68,11 +68,11 @@ export function applyThemeStyles(element: HTMLElement, design: ExperienceDesign,
   }
 }
 
-export function mountThemePresentation(surface: HTMLElement, root: ParentNode, presentation: ThemePresentation | undefined) {
+export function mountThemePresentation(surface: HTMLElement, root: ParentNode, presentation: ThemePresentation | undefined, authoredSource = false) {
   if (presentation?.version !== 1 || presentation.html !== undefined || typeof presentation.css !== "string" || !themeCssIsSafe(presentation.css)) return;
   surface.classList.add("movcues-widget");
   const style = document.createElement("style");
-  style.textContent = `${presentation.css}\n.movcues-widget[hidden],.movcues-widget [hidden]{display:none!important}`;
+  style.textContent = `${authoredSource ? `@layer movcues-presentation{${presentation.css}}` : presentation.css}\n.movcues-widget[hidden],.movcues-widget [hidden]{display:none!important}`;
   root.append(style);
 }
 

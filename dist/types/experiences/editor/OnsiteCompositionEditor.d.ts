@@ -40,8 +40,10 @@ export declare class OnsiteCompositionEditor {
     private callbacks;
     private survey?;
     private checklist?;
+    private themeCss;
     private document;
     private source;
+    private previewRootStyle;
     private surface;
     private toolbar;
     private palette;
@@ -73,7 +75,7 @@ export declare class OnsiteCompositionEditor {
     constructor(root: ShadowRoot, builder: WidgetBuilderState, content: ExperienceContent, widgetType: WidgetType | "anchored_card" | "modal" | "checklist", guide: boolean, callbacks: Callbacks, survey?: {
         config: SurveyConfig;
         step: SurveyStep;
-    } | undefined, checklist?: OnsiteChecklistContext | undefined);
+    } | undefined, checklist?: OnsiteChecklistContext | undefined, themeCss?: string);
     start(): void;
     restoreBuilder(builder: WidgetBuilderState, content: ExperienceContent): void;
     isSource(): boolean;

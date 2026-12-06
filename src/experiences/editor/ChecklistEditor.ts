@@ -1,3 +1,4 @@
+import { applyThemeStyles } from "../runtime/ThemeStyles";
 import { isSourceAuthored } from "./SourceAuthoring";
 import type { ChecklistItem, ChecklistProgress, EditorDraft, RuntimeChecklistDefinition } from '../types';
 import type { ChecklistView } from '../checklist/ChecklistMarkup';
@@ -47,7 +48,10 @@ export class ChecklistEditor {
     let available=true;root.querySelectorAll<HTMLElement>('[data-movcues-checklist-item-id]').forEach(node=>{const explicit=this.sample.get(node.dataset.movcuesChecklistItemId!);node.dataset.state=explicit??(this.definition.behavior.order==='sequential'&&!available?'locked':'available');if(node.dataset.state!=='completed')available=false;});
     const checklist = root.querySelector<HTMLElement>('[data-movcues-checklist-role="root"]');
     const completed = this.definition.items.filter(item => this.sample.get(item.id) === 'completed').length;
-    if (checklist) setChecklistProgress(checklist, completed, this.definition.items.length);
+    if (checklist) {
+      if (this.definition.design) applyThemeStyles(checklist, this.definition.design, true);
+      setChecklistProgress(checklist, completed, this.definition.items.length);
+    }
     root.querySelectorAll<HTMLElement>('[data-movcues-checklist-role=dismiss]').forEach(node=>node.hidden=!this.definition.behavior.dismissible);
     const count=root.querySelector<HTMLElement>('[data-movcues-checklist-role=remaining-count]');if(count)count.textContent=this.definition.behavior.showRemainingCount?String(this.definition.items.length):'';
     this.options.composer()?.setChecklistView(this.view);

@@ -35,8 +35,8 @@ export class ChecklistRenderer {
     const design = checklist.definition.design;
     if (design) {
       applyThemeStyles(authoredRoot, design, true);
-      const source = checklist.definition.builder.projectData.movcues as { authoringSurface?: string } | undefined;
-      if (source?.authoringSurface !== "source") mountThemePresentation(authoredRoot, root, design.theme.siteTheme?.presentations?.checklist);
+      const localSource = (checklist.definition.builder.projectData.movcues as { authoringSurface?: string } | undefined)?.authoringSurface === "source";
+      mountThemePresentation(authoredRoot, root, design.theme.siteTheme?.presentations?.checklist, localSource);
     }
     const requiredRoles = ["title", "description", "progress", "items", "launcher-label", "remaining-count", "completion-title", "completion-description", "completion-acknowledge"];
     const requiredViews = ["expanded", "launcher", "completion"];
