@@ -125,8 +125,11 @@ test("renders real SDK previews, edits a saved theme and preserves a published s
   const heading = design.getByRole("heading");
   await heading.dblclick();
   await expect(heading).toHaveAttribute("contenteditable", "true");
-  await heading.fill("Experience-specific heading");
-  await heading.press("Tab");
+  await heading.press("ControlOrMeta+a");
+  await heading.pressSequentially("Experience-specific heading");
+  await expect(heading).toHaveText("Experience-specific heading");
+  await heading.press("Escape");
+  await expect(editor.locator("[data-content-error]")).toHaveText("");
   await expect.poll(async () => {
     const record = await (await request.get(`${base}/experiences/${draft.id}`, { headers })).json();
     return record.draftVersion.definition.content.heading;
