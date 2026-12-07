@@ -1,6 +1,6 @@
 import { applyThemeStyles, mountThemePresentation, THEME_RUNTIME_CSS } from "./ThemeStyles";
 import type { DeliveredChecklist } from "../types";
-import { sanitizeBuilderHtml, safeBuilderCss } from "./BuilderContent";
+import { getBuilderWidgetPresentation, sanitizeBuilderHtml, safeBuilderCss } from "./BuilderContent";
 import { ALWAYS_ON_TOP_Z_INDEX } from "./layering/LayerManager";
 import { MINIMAL_CHECKLIST_CSS, setChecklistProgress } from "../checklist/ChecklistPresentation";
 
@@ -33,10 +33,11 @@ export class ChecklistRenderer {
     themeStyle.textContent = THEME_RUNTIME_CSS + (minimal ? MINIMAL_CHECKLIST_CSS : "");
     root.insertBefore(themeStyle, surface);
     const design = checklist.definition.design;
-    if (design) {
-      applyThemeStyles(authoredRoot, design, true);
+    if (design) applyThemeStyles(authoredRoot, design, true);
+    const localPresentation = getBuilderWidgetPresentation(checklist.definition.builder);
+    if (design || localPresentation) {
       const localSource = (checklist.definition.builder.projectData.movcues as { authoringSurface?: string } | undefined)?.authoringSurface === "source";
-      mountThemePresentation(authoredRoot, root, design.theme.siteTheme?.presentations?.checklist, localSource);
+      mountThemePresentation(authoredRoot, root, localPresentation ?? design?.theme.siteTheme?.presentations?.checklist, localSource);
     }
     const requiredRoles = ["title", "description", "progress", "items", "launcher-label", "remaining-count", "completion-title", "completion-description", "completion-acknowledge"];
     const requiredViews = ["expanded", "launcher", "completion"];

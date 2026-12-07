@@ -35,9 +35,16 @@ export function mountBuilderContent(root: ShadowRoot, card: HTMLElement, builder
   return true;
 }
 
+export function getBuilderWidgetPresentation(builder?: WidgetBuilderState): ThemePresentation | undefined {
+  const local = builder?.projectData.widgetPresentation as Partial<ThemePresentation> | undefined;
+  if (local?.version !== 1 || local.html !== undefined || typeof local.css !== "string" || !themeCssIsSafe(local.css)) return;
+  return { version: 1, css: local.css };
+}
+
 export function resolveBuilderPresentation(builder: WidgetBuilderState, surface: HTMLElement | undefined, presentation: ThemePresentation | undefined, actionContext: OrdinaryButtonContext = "widget"): {
   mode: "none" | "css" | "layout" | "incompatible"; css: string; reason?: "stylesheet" | "authored" | "layout" | "content";
 } {
+  presentation = getBuilderWidgetPresentation(builder) ?? presentation;
   if (!presentation) return { mode: "none", css: "" };
   if (presentation.version !== 1 || typeof presentation.css !== "string" || !themeCssIsSafe(presentation.css)) {
     return { mode: "incompatible", css: "", reason: "stylesheet" };

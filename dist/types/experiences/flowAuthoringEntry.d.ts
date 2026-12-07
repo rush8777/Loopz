@@ -11,7 +11,12 @@ type Scope = {
     kind: "step" | "flow";
     stepId: string;
 };
-type Proposal = EditorAiProposal | ChecklistAiProposal | SurveyAiProposal;
+type Proposal = (EditorAiProposal | ChecklistAiProposal | SurveyAiProposal) & {
+    presentations?: Array<{
+        stepId?: string;
+        css: string;
+    }>;
+};
 export declare function flowAiContext(experience: Experience, definition: Definition, revision: number, scope: Scope, references: References): {
     [x: string]: unknown;
 } | {

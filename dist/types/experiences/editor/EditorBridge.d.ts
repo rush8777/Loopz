@@ -20,6 +20,10 @@ export declare class EditorBridge {
         id: string;
         version: 1;
         document: OnsiteDocument;
+        widgetPresentation?: {
+            version: 1;
+            css: string;
+        };
     }>;
     /** Validate session liveness without downloading a full guide every 15 seconds.
      * A 404 falls back to the old draft endpoint during a staggered deployment. */

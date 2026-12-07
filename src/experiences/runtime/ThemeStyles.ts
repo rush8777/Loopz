@@ -98,10 +98,10 @@ export const THEME_RUNTIME_CSS = `
     background-image:var(--movcues-surface-finish);
   }
   [data-movcues-theme="2"] .legacy-content h2,
-  .movcues-widget[data-movcues-theme="2"] :is([data-movcues-checklist-role="title"],[data-movcues-checklist-role="completion-title"]){
+  .movcues-widget:where([data-movcues-theme="2"]) :is([data-movcues-checklist-role="title"],[data-movcues-checklist-role="completion-title"]){
     font:var(--movcues-font-heading-weight) var(--movcues-font-heading-size)/var(--movcues-font-heading-line-height) var(--movcues-font-heading);
   }
-  .movcues-widget[data-movcues-theme="2"] :is([data-movcues-checklist-role="description"],[data-movcues-checklist-role="completion-description"]){
+  .movcues-widget:where([data-movcues-theme="2"]) :is([data-movcues-checklist-role="description"],[data-movcues-checklist-role="completion-description"]){
     font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
   }
   .card[data-movcues-theme="2"] :is(.legacy-content,.builder-content) {overflow-wrap:anywhere}
@@ -115,10 +115,10 @@ export const THEME_RUNTIME_CSS = `
     min-height:var(--movcues-navigation-height,36px);border-radius:var(--movcues-navigation-radius,var(--movcues-button-radius));border-color:var(--movcues-border);
     background:var(--movcues-navigation-bg,var(--movcues-surface));color:var(--movcues-navigation-fg,var(--movcues-fg));
   }
-  .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-track {
+  .movcues-widget:where([data-movcues-theme="2"]) .movcues-checklist-progress-track {
     height:var(--movcues-progress-height,4px);border-radius:var(--movcues-progress-radius,4px);background:var(--movcues-progress-bg,var(--movcues-border));
   }
-  .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-fill {
+  .movcues-widget:where([data-movcues-theme="2"]) .movcues-checklist-progress-fill {
     background:var(--movcues-progress-fg,var(--movcues-primary));
   }
   .movcues-widget:where([data-movcues-theme="2"]) .movcues-checklist__item {
@@ -128,7 +128,7 @@ export const THEME_RUNTIME_CSS = `
   .movcues-widget[data-movcues-themed-width]:where(:not(:has([data-movcues-checklist-view="launcher"].is-active))) {
     min-width:0;width:var(--movcues-theme-width,360px);
   }
-  .movcues-widget[data-movcues-theme="2"] [data-movcues-checklist-role="dismiss"] {
+  .movcues-widget:where([data-movcues-theme="2"]) [data-movcues-checklist-role="dismiss"] {
     min-height:var(--movcues-close-height,24px);border-radius:var(--movcues-close-radius,var(--movcues-button-radius));
     background:var(--movcues-close-bg,transparent);color:var(--movcues-close-fg,var(--movcues-fg));
   }

@@ -1,8 +1,8 @@
 import { a as dockTrigger, g as geoDockMark, d as dockIcon, b as dockPopup, E as EditorDock, c as dockPanelStyles } from "./EditorDockPanelStyles-CWIGVhON.js";
-import { C as ChecklistRenderer, b as applyThemeStyles, h as setChecklistProgress, l as loadSdkBundle, j as surveyBundleUrl, k as defaultThemeLayoutKey, d as computeElementRole, n as computeElementLabel, S as SensitiveElementDetector, o as findTarget, R as RouteObserver, E as ExperienceRenderer, q as builderLinkUrlIsSafe, r as builderImageUrlIsSafe, t as sanitizeBuilderHtml, u as builderPreviewCss, v as exchangeEditorSession, w as clearEditorContinuation, x as isChecklistDefinition, i as isGuideDefinition, y as ordinaryButtonActionsFor, z as EXPERIENCE_PRESETS, A as resolvedTheme, B as authoringThemeSnapshot, D as guideStepRequiresTarget, F as guideInteractionTarget, G as matchesGuideTargetPage, H as readEditorContinuation, I as getGuideStepPattern, J as guideStepConfigurationErrors, K as resolveBuilderPresentation, L as matchesGuideRoute, M as storeEditorContinuation } from "./module-CnwVbHmp.js";
-import { i as isSourceAuthored, o as onsiteDocumentFromBuilder, c as cloneOnsite, s as sourceContext, l as listBlocks, a as sanitizeRichText, v as validateOnsiteDocument, b as applyOnsiteDocument, p as postcss, d as validateSourceMarkup, e as applySourceMarkup, f as checklistCopy, g as parentCell, h as sourceComponentKind, j as sourceElement, k as findCell, S as SourceStyles, m as onsiteId, n as compileOnsiteDocument, q as emptyCell, r as createBlock, t as remapSourceSelector, O as ONSITE_LIMITS, u as onsiteImageSourceIsSafe, w as findBlock, x as resizeSiblings, y as migrateV1Builder, Q as QUESTION_TYPES, z as validateOnsiteSurveyDocument, A as validateOnsiteChecklistDocument, B as cellForBlock, C as insertAdjacentCell, D as duplicateCell, E as splitCell, F as insertEdgeCell, G as duplicateChecklistCell, H as duplicateSurveyCell, I as removeCell, J as moveCell, K as newSurveyQuestion, L as surveyQuestionErrors, M as aiDocumentContext, N as duplicateDocument, P as createOnsiteDocument } from "./SurveyEditing-DPM3jBx5.js";
+import { C as ChecklistRenderer, b as applyThemeStyles, h as setChecklistProgress, l as loadSdkBundle, j as surveyBundleUrl, k as defaultThemeLayoutKey, d as computeElementRole, n as computeElementLabel, S as SensitiveElementDetector, o as findTarget, R as RouteObserver, E as ExperienceRenderer, q as builderLinkUrlIsSafe, r as builderImageUrlIsSafe, t as sanitizeBuilderHtml, u as builderPreviewCss, v as exchangeEditorSession, w as clearEditorContinuation, x as isChecklistDefinition, i as isGuideDefinition, y as ordinaryButtonActionsFor, z as EXPERIENCE_PRESETS, A as resolvedTheme, B as authoringThemeSnapshot, D as guideStepRequiresTarget, F as guideInteractionTarget, G as matchesGuideTargetPage, H as readEditorContinuation, I as getBuilderWidgetPresentation, J as getGuideStepPattern, K as guideStepConfigurationErrors, L as resolveBuilderPresentation, M as matchesGuideRoute, N as storeEditorContinuation } from "./module-BgEMNh2-.js";
+import { i as isSourceAuthored, o as onsiteDocumentFromBuilder, c as cloneOnsite, s as sourceContext, l as listBlocks, a as sanitizeRichText, v as validateOnsiteDocument, b as applyOnsiteDocument, p as postcss, d as validateSourceMarkup, e as applySourceMarkup, f as checklistCopy, g as parentCell, h as sourceComponentKind, j as sourceElement, k as findCell, S as SourceStyles, m as onsiteId, n as compileOnsiteDocument, q as emptyCell, r as createBlock, t as remapSourceSelector, O as ONSITE_LIMITS, u as onsiteImageSourceIsSafe, w as findBlock, x as resizeSiblings, y as migrateV1Builder, Q as QUESTION_TYPES, z as validateOnsiteSurveyDocument, A as validateOnsiteChecklistDocument, B as cellForBlock, C as insertAdjacentCell, D as duplicateCell, E as splitCell, F as insertEdgeCell, G as duplicateChecklistCell, H as duplicateSurveyCell, I as removeCell, J as moveCell, K as newSurveyQuestion, L as surveyQuestionErrors, M as aiDocumentContext, N as duplicateDocument, P as remapWidgetStyle, R as createOnsiteDocument } from "./SurveyEditing-qEwv31vk.js";
 import { b as surveyBranchErrors } from "./SurveyLogic-tBHPXudV.js";
-import { a as applyEditorAiProposal, g as guideAiContext, e as editorAiContext, b as applyGuideAiProposal } from "./AiEditing-_Sy2WNG9.js";
+import { a as applyEditorAiProposal, g as guideAiContext, e as editorAiContext, b as applyGuideAiProposal } from "./AiEditing-6u0SBuX1.js";
 function panelIcon(name) {
   const paths = {
     properties: '<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
@@ -5967,7 +5967,7 @@ class EditorModeController {
     });
   }
   async applyLayoutTemplate(id, button) {
-    var _a, _b;
+    var _a, _b, _c;
     const definition = this.definition;
     const widgetType = (_a = this.draft) == null ? void 0 : _a.experience.widgetType;
     const bridge = this.bridge;
@@ -6002,11 +6002,14 @@ class EditorModeController {
       fill(next.root);
       if ([...slots.values()].some((blocks) => blocks.length)) throw new Error("This layout would leave out existing content. Choose it when creating a new experience.");
       const candidate = cloneOnsite(builder);
+      const presentation = ((_b = template.widgetPresentation) == null ? void 0 : _b.version) === 1 ? template.widgetPresentation : void 0;
+      const css = remapWidgetStyle(presentation == null ? void 0 : presentation.css, template.document, next);
+      if (css) candidate.projectData.widgetPresentation = { version: 1, css };
       const { content } = applyOnsiteDocument(candidate, next, widgetType);
       definition.builder = candidate;
       definition.content = content;
       definition.template = { id: template.id, version: 1 };
-      (_b = this.compositionEditor) == null ? void 0 : _b.destroy();
+      (_c = this.compositionEditor) == null ? void 0 : _c.destroy();
       this.compositionEditor = null;
       this.compositionSelection = { kind: "step", label: "Step" };
       this.changed();
@@ -6356,6 +6359,7 @@ class EditorModeController {
     this.refreshStepBar();
   }
   duplicateGuideStep() {
+    var _a;
     if (!this.guide || !this.flushContent()) return;
     const source = this.guide.steps[this.stepIndex];
     const copy = cloneOnsite(source);
@@ -6364,8 +6368,9 @@ class EditorModeController {
     const document2 = onsiteDocumentFromBuilder(copy.builder);
     if (document2 && copy.builder && !isSourceAuthored(copy.builder)) {
       const next = duplicateDocument(document2);
-      const compiled = applyOnsiteDocument(copy.builder, next, getGuideStepPattern(copy));
-      copy.content = compiled.content;
+      const css = remapWidgetStyle((_a = getBuilderWidgetPresentation(copy.builder)) == null ? void 0 : _a.css, document2, next);
+      if (css) copy.builder.projectData.widgetPresentation = { version: 1, css };
+      copy.content = applyOnsiteDocument(copy.builder, next, getGuideStepPattern(copy)).content;
     }
     this.guide.steps.splice(this.stepIndex + 1, 0, copy);
     this.stepIndex++;
@@ -6857,7 +6862,8 @@ class EditorModeController {
     const theme = (_d = this.definition) == null ? void 0 : _d.design.theme.siteTheme;
     const presentation = component === "guide" ? (_h = (_g = ((_f = (_e = this.definition) == null ? void 0 : _e.visualTheme) == null ? void 0 : _f.baseTokens) ?? theme) == null ? void 0 : _g.presentations) == null ? void 0 : _h.guide : (_i = theme == null ? void 0 : theme.presentations) == null ? void 0 : _i[component];
     const surface = host.shadowRoot.querySelector("[data-movcues-builder-surface] > .movcues-widget");
-    const layoutMounted = Boolean((presentation == null ? void 0 : presentation.html) && !isSourceAuthored(builder) && (surface == null ? void 0 : surface.hasAttribute("data-movcues-themed-presentation")));
+    const localPresentation = getBuilderWidgetPresentation(builder);
+    const layoutMounted = Boolean(!localPresentation && (presentation == null ? void 0 : presentation.html) && !isSourceAuthored(builder) && (surface == null ? void 0 : surface.hasAttribute("data-movcues-themed-presentation")));
     const resolved = !layoutMounted && !this.checklist && !this.survey ? resolveBuilderPresentation(builder, surface == null ? void 0 : surface.cloneNode(true), presentation, this.guide ? "guide" : "widget") : void 0;
     if ((resolved == null ? void 0 : resolved.reason) && builder.projectData.themeSourceBaseline === void 0) {
       this.setThemeStatus({
@@ -6908,7 +6914,7 @@ class EditorModeController {
           persistSourceEdits();
           this.recordHistory();
         }
-      }, this.survey ? { config: this.survey, step: this.survey.steps[this.stepIndex] } : void 0, this.checklist ?? void 0, (resolved == null ? void 0 : resolved.mode) === "css" ? resolved.css : "");
+      }, this.survey ? { config: this.survey, step: this.survey.steps[this.stepIndex] } : void 0, this.checklist ?? void 0, (localPresentation == null ? void 0 : localPresentation.css) ?? ((resolved == null ? void 0 : resolved.mode) === "css" ? resolved.css : ""));
       this.compositionEditor.start();
       if (this.preferredSelection) {
         this.compositionEditor.restoreSelection(this.preferredSelection);
@@ -8209,4 +8215,4 @@ function checklistEditorAdapter(value) {
 export {
   EditorModeController
 };
-//# sourceMappingURL=EditorModeController-CgPEAY1i.js.map
+//# sourceMappingURL=EditorModeController-8pNWcYBt.js.map

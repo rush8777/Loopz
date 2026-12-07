@@ -1,5 +1,5 @@
-import { o as onsiteDocumentFromBuilder, l as listBlocks, c as cloneOnsite, s as sourceContext, M as aiDocumentContext, w as findBlock, k as findCell, I as removeCell, D as duplicateCell, v as validateOnsiteDocument, e as applySourceMarkup, m as onsiteId, b as applyOnsiteDocument, N as duplicateDocument, g as parentCell, P as createOnsiteDocument, a as sanitizeRichText, r as createBlock, q as emptyCell, C as insertAdjacentCell } from "./SurveyEditing-DPM3jBx5.js";
-import { I as getGuideStepPattern, D as guideStepRequiresTarget, J as guideStepConfigurationErrors } from "./module-CnwVbHmp.js";
+import { o as onsiteDocumentFromBuilder, l as listBlocks, c as cloneOnsite, s as sourceContext, M as aiDocumentContext, w as findBlock, k as findCell, I as removeCell, D as duplicateCell, v as validateOnsiteDocument, e as applySourceMarkup, m as onsiteId, b as applyOnsiteDocument, N as duplicateDocument, g as parentCell, R as createOnsiteDocument, a as sanitizeRichText, r as createBlock, q as emptyCell, C as insertAdjacentCell } from "./SurveyEditing-qEwv31vk.js";
+import { J as getGuideStepPattern, D as guideStepRequiresTarget, K as guideStepConfigurationErrors } from "./module-BgEMNh2-.js";
 const BLOCK_PATCH_KEYS = /* @__PURE__ */ new Set(["align", "fontSize", "weight", "lineHeight", "color", "label", "variant", "background", "width", "paddingX", "paddingY", "radius", "alt", "fit", "size", "thickness", "icon"]);
 const CELL_PATCH_KEYS = /* @__PURE__ */ new Set(["direction", "sizing", "align", "justify", "gap", "padding", "responsiveStack", "style"]);
 const plainText = (value) => sanitizeRichText(value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]));
@@ -53,6 +53,10 @@ function applyEditorAiProposal(document, proposal) {
       if (!target) throw new Error("Insert target no longer exists.");
       const block = createBlock(operation.blockType);
       if (operation.text && (block.type === "heading" || block.type === "text")) block.html = plainText(operation.text);
+      if (block.type === "image") {
+        block.src = operation.src ?? block.src;
+        block.alt = operation.alt ?? block.alt;
+      }
       if (operation.position === "inside") {
         if (!target.block && !target.children) target.block = block;
         else {
@@ -253,4 +257,4 @@ export {
   editorAiContext as e,
   guideAiContext as g
 };
-//# sourceMappingURL=AiEditing-_Sy2WNG9.js.map
+//# sourceMappingURL=AiEditing-6u0SBuX1.js.map

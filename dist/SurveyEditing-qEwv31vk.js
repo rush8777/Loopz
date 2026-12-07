@@ -1,4 +1,4 @@
-import { y as ordinaryButtonActionsFor, N as safeScopedBuilderCss, O as BUILDER_ALLOWED_TAGS, Q as BUILDER_SURVEY_INPUT_TAGS, T as BUILDER_ALLOWED_ATTRIBUTES, r as builderImageUrlIsSafe, q as builderLinkUrlIsSafe, U as builderInputTypeIsSafe, V as ORDINARY_ACTION_ID_PATTERN, W as ordinaryButtonActionErrors } from "./module-CnwVbHmp.js";
+import { y as ordinaryButtonActionsFor, O as safeScopedBuilderCss, Q as BUILDER_ALLOWED_TAGS, T as BUILDER_SURVEY_INPUT_TAGS, U as BUILDER_ALLOWED_ATTRIBUTES, r as builderImageUrlIsSafe, q as builderLinkUrlIsSafe, V as builderInputTypeIsSafe, W as ORDINARY_ACTION_ID_PATTERN, X as ordinaryButtonActionErrors } from "./module-BgEMNh2-.js";
 const SOURCE_EDITABILITY = {
   version: 1,
   maxDepth: 8,
@@ -5123,6 +5123,25 @@ function escapeAttribute(value) {
 function round(value) {
   return String(Math.round(value * 100) / 100);
 }
+function remapWidgetStyle(css, original, copy) {
+  if (!css) return;
+  const ids = /* @__PURE__ */ new Map();
+  function pair(from, to) {
+    var _a;
+    ids.set(from.id, to.id);
+    if (from.block && to.block) ids.set(from.block.id, to.block.id);
+    (_a = from.children) == null ? void 0 : _a.forEach((child, index) => {
+      var _a2;
+      const next = (_a2 = to.children) == null ? void 0 : _a2[index];
+      if (next) pair(child, next);
+    });
+  }
+  pair(original.root, copy.root);
+  return css.replace(
+    /(\[data-movcues-(?:node|block)-id\s*=\s*)(["']?)([\w-]+)\2(?=\s*\])/g,
+    (originalSelector, prefix, quote, id) => ids.has(id) ? prefix + quote + ids.get(id) + quote : originalSelector
+  );
+}
 function newSurveyQuestion(type) {
   const base = { id: onsiteId("question"), label: "Your question", required: false };
   if (type === "single_choice" || type === "multiple_choice") return { ...base, type, options: [{ id: onsiteId("option"), label: "Yes" }, { id: onsiteId("option"), label: "No" }] };
@@ -5202,12 +5221,13 @@ export {
   aiDocumentContext as M,
   duplicateDocument as N,
   ONSITE_LIMITS as O,
-  createOnsiteDocument as P,
+  remapWidgetStyle as P,
   QUESTION_TYPES as Q,
-  newSurveyStep as R,
+  createOnsiteDocument as R,
   SourceStyles as S,
-  duplicateSurveyStep as T,
-  createOnsiteSurveyDocument as U,
+  newSurveyStep as T,
+  duplicateSurveyStep as U,
+  createOnsiteSurveyDocument as V,
   sanitizeRichText as a,
   applyOnsiteDocument as b,
   cloneOnsite as c,
@@ -5235,4 +5255,4 @@ export {
   migrateV1Builder as y,
   validateOnsiteSurveyDocument as z
 };
-//# sourceMappingURL=SurveyEditing-DPM3jBx5.js.map
+//# sourceMappingURL=SurveyEditing-qEwv31vk.js.map

@@ -4859,6 +4859,25 @@
   function round(value) {
     return String(Math.round(value * 100) / 100);
   }
+  function remapWidgetStyle(css, original, copy) {
+    if (!css) return;
+    const ids = /* @__PURE__ */ new Map();
+    function pair(from, to) {
+      var _a;
+      ids.set(from.id, to.id);
+      if (from.block && to.block) ids.set(from.block.id, to.block.id);
+      (_a = from.children) == null ? void 0 : _a.forEach((child, index) => {
+        var _a2;
+        const next = (_a2 = to.children) == null ? void 0 : _a2[index];
+        if (next) pair(child, next);
+      });
+    }
+    pair(original.root, copy.root);
+    return css.replace(
+      /(\[data-movcues-(?:node|block)-id\s*=\s*)(["']?)([\w-]+)\2(?=\s*\])/g,
+      (originalSelector, prefix, quote, id) => ids.has(id) ? prefix + quote + ids.get(id) + quote : originalSelector
+    );
+  }
   function getGuideStepPattern(step) {
     return step.pattern ?? "anchored_card";
   }
@@ -5330,6 +5349,10 @@
         if (!target) throw new Error("Insert target no longer exists.");
         const block = createBlock(operation.blockType);
         if (operation.text && (block.type === "heading" || block.type === "text")) block.html = plainText(operation.text);
+        if (block.type === "image") {
+          block.src = operation.src ?? block.src;
+          block.alt = operation.alt ?? block.alt;
+        }
         if (operation.position === "inside") {
           if (!target.block && !target.children) target.block = block;
           else {
@@ -6027,10 +6050,10 @@
     background-image:var(--movcues-surface-finish);
   }
   [data-movcues-theme="2"] .legacy-content h2,
-  .movcues-widget[data-movcues-theme="2"] :is([data-movcues-checklist-role="title"],[data-movcues-checklist-role="completion-title"]){
+  .movcues-widget:where([data-movcues-theme="2"]) :is([data-movcues-checklist-role="title"],[data-movcues-checklist-role="completion-title"]){
     font:var(--movcues-font-heading-weight) var(--movcues-font-heading-size)/var(--movcues-font-heading-line-height) var(--movcues-font-heading);
   }
-  .movcues-widget[data-movcues-theme="2"] :is([data-movcues-checklist-role="description"],[data-movcues-checklist-role="completion-description"]){
+  .movcues-widget:where([data-movcues-theme="2"]) :is([data-movcues-checklist-role="description"],[data-movcues-checklist-role="completion-description"]){
     font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
   }
   .card[data-movcues-theme="2"] :is(.legacy-content,.builder-content) {overflow-wrap:anywhere}
@@ -6044,10 +6067,10 @@
     min-height:var(--movcues-navigation-height,36px);border-radius:var(--movcues-navigation-radius,var(--movcues-button-radius));border-color:var(--movcues-border);
     background:var(--movcues-navigation-bg,var(--movcues-surface));color:var(--movcues-navigation-fg,var(--movcues-fg));
   }
-  .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-track {
+  .movcues-widget:where([data-movcues-theme="2"]) .movcues-checklist-progress-track {
     height:var(--movcues-progress-height,4px);border-radius:var(--movcues-progress-radius,4px);background:var(--movcues-progress-bg,var(--movcues-border));
   }
-  .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-fill {
+  .movcues-widget:where([data-movcues-theme="2"]) .movcues-checklist-progress-fill {
     background:var(--movcues-progress-fg,var(--movcues-primary));
   }
   .movcues-widget:where([data-movcues-theme="2"]) .movcues-checklist__item {
@@ -6057,7 +6080,7 @@
   .movcues-widget[data-movcues-themed-width]:where(:not(:has([data-movcues-checklist-view="launcher"].is-active))) {
     min-width:0;width:var(--movcues-theme-width,360px);
   }
-  .movcues-widget[data-movcues-theme="2"] [data-movcues-checklist-role="dismiss"] {
+  .movcues-widget:where([data-movcues-theme="2"]) [data-movcues-checklist-role="dismiss"] {
     min-height:var(--movcues-close-height,24px);border-radius:var(--movcues-close-radius,var(--movcues-button-radius));
     background:var(--movcues-close-bg,transparent);color:var(--movcues-close-fg,var(--movcues-fg));
   }
@@ -6207,7 +6230,13 @@
     });
     return true;
   }
+  function getBuilderWidgetPresentation(builder) {
+    const local = builder == null ? void 0 : builder.projectData.widgetPresentation;
+    if ((local == null ? void 0 : local.version) !== 1 || local.html !== void 0 || typeof local.css !== "string" || !themeCssIsSafe(local.css)) return;
+    return { version: 1, css: local.css };
+  }
   function resolveBuilderPresentation(builder, surface, presentation, actionContext = "widget") {
+    presentation = getBuilderWidgetPresentation(builder) ?? presentation;
     if (!presentation) return { mode: "none", css: "" };
     if (presentation.version !== 1 || typeof presentation.css !== "string" || !themeCssIsSafe(presentation.css)) {
       return { mode: "incompatible", css: "", reason: "stylesheet" };
@@ -6508,10 +6537,11 @@ ${ISOLATION_CSS}`;
       themeStyle.textContent = THEME_RUNTIME_CSS + (minimal ? MINIMAL_CHECKLIST_CSS : "");
       root2.insertBefore(themeStyle, surface);
       const design = checklist.definition.design;
-      if (design) {
-        applyThemeStyles(authoredRoot, design, true);
+      if (design) applyThemeStyles(authoredRoot, design, true);
+      const localPresentation = getBuilderWidgetPresentation(checklist.definition.builder);
+      if (design || localPresentation) {
         const localSource = ((_a = checklist.definition.builder.projectData.movcues) == null ? void 0 : _a.authoringSurface) === "source";
-        mountThemePresentation(authoredRoot, root2, (_c = (_b = design.theme.siteTheme) == null ? void 0 : _b.presentations) == null ? void 0 : _c.checklist, localSource);
+        mountThemePresentation(authoredRoot, root2, localPresentation ?? ((_c = (_b = design == null ? void 0 : design.theme.siteTheme) == null ? void 0 : _b.presentations) == null ? void 0 : _c.checklist), localSource);
       }
       const requiredRoles = ["title", "description", "progress", "items", "launcher-label", "remaining-count", "completion-title", "completion-description", "completion-acknowledge"];
       const requiredViews = ["expanded", "launcher", "completion"];
@@ -14208,7 +14238,7 @@ ${themeCss}`;
       });
     }
     async applyLayoutTemplate(id, button) {
-      var _a, _b;
+      var _a, _b, _c;
       const definition = this.definition;
       const widgetType = (_a = this.draft) == null ? void 0 : _a.experience.widgetType;
       const bridge = this.bridge;
@@ -14243,11 +14273,14 @@ ${themeCss}`;
         fill(next.root);
         if ([...slots.values()].some((blocks) => blocks.length)) throw new Error("This layout would leave out existing content. Choose it when creating a new experience.");
         const candidate = cloneOnsite(builder);
+        const presentation = ((_b = template.widgetPresentation) == null ? void 0 : _b.version) === 1 ? template.widgetPresentation : void 0;
+        const css = remapWidgetStyle(presentation == null ? void 0 : presentation.css, template.document, next);
+        if (css) candidate.projectData.widgetPresentation = { version: 1, css };
         const { content } = applyOnsiteDocument(candidate, next, widgetType);
         definition.builder = candidate;
         definition.content = content;
         definition.template = { id: template.id, version: 1 };
-        (_b = this.compositionEditor) == null ? void 0 : _b.destroy();
+        (_c = this.compositionEditor) == null ? void 0 : _c.destroy();
         this.compositionEditor = null;
         this.compositionSelection = { kind: "step", label: "Step" };
         this.changed();
@@ -14597,6 +14630,7 @@ ${themeCss}`;
       this.refreshStepBar();
     }
     duplicateGuideStep() {
+      var _a;
       if (!this.guide || !this.flushContent()) return;
       const source = this.guide.steps[this.stepIndex];
       const copy = cloneOnsite(source);
@@ -14605,8 +14639,9 @@ ${themeCss}`;
       const document2 = onsiteDocumentFromBuilder(copy.builder);
       if (document2 && copy.builder && !isSourceAuthored(copy.builder)) {
         const next = duplicateDocument(document2);
-        const compiled = applyOnsiteDocument(copy.builder, next, getGuideStepPattern(copy));
-        copy.content = compiled.content;
+        const css = remapWidgetStyle((_a = getBuilderWidgetPresentation(copy.builder)) == null ? void 0 : _a.css, document2, next);
+        if (css) copy.builder.projectData.widgetPresentation = { version: 1, css };
+        copy.content = applyOnsiteDocument(copy.builder, next, getGuideStepPattern(copy)).content;
       }
       this.guide.steps.splice(this.stepIndex + 1, 0, copy);
       this.stepIndex++;
@@ -15098,7 +15133,8 @@ ${themeCss}`;
       const theme = (_d = this.definition) == null ? void 0 : _d.design.theme.siteTheme;
       const presentation = component === "guide" ? (_h = (_g = ((_f = (_e = this.definition) == null ? void 0 : _e.visualTheme) == null ? void 0 : _f.baseTokens) ?? theme) == null ? void 0 : _g.presentations) == null ? void 0 : _h.guide : (_i = theme == null ? void 0 : theme.presentations) == null ? void 0 : _i[component];
       const surface = host.shadowRoot.querySelector("[data-movcues-builder-surface] > .movcues-widget");
-      const layoutMounted = Boolean((presentation == null ? void 0 : presentation.html) && !isSourceAuthored(builder) && (surface == null ? void 0 : surface.hasAttribute("data-movcues-themed-presentation")));
+      const localPresentation = getBuilderWidgetPresentation(builder);
+      const layoutMounted = Boolean(!localPresentation && (presentation == null ? void 0 : presentation.html) && !isSourceAuthored(builder) && (surface == null ? void 0 : surface.hasAttribute("data-movcues-themed-presentation")));
       const resolved = !layoutMounted && !this.checklist && !this.survey ? resolveBuilderPresentation(builder, surface == null ? void 0 : surface.cloneNode(true), presentation, this.guide ? "guide" : "widget") : void 0;
       if ((resolved == null ? void 0 : resolved.reason) && builder.projectData.themeSourceBaseline === void 0) {
         this.setThemeStatus({
@@ -15149,7 +15185,7 @@ ${themeCss}`;
             persistSourceEdits();
             this.recordHistory();
           }
-        }, this.survey ? { config: this.survey, step: this.survey.steps[this.stepIndex] } : void 0, this.checklist ?? void 0, (resolved == null ? void 0 : resolved.mode) === "css" ? resolved.css : "");
+        }, this.survey ? { config: this.survey, step: this.survey.steps[this.stepIndex] } : void 0, this.checklist ?? void 0, (localPresentation == null ? void 0 : localPresentation.css) ?? ((resolved == null ? void 0 : resolved.mode) === "css" ? resolved.css : ""));
         this.compositionEditor.start();
         if (this.preferredSelection) {
           this.compositionEditor.restoreSelection(this.preferredSelection);

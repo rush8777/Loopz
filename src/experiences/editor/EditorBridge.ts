@@ -31,7 +31,7 @@ export class EditorBridge {
     if ([401, 403, 404, 410].includes(response.status)) throw new EditorSessionExpiredError();
     if (!response.ok) throw new Error("Draft could not be loaded"); return response.json() as Promise<EditorDraft>;
   }
-  async loadLayoutTemplate(id: string): Promise<{ id: string; version: 1; document: OnsiteDocument }> {
+  async loadLayoutTemplate(id: string): Promise<{ id: string; version: 1; document: OnsiteDocument; widgetPresentation?: { version: 1; css: string } }> {
     const response = await fetch(`${this.apiBase}/public/experience-editor/${encodeURIComponent(this.sessionId)}/layout-templates/${encodeURIComponent(id)}`,
       { headers: this.headers(), credentials: "omit" });
     if (!response.ok) throw new Error("The template is unavailable. Reload the editor to refresh the library.");

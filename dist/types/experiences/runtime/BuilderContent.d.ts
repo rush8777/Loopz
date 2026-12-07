@@ -7,6 +7,7 @@ export type BuilderRenderCallbacks = RenderCallbacks & {
     onActionId?: (action: BuilderAction, label: string) => void;
 };
 export declare function mountBuilderContent(root: ShadowRoot, card: HTMLElement, builder: WidgetBuilderState, callbacks: BuilderRenderCallbacks, allowSurveyInputs?: boolean, actionContext?: OrdinaryButtonContext, presentation?: ThemePresentation): boolean;
+export declare function getBuilderWidgetPresentation(builder?: WidgetBuilderState): ThemePresentation | undefined;
 export declare function resolveBuilderPresentation(builder: WidgetBuilderState, surface: HTMLElement | undefined, presentation: ThemePresentation | undefined, actionContext?: OrdinaryButtonContext): {
     mode: "none" | "css" | "layout" | "incompatible";
     css: string;

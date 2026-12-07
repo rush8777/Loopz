@@ -204,4 +204,5 @@ export declare function duplicateDocument(document: OnsiteDocument): OnsiteDocum
 export declare function cloneOnsite<T>(value: T): T;
 export declare function migrateV1Builder(builder: WidgetBuilderState, content: ExperienceContent, widgetType: WidgetType | "anchored_card" | "modal" | "checklist", guide?: boolean): OnsiteDocument | null;
 export declare function sanitizeRichText(input: string): string;
+export declare function remapWidgetStyle(css: string | undefined, original: OnsiteDocument, copy: OnsiteDocument): string | undefined;
 export {};

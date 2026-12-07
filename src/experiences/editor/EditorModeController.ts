@@ -28,7 +28,7 @@ import { clearEditorContinuation, readEditorContinuation, storeEditorContinuatio
 import { exchangeEditorSession } from "../editorFastStart";
 import { RouteObserver } from "../../dom/RouteObserver";
 import { ExperienceRenderer } from "../runtime/ExperienceRenderer";
-import { resolveBuilderPresentation } from "../runtime/BuilderContent";
+import { getBuilderWidgetPresentation, resolveBuilderPresentation } from "../runtime/BuilderContent";
 import { restoreThemeCells, stageThemeSource } from "./SourceDocumentAdapter";
 import { findTarget } from "../runtime/AnchoredCardRenderer";
 import { DraftConflictError, EditorAiRequestError, EditorBridge, EditorSessionExpiredError } from "./EditorBridge";
@@ -37,7 +37,7 @@ import { GuidedCaptureController } from "./GuidedCaptureController";
 import { ElementPicker } from "./ElementPicker";
 import { OnsiteContentEditor, type OnsiteComponentSelection } from "./OnsiteContentEditor";
 import { OnsiteCompositionEditor, type CompositionSelection } from "./OnsiteCompositionEditor";
-import { applyOnsiteDocument, cloneOnsite, createOnsiteDocument, duplicateDocument, listBlocks, onsiteDocumentFromBuilder, type OnsiteBlock, type OnsiteCell } from "../onsite/OnsiteDocument";
+import { applyOnsiteDocument, cloneOnsite, createOnsiteDocument, duplicateDocument, listBlocks, onsiteDocumentFromBuilder, remapWidgetStyle, type OnsiteBlock, type OnsiteCell } from "../onsite/OnsiteDocument";
 import { guideInteractionTarget, guideStepConfigurationErrors, matchesGuideRoute, matchesGuideTargetPage } from "../runtime/GuideStepLogic";
 import type { VisualPresetId, VisualThemeState } from "../../themes/types";
 import { EXPERIENCE_PRESETS, resolvedTheme, authoringThemeSnapshot } from "../../themes/ExperienceTheme";
@@ -770,6 +770,9 @@ export class EditorModeController {
       fill(next.root);
       if ([...slots.values()].some(blocks => blocks.length)) throw new Error("This layout would leave out existing content. Choose it when creating a new experience.");
       const candidate = cloneOnsite(builder);
+      const presentation = template.widgetPresentation?.version === 1 ? template.widgetPresentation : undefined;
+      const css = remapWidgetStyle(presentation?.css, template.document, next);
+      if (css) candidate.projectData.widgetPresentation = { version: 1, css };
       const { content } = applyOnsiteDocument(candidate, next, widgetType);
       definition.builder = candidate;
       definition.content = content;
@@ -1023,7 +1026,13 @@ export class EditorModeController {
 
   private duplicateGuideStep(): void {
     if (!this.guide || !this.flushContent()) return; const source = this.guide.steps[this.stepIndex]; const copy = cloneOnsite(source); copy.id = editorId("step"); copy.label = `${source.label || source.content.heading || "Step"} copy`;
-    const document = onsiteDocumentFromBuilder(copy.builder); if (document && copy.builder && !isSourceAuthored(copy.builder)) { const next = duplicateDocument(document); const compiled = applyOnsiteDocument(copy.builder, next, getGuideStepPattern(copy)); copy.content = compiled.content; }
+    const document = onsiteDocumentFromBuilder(copy.builder);
+    if (document && copy.builder && !isSourceAuthored(copy.builder)) {
+      const next = duplicateDocument(document);
+      const css = remapWidgetStyle(getBuilderWidgetPresentation(copy.builder)?.css, document, next);
+      if (css) copy.builder.projectData.widgetPresentation = { version: 1, css };
+      copy.content = applyOnsiteDocument(copy.builder, next, getGuideStepPattern(copy)).content;
+    }
     this.guide.steps.splice(this.stepIndex + 1, 0, copy); this.stepIndex++; this.changed(); this.refreshStepBar();
   }
 
@@ -1356,7 +1365,8 @@ export class EditorModeController {
       ? (this.definition?.visualTheme?.baseTokens ?? theme)?.presentations?.guide
       : theme?.presentations?.[component];
     const surface = host.shadowRoot.querySelector<HTMLElement>("[data-movcues-builder-surface] > .movcues-widget");
-    const layoutMounted = Boolean(presentation?.html && !isSourceAuthored(builder) && surface?.hasAttribute("data-movcues-themed-presentation"));
+    const localPresentation = getBuilderWidgetPresentation(builder);
+    const layoutMounted = Boolean(!localPresentation && presentation?.html && !isSourceAuthored(builder) && surface?.hasAttribute("data-movcues-themed-presentation"));
     const resolved = !layoutMounted && !this.checklist && !this.survey
       ? resolveBuilderPresentation(builder, surface?.cloneNode(true) as HTMLElement | undefined, presentation, this.guide ? "guide" : "widget")
       : undefined;
@@ -1385,7 +1395,7 @@ export class EditorModeController {
           onSelectionChange: selection => { this.history.endGroup(); this.compositionSelection = selection; this.recordHistory(); this.syncCompositionInspector(); this.syncAiPanel(); },
           onUndo: () => this.globalUndo(), onRedo: () => this.globalRedo(),
           canUndo: () => this.history.canUndo(), canRedo: () => this.history.canRedo(), onTransaction: () => { persistSourceEdits(); this.recordHistory(); },
-        }, this.survey ? { config: this.survey, step: this.survey.steps[this.stepIndex] } : undefined, this.checklist ?? undefined, resolved?.mode === "css" ? resolved.css : "");
+        }, this.survey ? { config: this.survey, step: this.survey.steps[this.stepIndex] } : undefined, this.checklist ?? undefined, localPresentation?.css ?? (resolved?.mode === "css" ? resolved.css : ""));
         this.compositionEditor.start(); if (this.preferredSelection) { this.compositionEditor.restoreSelection(this.preferredSelection); this.preferredSelection = null; } this.syncOnsiteAnchoredPointer(host.shadowRoot, builder); return;
     } catch (error) {
       const message = error instanceof Error ? error.message : "This layout could not be converted safely.";

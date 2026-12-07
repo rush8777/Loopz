@@ -6,13 +6,14 @@ const canvas = (page: Page) => page.getByRole("region", { name: "Experience flow
 const geo = (page: Page) => page.getByRole("region", { name: "Geo experience designer" });
 const title = "Launch your workspace";
 const revisedTitle = "Your next workspace";
+const manualTitle = "Build your next workspace";
 
 async function ask(page: Page, prompt: string) {
   await geo(page).getByLabel("Design request").fill(prompt);
   await geo(page).getByRole("button", { name: "Ask Geo" }).click();
 }
 
-async function checkAppearance(surface: ReturnType<Page["locator"]>, heading = title) {
+async function checkAppearance(surface: ReturnType<Page["locator"]>, heading = title, blur = "12px") {
   await expect(surface.locator('[data-movcues-content="heading"]').filter({ hasText: heading })).toHaveCSS("font-size", "34px");
   await expect(surface.locator('[data-movcues-content="heading"]').filter({ hasText: heading })).toHaveCSS("color", "rgb(83, 34, 129)");
   await expect(surface.locator('img[alt="Workspace illustration"]')).toBeVisible();
@@ -20,6 +21,11 @@ async function checkAppearance(surface: ReturnType<Page["locator"]>, heading = t
   const rootCell = surface.locator(".movcues-widget > .movcues-cell");
   await expect(rootCell).toHaveCSS("background-color", "rgb(231, 211, 255)");
   await expect(rootCell).toHaveCSS("gap", "28px");
+  await expect(rootCell).toHaveCSS("border-top-left-radius", "18px");
+  const widget = surface.locator(".movcues-widget");
+  await expect(widget).toHaveCSS("background-image", /linear-gradient/);
+  await expect(widget).toHaveCSS("backdrop-filter", `blur(${blur})`);
+  await expect(widget).toHaveCSS("box-shadow", /12px 28px/);
 }
 
 test("an approved Geo composition survives draft reload, Live Editor, publish, SDK reload and template reuse", async ({ page, request, context }) => {
@@ -60,7 +66,15 @@ test("an approved Geo composition survives draft reload, Live Editor, publish, S
   await canvas(page).getByRole("button", { name: "Geo", exact: true }).click();
   await expect(page.getByRole("button", { name: "Back to flow" })).toBeVisible();
 
-  await ask(page, "Make the typography and spacing stronger and add an image.");
+  const reference = await context.newPage();
+  await reference.setViewportSize({ width: 480, height: 320 });
+  await reference.setContent('<main style="padding:32px;border-radius:24px;background:linear-gradient(135deg,#e5f1ff,#eadcff);box-shadow:0 12px 28px #19294522;color:#532281;font:24px system-ui"><h1>Launch your workspace</h1><p>Build something together.</p></main>');
+  const png = await reference.screenshot();
+  await reference.close();
+  await geo(page).locator('input[type="file"]').setInputFiles({ name: "editorial-reference.png", mimeType: "image/png", buffer: png });
+  await ask(page, "Redesign this onboarding modal with an editorial layout, a layered gradient background, sophisticated typography, generous spacing, a premium CTA and subtle depth.");
+  await expect(geo(page).getByText("Desktop and mobile preview checked")).toBeVisible();
+  await expect(geo(page).getByText("The design is ready to review after two repairs.")).toBeVisible();
   await geo(page).getByRole("button", { name: "Preview", exact: true }).click();
   const frame = canvas(page).frameLocator("iframe");
   await checkAppearance(frame.locator("[data-movcues-experience-root]"));
@@ -72,6 +86,7 @@ test("an approved Geo composition survives draft reload, Live Editor, publish, S
   const persisted = (await read()).draftVersion.definition;
   expect(persisted.builder.projectData.movcues.onsiteDocument.root).toMatchObject({ gap: 28, style: { background: "#e7d3ff" } });
   expect(persisted.builder.css).toContain("#532281");
+  expect(persisted.builder.projectData.widgetPresentation.css).toContain(persisted.builder.projectData.movcues.onsiteDocument.root.id);
 
   await geo(page).getByRole("button", { name: "Undo Geo edit" }).click();
   await expect.poll(async () => (await read()).draftVersion.definition.content.heading).toBe(created.draftVersion.definition.content.heading);
@@ -81,13 +96,28 @@ test("an approved Geo composition survives draft reload, Live Editor, publish, S
   await geo(page).getByRole("button", { name: "Apply", exact: true }).click();
   await expect.poll(async () => (await read()).draftVersion.definition.content.heading).toBe(revisedTitle);
 
+  const revised = (await read()).draftVersion.definition;
+  expect(revised.builder.projectData.widgetPresentation).toEqual(persisted.builder.projectData.widgetPresentation);
+  await ask(page, "Create a translucent glass-style card with a soft blue and purple gradient, backdrop blur, delicate borders and layered shadows.");
+  await geo(page).getByRole("button", { name: "Apply", exact: true }).click();
+  await expect.poll(async () => (await read()).draftVersion.definition.builder.projectData.widgetPresentation.css).toContain("blur(18px)");
+  expect((await read()).draftVersion.definition.builder.html).toBe(revised.builder.html);
   await page.reload();
-  await checkAppearance(canvas(page).frameLocator("iframe").locator("[data-movcues-experience-root]"), revisedTitle);
+  await checkAppearance(canvas(page).frameLocator("iframe").locator("[data-movcues-experience-root]"), revisedTitle, "18px");
   const popup = page.waitForEvent("popup");
   await page.getByRole("button", { name: "Open on-site builder" }).click();
   const liveEditor = await popup;
   await expect(liveEditor.locator("[data-editor-dock]")).toBeVisible();
-  await checkAppearance(liveEditor.locator("[data-movcues-experience]"), revisedTitle);
+  const liveSurface = liveEditor.locator("[data-movcues-experience]");
+  await checkAppearance(liveSurface, revisedTitle, "18px");
+  const heading = liveSurface.getByRole("heading", { name: revisedTitle });
+  await heading.dblclick();
+  await expect(heading).toHaveAttribute("contenteditable", "true");
+  await heading.press("ControlOrMeta+a");
+  await heading.pressSequentially(manualTitle);
+  await heading.press("Escape");
+  await expect.poll(async () => (await read()).draftVersion.definition.content.heading).toBe(manualTitle);
+  await checkAppearance(liveSurface, manualTitle, "18px");
   await liveEditor.close();
 
   await page.getByRole("button", { name: "Review & publish" }).click();
@@ -100,7 +130,7 @@ test("an approved Geo composition survives draft reload, Live Editor, publish, S
   const acknowledgement = review.getByRole("checkbox", { name: /I intend to show/ });
   await acknowledgement.check();
   await review.getByRole("button", { name: "Publish now", exact: true }).click();
-  await expect.poll(async () => (await read()).publishedVersion?.definition.content.heading).toBe(revisedTitle);
+  await expect.poll(async () => (await read()).publishedVersion?.definition.content.heading).toBe(manualTitle);
   const visitor = await context.newPage();
   const requests: string[] = [];
   visitor.on("request", request => requests.push(request.url()));
@@ -109,9 +139,9 @@ test("an approved Geo composition survives draft reload, Live Editor, publish, S
   const delivery = await (await manifest).json();
   expect(delivery.experiences.find((item: { id: string }) => item.id === created.id)?.definition.builder.css).toContain("#532281");
   const rendered = visitor.locator("[data-movcues-experience]");
-  await checkAppearance(rendered, revisedTitle);
+  await checkAppearance(rendered, manualTitle, "18px");
   await visitor.reload();
-  await checkAppearance(rendered, revisedTitle);
+  await checkAppearance(rendered, manualTitle, "18px");
   await rendered.getByRole("button", { name: created.draftVersion.definition.content.primaryAction.label }).click();
   await expect(rendered).toHaveCount(0);
   expect(requests.some(url => /flow-ai|flow-authoring|sdk-editor/.test(url))).toBe(false);
@@ -133,13 +163,13 @@ test("an approved Geo composition survives draft reload, Live Editor, publish, S
   const galleryModal = modalPreview.locator("[data-movcues-experience-root]");
   await expect(page.getByText("Workspace welcome design", { exact: true })).toBeVisible();
   await expect(page.getByText("Custom default", { exact: true })).toBeVisible();
-  await checkAppearance(galleryModal, revisedTitle);
+  await checkAppearance(galleryModal, manualTitle, "18px");
   await page.reload();
-  await checkAppearance(galleryModal, revisedTitle);
+  await checkAppearance(galleryModal, manualTitle, "18px");
   await page.getByRole("button", { name: "Edit brand" }).click();
   await page.getByRole("textbox", { name: "Background", exact: true }).fill("#eeeeee");
-  await expect(galleryModal.locator(".movcues-widget")).toHaveCSS("background-color", "rgb(238, 238, 238)");
-  await checkAppearance(galleryModal, revisedTitle);
+  await expect(galleryModal.locator(".movcues-widget")).toHaveCSS("background-image", /linear-gradient/);
+  await checkAppearance(galleryModal, manualTitle, "18px");
   expect((await read()).publishedVersion).toEqual(published);
 
   const catalog = await (await request.get(`${siteApi}/experience-templates?kind=widget&widgetType=modal`, { headers })).json();
@@ -149,10 +179,12 @@ test("an approved Geo composition survives draft reload, Live Editor, publish, S
   } });
   expect(fresh.status(), await fresh.text()).toBe(201);
   const next = (await fresh.json()).draftVersion.definition;
-  expect(next.content.heading).toBe(revisedTitle);
+  expect(next.content.heading).toBe(manualTitle);
   const newCells = next.builder.projectData.movcues.onsiteDocument;
   const originalCells = published.definition.builder.projectData.movcues.onsiteDocument;
   expect(newCells.root.id).not.toBe(originalCells.root.id);
+  expect(next.builder.projectData.widgetPresentation.css).toContain(newCells.root.id);
+  expect(next.builder.projectData.widgetPresentation.css).not.toContain(originalCells.root.id);
   expect(newCells.root).toMatchObject({ gap: 28, style: { background: "#e7d3ff" } });
   expect(Object.keys(next.builder.projectData.movcues.actionBindings)[0]).not.toBe(Object.keys(published.definition.builder.projectData.movcues.actionBindings)[0]);
 
@@ -175,6 +207,7 @@ test("an approved Geo composition survives draft reload, Live Editor, publish, S
   await geo(page).getByRole("button", { name: "Apply", exact: true }).click();
   await expect.poll(async () => (await readGuide()).definition.steps[1].content.heading).toBe(title);
   const selected = (await readGuide()).definition.steps;
+  expect(selected[1].builder.projectData.widgetPresentation.css).toContain("linear-gradient");
   expect(selected[0]).toEqual(guide.draftVersion.definition.steps[0]);
   expect(selected[2]).toEqual(guide.draftVersion.definition.steps[2]);
   expect(selected.map((step: { id: string }) => step.id)).toEqual(guide.draftVersion.definition.steps.map((step: { id: string }) => step.id));
@@ -193,7 +226,39 @@ test("an approved Geo composition survives draft reload, Live Editor, publish, S
   await geo(page).getByRole("button", { name: "Apply", exact: true }).click();
   await expect.poll(async () => (await readGuide()).definition.steps[0].content.heading).toBe("Flow design 1");
   const fullFlow = (await readGuide()).definition.steps;
+  expect(fullFlow.every((step: { builder: { projectData: { widgetPresentation?: { css: string } } } }) => step.builder.projectData.widgetPresentation?.css.includes("linear-gradient"))).toBe(true);
   expect(fullFlow.map((step: { id: string; advance: unknown }) => ({ id: step.id, advance: step.advance })))
     .toEqual(selected.map((step: { id: string; advance: unknown }) => ({ id: step.id, advance: step.advance })));
   await expect(canvas(page).locator(".react-flow__edge")).toHaveCount(5);
+
+  const addedChecklist = await request.post(endpoint, { headers, data: {
+    kind: "checklist", builderMode: "onsite", buildUrl, name: "Contextual setup checklist", template: "default",
+  } });
+  expect(addedChecklist.status(), await addedChecklist.text()).toBe(201);
+  const checklist = await addedChecklist.json();
+  const checklistUrl = `${endpoint}/${checklist.id}`;
+  const readChecklist = async () => (await (await request.get(checklistUrl, { headers })).json()).draftVersion;
+  await page.goto(`/experiences/${checklist.id}/edit`);
+  await canvas(page).locator(".flow-card").click();
+  await canvas(page).getByRole("button", { name: "Geo", exact: true }).click();
+  await ask(page, "Give this checklist a premium card design with improved typography, custom progress styling, soft shadows and elegant spacing.");
+  await expect(geo(page).getByText("Desktop and mobile preview checked")).toBeVisible();
+  await geo(page).getByRole("button", { name: "Apply", exact: true }).click();
+  await expect.poll(async () => (await readChecklist()).definition.builder.projectData.widgetPresentation?.css).toContain("checklist-progress-track");
+  const checklistDraft = await readChecklist();
+  expect(checklistDraft.definition.items).toEqual(checklist.draftVersion.definition.items);
+  expect(checklistDraft.definition.completionMessage).toEqual(checklist.draftVersion.definition.completionMessage);
+  expect(checklistDraft.definition.builder.html).toBe(checklist.draftVersion.definition.builder.html);
+  const publishedChecklist = await request.post(checklistUrl + "/publish", {
+    headers, data: { draftVersionId: checklistDraft.id, revision: checklistDraft.revision },
+  });
+  expect(publishedChecklist.status(), await publishedChecklist.text()).toBe(200);
+  await visitor.reload();
+  const checklistHost = visitor.locator("[data-movcues-checklist]");
+  await expect(checklistHost.locator(".movcues-widget")).toHaveCSS("background-image", /linear-gradient/);
+  await checklistHost.locator('[data-movcues-checklist-view="launcher"]').click();
+  await expect(checklistHost.locator(".movcues-checklist-progress-track")).toHaveCSS("background-color", "rgb(193, 169, 240)");
+  await checklistHost.locator("[data-movcues-checklist-item-id]").click();
+  await expect(checklistHost.getByText("You're all set!")).toBeVisible();
+  await expect(checklistHost.getByRole("button", { name: "Acknowledge completion" })).toHaveText("Done");
 });

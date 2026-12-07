@@ -40,36 +40,47 @@ function prepareCanvasSample(sample: Preview): Preview {
   return sample;
 }
 
-function reportCanvasBounds(renderId: number, anchored: boolean) {
+function reportCanvasBounds(renderId: number, anchored: boolean, inspection?: { css?: string }) {
   const experienceRoot = document.querySelector("[data-movcues-experience-root]")?.shadowRoot;
   const checklistRoot = document.querySelector("[data-movcues-checklist]")?.shadowRoot;
   const geoPanel = document.querySelector("[data-movcues-geo-agent]")?.shadowRoot?.querySelector("section");
   const component = geoPanel ?? experienceRoot?.querySelector(".card") ?? checklistRoot?.querySelector(".surface");
   const target = anchored ? document.getElementById("theme-preview-target") : null;
   let previous = "";
+  function fail() {
+    if (inspection) window.parent.postMessage({ type: "movcues:theme-preview-unrenderable", renderId }, "*");
+  }
   function publish() {
     const boxes = [component, target].flatMap(element => element ? [element.getBoundingClientRect()] : []);
-    if (!component || !boxes.length) return;
+    if (!component || !boxes.length) { fail(); return; }
     const x = Math.max(0, Math.floor(Math.min(...boxes.map(item => item.left)) - 12));
     const y = Math.max(0, Math.floor(Math.min(...boxes.map(item => item.top)) - 12));
     const right = Math.min(innerWidth, Math.ceil(Math.max(...boxes.map(item => item.right)) + 12));
     const bottom = Math.min(innerHeight, Math.ceil(Math.max(...boxes.map(item => item.bottom)) + 12));
-    if (right <= x || bottom <= y) return;
+    if (right <= x || bottom <= y) { fail(); return; }
     const bounds = { x, y, width: right - x, height: bottom - y };
     const surface = component.querySelector<HTMLElement>(".movcues-widget") ?? component;
-    const horizontalOverflow = [component, surface].some(node => node.getBoundingClientRect().width > innerWidth + 4 || node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 4);
+    if (inspection?.css && !Array.from(component.getRootNode() instanceof ShadowRoot
+      ? (component.getRootNode() as ShadowRoot).querySelectorAll("style") : []).some(style => style.textContent?.includes(inspection.css!))) {
+      fail();
+      return;
+    }
+    const outside = (rect: DOMRect) => rect.left < -4 || rect.right > innerWidth + 4;
+    const measured = [component, surface];
+    if (inspection) measured.push(...surface.querySelectorAll<HTMLElement>('[data-movcues-content="heading"],[data-movcues-content="body"]'));
+    const horizontalOverflow = measured.some(node => (inspection && node.clientWidth > 0 && outside(node.getBoundingClientRect())) || node.getBoundingClientRect().width > innerWidth + 4 || node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 4);
     const hiddenControl = Array.from(component.querySelectorAll<HTMLElement>("button,input,select,textarea")).some(control => {
       if (control.closest('[hidden],[aria-hidden="true"],[data-movcues-checklist-view]:not(.is-active)')) return false;
-      if (!control.parentElement?.getClientRects().length) return false;
+      if (!inspection && !control.parentElement?.getClientRects().length) return false;
       const rect = control.getBoundingClientRect();
       const style = getComputedStyle(control);
-      return style.display === "none" || style.visibility === "hidden" || rect.width === 0 || rect.height === 0;
+      return style.display === "none" || style.visibility === "hidden" || rect.width === 0 || rect.height === 0 || Boolean(inspection && outside(rect));
     });
-    const inspection = { horizontalOverflow, hiddenControl };
-    const key = JSON.stringify({ bounds, inspection });
+    const checks = { horizontalOverflow, hiddenControl };
+    const key = JSON.stringify({ bounds, checks });
     if (key === previous) return;
     previous = key;
-    window.parent.postMessage({ type: "movcues:theme-preview-rendered", renderId, bounds, inspection }, "*");
+    window.parent.postMessage({ type: "movcues:theme-preview-rendered", renderId, bounds, inspection: checks }, "*");
   }
   // An opaque-origin iframe below the fold may not get animation frames.
   // The first measurement uses the runtime DOM that has just been mounted.
@@ -139,6 +150,9 @@ if (window.parent !== window) window.addEventListener("message", event => {
   if (!requested?.definition) return;
   const canvas = event.data.canvas === true && Number.isSafeInteger(event.data.renderId);
   const studio = canvas && event.data.studio === true;
+  const inspection = canvas && event.data.inspection === true ? {
+    css: typeof event.data.expectedCss === "string" && event.data.expectedCss.length <= 5000 ? event.data.expectedCss as string : undefined,
+  } : undefined;
   studioRenderId = studio ? event.data.renderId : undefined;
   observer?.disconnect();
   geoAgent?.destroy();
@@ -151,7 +165,7 @@ if (window.parent !== window) window.addEventListener("message", event => {
     if (configuration?.schemaVersion !== 1) return;
     geoAgent = mountGeoAgent({ id: "theme-preview-geo-agent", versionId: "preview", configuration },
       { preview: true, ownerKey: "", siteId: "", apiBase: "", onUnavailable: ignore });
-    if (canvas) reportCanvasBounds(event.data.renderId, false);
+    if (canvas) reportCanvasBounds(event.data.renderId, false, inspection);
     return;
   }
   const sample = canvas ? prepareCanvasSample(requested) : requested;
@@ -189,15 +203,15 @@ if (window.parent !== window) window.addEventListener("message", event => {
       onAcknowledge: () => render(false, completedOnLoad),
       onItemClick: id => render(false, [...new Set([...completed, id])]),
       });
-      if (canvas && mounted) reportCanvasBounds(event.data.renderId, false);
+      if (canvas && mounted) reportCanvasBounds(event.data.renderId, false, inspection);
       if (canvas && !mounted) window.parent.postMessage({ type: "movcues:theme-preview-unrenderable", renderId: event.data.renderId }, "*");
     };
-    render(canvas && !studio && sample.definition.behavior.initialState === "collapsed", completedOnLoad);
+    render(canvas && !studio && !inspection && sample.definition.behavior.initialState === "collapsed", completedOnLoad);
   } else {
     const survey = sample.widgetType === "survey";
     const interactive = event.data.interactive === true || (survey && studio);
     const rendered = () => {
-      if (canvas) reportCanvasBounds(event.data.renderId, false);
+      if (canvas) reportCanvasBounds(event.data.renderId, false, inspection);
       else window.parent.postMessage({ type: "movcues:theme-preview-rendered", renderId: event.data.renderId }, "*");
     };
     const mounted = experience.render(sample, {
@@ -216,6 +230,6 @@ if (window.parent !== window) window.addEventListener("message", event => {
     if (sample.widgetType === "hotspot") document.querySelector("[data-movcues-experience-root]")?.shadowRoot
       ?.querySelector<HTMLButtonElement>(".hotspot")?.click();
   }
-  if (canvas && sample.kind !== "checklist") reportCanvasBounds(event.data.renderId, needsTarget);
+  if (canvas && sample.kind !== "checklist") reportCanvasBounds(event.data.renderId, needsTarget, inspection);
   if (!canvas) window.parent.postMessage({ type: "movcues:theme-preview-rendered" }, "*");
 });

@@ -403,10 +403,10 @@
     background-image:var(--movcues-surface-finish);
   }
   [data-movcues-theme="2"] .legacy-content h2,
-  .movcues-widget[data-movcues-theme="2"] :is([data-movcues-checklist-role="title"],[data-movcues-checklist-role="completion-title"]){
+  .movcues-widget:where([data-movcues-theme="2"]) :is([data-movcues-checklist-role="title"],[data-movcues-checklist-role="completion-title"]){
     font:var(--movcues-font-heading-weight) var(--movcues-font-heading-size)/var(--movcues-font-heading-line-height) var(--movcues-font-heading);
   }
-  .movcues-widget[data-movcues-theme="2"] :is([data-movcues-checklist-role="description"],[data-movcues-checklist-role="completion-description"]){
+  .movcues-widget:where([data-movcues-theme="2"]) :is([data-movcues-checklist-role="description"],[data-movcues-checklist-role="completion-description"]){
     font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
   }
   .card[data-movcues-theme="2"] :is(.legacy-content,.builder-content) {overflow-wrap:anywhere}
@@ -420,10 +420,10 @@
     min-height:var(--movcues-navigation-height,36px);border-radius:var(--movcues-navigation-radius,var(--movcues-button-radius));border-color:var(--movcues-border);
     background:var(--movcues-navigation-bg,var(--movcues-surface));color:var(--movcues-navigation-fg,var(--movcues-fg));
   }
-  .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-track {
+  .movcues-widget:where([data-movcues-theme="2"]) .movcues-checklist-progress-track {
     height:var(--movcues-progress-height,4px);border-radius:var(--movcues-progress-radius,4px);background:var(--movcues-progress-bg,var(--movcues-border));
   }
-  .movcues-widget[data-movcues-theme="2"] .movcues-checklist-progress-fill {
+  .movcues-widget:where([data-movcues-theme="2"]) .movcues-checklist-progress-fill {
     background:var(--movcues-progress-fg,var(--movcues-primary));
   }
   .movcues-widget:where([data-movcues-theme="2"]) .movcues-checklist__item {
@@ -433,7 +433,7 @@
   .movcues-widget[data-movcues-themed-width]:where(:not(:has([data-movcues-checklist-view="launcher"].is-active))) {
     min-width:0;width:var(--movcues-theme-width,360px);
   }
-  .movcues-widget[data-movcues-theme="2"] [data-movcues-checklist-role="dismiss"] {
+  .movcues-widget:where([data-movcues-theme="2"]) [data-movcues-checklist-role="dismiss"] {
     min-height:var(--movcues-close-height,24px);border-radius:var(--movcues-close-radius,var(--movcues-button-radius));
     background:var(--movcues-close-bg,transparent);color:var(--movcues-close-fg,var(--movcues-fg));
   }
@@ -499,7 +499,13 @@
     });
     return true;
   }
+  function getBuilderWidgetPresentation(builder) {
+    const local = builder == null ? void 0 : builder.projectData.widgetPresentation;
+    if ((local == null ? void 0 : local.version) !== 1 || local.html !== void 0 || typeof local.css !== "string" || !themeCssIsSafe(local.css)) return;
+    return { version: 1, css: local.css };
+  }
   function resolveBuilderPresentation(builder, surface, presentation, actionContext = "widget") {
+    presentation = getBuilderWidgetPresentation(builder) ?? presentation;
     if (!presentation) return { mode: "none", css: "" };
     if (presentation.version !== 1 || typeof presentation.css !== "string" || !themeCssIsSafe(presentation.css)) {
       return { mode: "incompatible", css: "", reason: "stylesheet" };
@@ -2327,10 +2333,11 @@ ${ISOLATION_CSS}`;
       themeStyle.textContent = THEME_RUNTIME_CSS + (minimal ? MINIMAL_CHECKLIST_CSS : "");
       root.insertBefore(themeStyle, surface);
       const design = checklist.definition.design;
-      if (design) {
-        applyThemeStyles(authoredRoot, design, true);
+      if (design) applyThemeStyles(authoredRoot, design, true);
+      const localPresentation = getBuilderWidgetPresentation(checklist.definition.builder);
+      if (design || localPresentation) {
         const localSource = ((_a = checklist.definition.builder.projectData.movcues) == null ? void 0 : _a.authoringSurface) === "source";
-        mountThemePresentation(authoredRoot, root, (_c = (_b = design.theme.siteTheme) == null ? void 0 : _b.presentations) == null ? void 0 : _c.checklist, localSource);
+        mountThemePresentation(authoredRoot, root, localPresentation ?? ((_c = (_b = design == null ? void 0 : design.theme.siteTheme) == null ? void 0 : _b.presentations) == null ? void 0 : _c.checklist), localSource);
       }
       const requiredRoles = ["title", "description", "progress", "items", "launcher-label", "remaining-count", "completion-title", "completion-description", "completion-acknowledge"];
       const requiredViews = ["expanded", "launcher", "completion"];
