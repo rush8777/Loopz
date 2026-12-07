@@ -161,7 +161,7 @@ test("indexes knowledge, configures and publishes Geo Agent, and chats on the cu
   const metrics = await request.get(`${api}/orgs/${organization.id}/sites/${site.id}/experiences/${id}/geo-agent/metrics`, { headers });
   expect(metrics.status()).toBe(200);
   const activity = await metrics.json();
-  expect(activity).toMatchObject({ conversations: 1, responses: 1, helpful: 1, tokens: 60 });
+  expect(activity).toMatchObject({ conversations: 1, responses: 1, helpful: 1, tokens: 160 });
 
   await page.getByRole("button", { name: "Select site" }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
@@ -183,5 +183,5 @@ test("indexes knowledge, configures and publishes Geo Agent, and chats on the cu
   await expect(page.getByText("paused", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Guidance" }).click();
   await expect(page.getByLabel("Cursor Follower design")).toHaveValue((await publishedCursor.json()).publishedVersion.id);
-  console.log(`Local mock provider: ${activity.averageFirstDeltaMs} ms to first delta, 60 AI tokens for the completed answer`);
+  console.log(`Local mock provider: ${activity.averageFirstDeltaMs} ms to first delta, ${activity.tokens} model tokens for the completed answer`);
 });

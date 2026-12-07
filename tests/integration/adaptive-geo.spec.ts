@@ -164,6 +164,8 @@ test("restores a documented task across full navigation and reload without scree
   await expect(page.getByRole("log", { name: "Chat messages" }).getByText("Choose Create project to open the setup form.")).toBeVisible();
   await page.getByRole("button", { name: "Turn on screen access" }).click();
   await page.getByRole("button", { name: "Allow for this page" }).click();
+  await input.fill("Show me where Create project is");
+  await input.press("Enter");
   await page.getByRole("button", { name: "Show me where" }).click();
   await expect(follower).toContainText("Create project");
   await context.unrouteAll({ behavior: "ignoreErrors" });
