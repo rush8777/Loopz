@@ -41,11 +41,20 @@ export class CursorFollowRenderer {
       card.inert = true;
       card.style.pointerEvents = "none";
       card.dataset.movcuesGuidanceInstruction = "";
-      // Prefer the authored body slot, including when Theme Studio relocates it.
-      const body = card.querySelector('[data-movcues-content="body"], .movcues-widget__body, .legacy-content > p');
-      const heading = card.querySelector('[data-movcues-content="heading"], .movcues-widget__heading, .legacy-content > h2');
-      if (body) setCopy(body, content.body);
-      if (heading) setCopy(heading, body ? content.heading : content.body);
+      const surface = card.querySelector(".movcues-widget, .legacy-content") ?? card;
+      // Keep the author's styling on existing copy and provide a slot for layouts without text.
+      const body = instructionSlot(surface, '[data-movcues-content="body"], .movcues-widget__body')
+        ?? instructionSlot(surface, "p");
+      const heading = instructionSlot(surface, '[data-movcues-content="heading"], .movcues-widget__heading, h1, h2, h3, h4');
+      if (body) {
+        setCopy(body, content.body);
+        if (heading && !heading.contains(body) && !body.contains(heading)) setCopy(heading, content.heading);
+      } else if (heading) setCopy(heading, content.body);
+      else {
+        const instruction = document.createElement("p");
+        instruction.textContent = content.body;
+        surface.append(instruction);
+      }
       card.querySelectorAll<HTMLElement>("[data-movcues-theme-slot=primary], [data-movcues-theme-slot=secondary], button, .legacy-content > footer")
         .forEach(control => control.style.setProperty("display", "none", "important"));
       // The visible card retains the author's design. Announce just the current instruction.
@@ -106,6 +115,11 @@ export class CursorFollowRenderer {
     this.cleanup?.();
     this.cleanup = this.updateTarget = this.updateTracking = undefined;
   }
+}
+
+function instructionSlot(surface: Element, selector: string) {
+  return Array.from(surface.querySelectorAll(selector)).find(slot =>
+    !slot.closest('a,button,[aria-hidden="true"],[hidden]'));
 }
 
 function setCopy(slot: Element, text: string) {

@@ -66,21 +66,15 @@ test("restores a documented task across full navigation and reload without scree
   } });
   expect(cursor.status(), await cursor.text()).toBe(201);
   const cursorWidget = await cursor.json();
-  const cursorEndpoint = `${admin}/experiences/${cursorWidget.id}`;
-  const cursorDraft = cursorWidget.draftVersion;
-  cursorDraft.definition.targeting.trigger = { type: "manual" };
-  const configured = await request.patch(cursorEndpoint, { headers, data: { revision: cursorDraft.revision, settings: { targeting: cursorDraft.definition.targeting } } });
-  expect(configured.status(), await configured.text()).toBe(200);
-  const cursorPublished = await request.post(cursorEndpoint + "/publish", { headers, data: { draftVersionId: cursorDraft.id, revision: (await configured.json()).draftVersion.revision } });
-  expect(cursorPublished.status(), await cursorPublished.text()).toBe(200);
-  const cursorVersionId = (await cursorPublished.json()).publishedVersion.id;
+  const { id: cursorVersionId, revision: cursorVersionRevision } = cursorWidget.draftVersion;
+  expect(cursorWidget.publishedVersion).toBeNull();
   const created = await request.post(admin + "/experiences", { headers, data: { kind: "widget", widgetType: "geo_agent", name: "Geo", builderMode: "geo_agent" } });
   expect(created.status(), await created.text()).toBe(201);
   const widget = await created.json();
   const widgetApi = `${admin}/experiences/${widget.id}`;
   const { draftVersion: draft } = await (await request.get(widgetApi, { headers })).json();
   const revised = await request.patch(widgetApi, { headers, data: { revision: draft.revision, definition: { ...draft.definition,
-    geoAgent: { ...draft.definition.geoAgent, sourceIds: [sourceId], persistence: "page", guidancePresentation: { ...draft.definition.geoAgent.guidancePresentation, cursorVersionId } } } } });
+    geoAgent: { ...draft.definition.geoAgent, sourceIds: [sourceId], persistence: "page", guidancePresentation: { ...draft.definition.geoAgent.guidancePresentation, cursorVersionId, cursorVersionRevision } } } } });
   expect(revised.status(), await revised.text()).toBe(200);
   const published = await request.post(widgetApi + "/publish", { headers, data: { draftVersionId: draft.id, revision: (await revised.json()).draftVersion.revision } });
   expect(published.status(), await published.text()).toBe(200);

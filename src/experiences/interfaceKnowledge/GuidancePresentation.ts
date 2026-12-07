@@ -5,6 +5,18 @@ import type { GuidancePresentationOptions } from "./types";
 
 type End = "dismissed" | "missing";
 
+function mountArrowCursor(color: string): HTMLStyleElement {
+  const cursor = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cpath d='M2 2l17 7-7 3-3 7Z' fill='%23${color.slice(1)}' stroke='white' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E") 2 2`;
+  const native = ':is(input,textarea,select,[contenteditable]:not([contenteditable="false"]),[draggable="true"],:disabled,[aria-disabled="true"],[aria-busy="true"],[data-private],[data-movcues-private],[data-movcues-no-capture])';
+  const style = document.createElement("style");
+  style.dataset.movcuesGuidanceCursor = "";
+  style.textContent = `html{cursor:${cursor},auto}
+    :is(a[href],button,[role="button"],[role="link"]):not(:where(${native},${native} *)){cursor:${cursor},pointer}
+    :where(${native}){cursor:auto}`;
+  document.head.append(style);
+  return style;
+}
+
 function contains(target: Element, element: Element | null): boolean {
   for (let node = element; node; node = composedParent(node)) if (node === target) return true;
   return false;
@@ -64,6 +76,7 @@ export function presentGuidance(element: Element, options: GuidancePresentationO
   const mountFollower = settings && settings.mode !== "highlight" ? options.mountFollower : undefined;
   const media = typeof matchMedia === "function" ? matchMedia("(any-hover: hover) and (any-pointer: fine)") : undefined;
   let follower: ReturnType<NonNullable<typeof mountFollower>> | undefined;
+  let cursorStyle: HTMLStyleElement | undefined;
   let target = initial;
   let visible = true;
   let drawn: { rect: DOMRectReadOnly; visible: boolean; width: number; height: number } | undefined;
@@ -76,6 +89,7 @@ export function presentGuidance(element: Element, options: GuidancePresentationO
     listeners.abort();
     observer?.disconnect();
     follower?.destroy();
+    cursorStyle?.remove();
     frame.cancel();
     clearTimeout(scrollTimeout);
     clearInterval(timer);
@@ -119,10 +133,21 @@ export function presentGuidance(element: Element, options: GuidancePresentationO
     if (mountFollower && !follower) {
       follower = mountFollower(root, options.cursorDesign, {
         label: appearance.name, instruction: options.instruction || `Select “${options.label}”.`,
-        target, trackPointer: settings?.mode === "cursor_follow" && Boolean(media?.matches),
+        target, trackPointer: false,
       });
+      if (settings?.mode === "cursor_follow" && media?.matches) setPointerTracking(true);
     }
     drawTarget();
+  }
+
+  function setPointerTracking(enabled: boolean) {
+    if (!follower || enabled === Boolean(cursorStyle)) return;
+    follower.setTracking(enabled);
+    if (enabled) cursorStyle = mountArrowCursor(color);
+    else {
+      cursorStyle?.remove();
+      cursorStyle = undefined;
+    }
   }
 
   const markGeometry = () => frame.request();
@@ -134,15 +159,15 @@ export function presentGuidance(element: Element, options: GuidancePresentationO
   window.visualViewport?.addEventListener("scroll", markGeometry, events);
   window.addEventListener("keydown", event => {
     if (event.key === "Escape") finish("dismissed");
-    else if (event.key === "Tab") follower?.setTracking(false);
+    else if (event.key === "Tab") setPointerTracking(false);
   }, events);
   if (settings?.mode === "cursor_follow") {
-    media?.addEventListener("change", () => follower?.setTracking(media.matches), events);
+    media?.addEventListener("change", () => setPointerTracking(media.matches), events);
     window.addEventListener("pointerdown", event => {
-      if (event.pointerType === "touch") follower?.setTracking(false);
+      if (event.pointerType === "touch") setPointerTracking(false);
     }, events);
     window.addEventListener("pointerover", event => {
-      if (event.pointerType !== "touch" && media?.matches) follower?.setTracking(true);
+      if (event.pointerType !== "touch" && media?.matches) setPointerTracking(true);
     }, events);
   }
   if (options.dismissOnTargetClick) window.addEventListener("click", event => {

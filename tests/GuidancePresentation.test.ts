@@ -31,6 +31,25 @@ it("uses one pointer listener for two mounted followers without overriding host 
   expect(remove.mock.calls.filter(([type]) => type === "pointermove")).toHaveLength(1);
 });
 
+it.each([
+  ["unlabelled paragraphs", '<p class="first"></p><p></p>', ".first"],
+  ["multiple description blocks", '<p class="first" data-movcues-content="body"></p><p data-movcues-content="body"></p>', ".first"],
+  ["heading only", '<h2 class="title"></h2>', ".title"],
+  ["no copy", '<div aria-hidden="true"></div>', ".movcues-widget > p"],
+])("keeps the layout and adds guidance for %s", (_name, html, slot) => {
+  const root = document.body.appendChild(document.createElement("div")).attachShadow({ mode: "open" });
+  const css = ".movcues-widget.layout{border-radius:19px}";
+  const mounted = mountGuidanceFollower(root, {
+    design: { width: "md", theme: { background: "#221133", foreground: "#ffffff", primary: "#556699", borderRadius: "md" } },
+    builder: { version: 1, projectData: {}, css, html: `<section class="movcues-widget layout">${html}</section>` },
+  }, { target: new DOMRect(10, 10, 20, 20), label: "Geo", instruction: "Open Billing", trackPointer: false });
+  try {
+    expect(root.querySelector(".layout")).not.toBeNull();
+    expect(root.querySelector("style[data-movcues-builder-style]")?.textContent).toContain(css);
+    expect(root.querySelector(slot)?.textContent).toBe("Open Billing");
+  } finally { mounted.destroy(); }
+});
+
 it("coalesces frames and moves a measured card without measuring it again", () => {
   const card = document.createElement("div");
   const width = vi.spyOn(card, "offsetWidth", "get").mockReturnValue(180);

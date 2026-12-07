@@ -269,6 +269,17 @@
     setRect(panels[2], 0, bottom, viewportWidth, Math.max(0, viewportHeight - bottom));
     setRect(panels[3], 0, top, left, middleHeight);
   }
+  function mountArrowCursor(color) {
+    const cursor = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cpath d='M2 2l17 7-7 3-3 7Z' fill='%23${color.slice(1)}' stroke='white' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E") 2 2`;
+    const native = ':is(input,textarea,select,[contenteditable]:not([contenteditable="false"]),[draggable="true"],:disabled,[aria-disabled="true"],[aria-busy="true"],[data-private],[data-movcues-private],[data-movcues-no-capture])';
+    const style = document.createElement("style");
+    style.dataset.movcuesGuidanceCursor = "";
+    style.textContent = `html{cursor:${cursor},auto}
+    :is(a[href],button,[role="button"],[role="link"]):not(:where(${native},${native} *)){cursor:${cursor},pointer}
+    :where(${native}){cursor:auto}`;
+    document.head.append(style);
+    return style;
+  }
   function contains(target, element) {
     for (let node = element; node; node = composedParent(node)) if (node === target) return true;
     return false;
@@ -324,6 +335,7 @@
     const mountFollower = settings && settings.mode !== "highlight" ? options.mountFollower : void 0;
     const media = typeof matchMedia === "function" ? matchMedia("(any-hover: hover) and (any-pointer: fine)") : void 0;
     let follower;
+    let cursorStyle;
     let target = initial;
     let visible = true;
     let drawn;
@@ -335,6 +347,7 @@
       listeners.abort();
       observer == null ? void 0 : observer.disconnect();
       follower == null ? void 0 : follower.destroy();
+      cursorStyle == null ? void 0 : cursorStyle.remove();
       frame.cancel();
       clearTimeout(scrollTimeout);
       clearInterval(timer);
@@ -389,10 +402,20 @@
           label: appearance.name,
           instruction: options.instruction || `Select “${options.label}”.`,
           target,
-          trackPointer: (settings == null ? void 0 : settings.mode) === "cursor_follow" && Boolean(media == null ? void 0 : media.matches)
+          trackPointer: false
         });
+        if ((settings == null ? void 0 : settings.mode) === "cursor_follow" && (media == null ? void 0 : media.matches)) setPointerTracking(true);
       }
       drawTarget();
+    }
+    function setPointerTracking(enabled) {
+      if (!follower || enabled === Boolean(cursorStyle)) return;
+      follower.setTracking(enabled);
+      if (enabled) cursorStyle = mountArrowCursor(color);
+      else {
+        cursorStyle == null ? void 0 : cursorStyle.remove();
+        cursorStyle = void 0;
+      }
     }
     const markGeometry = () => frame.request();
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(markGeometry) : void 0;
@@ -403,15 +426,15 @@
     (_b = window.visualViewport) == null ? void 0 : _b.addEventListener("scroll", markGeometry, events);
     window.addEventListener("keydown", (event) => {
       if (event.key === "Escape") finish("dismissed");
-      else if (event.key === "Tab") follower == null ? void 0 : follower.setTracking(false);
+      else if (event.key === "Tab") setPointerTracking(false);
     }, events);
     if ((settings == null ? void 0 : settings.mode) === "cursor_follow") {
-      media == null ? void 0 : media.addEventListener("change", () => follower == null ? void 0 : follower.setTracking(media.matches), events);
+      media == null ? void 0 : media.addEventListener("change", () => setPointerTracking(media.matches), events);
       window.addEventListener("pointerdown", (event) => {
-        if (event.pointerType === "touch") follower == null ? void 0 : follower.setTracking(false);
+        if (event.pointerType === "touch") setPointerTracking(false);
       }, events);
       window.addEventListener("pointerover", (event) => {
-        if (event.pointerType !== "touch" && (media == null ? void 0 : media.matches)) follower == null ? void 0 : follower.setTracking(true);
+        if (event.pointerType !== "touch" && (media == null ? void 0 : media.matches)) setPointerTracking(true);
       }, events);
     }
     if (options.dismissOnTargetClick) window.addEventListener("click", (event) => {

@@ -69,7 +69,12 @@ test("scrolls a nested target past a sticky header and lets the real click pass 
   }
   if (await page.evaluate(() => matchMedia("(any-hover: hover) and (any-pointer: fine)").matches)) {
     await button.hover();
+    await expect(button).toHaveCSS("cursor", /data:image\/svg\+xml.*2 2/);
+    await page.keyboard.press("Tab");
     await expect(button).toHaveCSS("cursor", "pointer");
+    await page.mouse.move(0, 0);
+    await button.hover();
+    await expect(button).toHaveCSS("cursor", /data:image\/svg\+xml.*2 2/);
   }
   await page.getByLabel("Search projects").hover();
   await expect(page.getByLabel("Search projects")).toHaveCSS("cursor", /^(auto|text)$/);
@@ -125,23 +130,28 @@ test("coalesces pointer work and performs no card measurements during normal mov
     const originalWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth")!;
     const frames: FrameRequestCallback[] = [];
     let measures = 0;
+    let styleReads = 0;
+    const originalComputedStyle = window.getComputedStyle;
+    window.getComputedStyle = (...args) => { styleReads++; return originalComputedStyle(...args); };
     window.requestAnimationFrame = callback => frames.push(callback);
     Element.prototype.getBoundingClientRect = function () { measures++; return originalMeasure.call(this); };
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { ...originalWidth, get() { measures++; return originalWidth.get?.call(this); } });
     try {
       for (let index = 0; index < 45; index++) {
+        document.querySelector("button")!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
         window.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse", clientX: 12 + index, clientY: 35 }));
       }
       const scheduled = frames.length;
       frames.shift()?.(performance.now());
-      return { scheduled, measures, idle: frames.length };
+      return { scheduled, measures, styleReads, idle: frames.length };
     } finally {
       window.requestAnimationFrame = originalRaf;
+      window.getComputedStyle = originalComputedStyle;
       Element.prototype.getBoundingClientRect = originalMeasure;
       Object.defineProperty(HTMLElement.prototype, "offsetWidth", originalWidth);
     }
   });
-  expect(results).toEqual({ scheduled: 1, measures: 0, idle: 0 });
+  expect(results).toEqual({ scheduled: 1, measures: 0, styleReads: 0, idle: 0 });
   await page.keyboard.press("Escape");
   await expect(page.locator(overlay)).toHaveCount(0);
 });
