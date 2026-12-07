@@ -1,4 +1,4 @@
-import { l as loadSdkBundle, s as sdkBundleUrl, a as localEntry, i as isGuideDefinition, c as canRestoreGuidance, b as applyThemeStyles, m as mountThemePresentation } from "./module-BqIvwU33.js";
+import { l as loadSdkBundle, s as sdkBundleUrl, a as localEntry, i as isGuideDefinition, c as canRestoreGuidance, b as applyThemeStyles, m as mountThemePresentation } from "./module-CnwVbHmp.js";
 const revoked = () => new DOMException("Screen access ended", "AbortError");
 class ScreenAccess {
   constructor(base, onChange, loadReader) {
@@ -1430,7 +1430,16 @@ class GeoAgentWidget {
       const shown = (_a = reader == null ? void 0 : reader.highlight) == null ? void 0 : _a.call(reader, policy.target, themeColor, controller.signal, (reason) => {
         if (reason === "missing") unavailable();
         else this.endHighlight();
-      }, guidancePresentation && { appearance, theme, preferences: guidancePresentation, label: policy.target.label, cursorDesign: guidanceCursor, mountFollower: this.options.mountGuidanceFollower, instruction, dismissOnTargetClick: !instruction });
+      }, guidancePresentation && {
+        appearance,
+        theme,
+        preferences: guidancePresentation,
+        label: policy.target.label,
+        cursorDesign: guidanceCursor,
+        mountFollower: this.options.mountGuidanceFollower,
+        instruction: instruction ?? policy.instruction,
+        dismissOnTargetClick: !instruction
+      });
       if (!shown) {
         unavailable();
         return;
@@ -1445,7 +1454,7 @@ class GeoAgentWidget {
         validating = true;
         try {
           const renewed = await accept();
-          if (!controller.signal.aborted && (!renewed || renewed.page !== policy.page || renewed.revision !== policy.revision || JSON.stringify(renewed.target) !== JSON.stringify(policy.target))) unavailable();
+          if (!controller.signal.aborted && (!renewed || renewed.page !== policy.page || renewed.revision !== policy.revision || renewed.instruction !== policy.instruction || JSON.stringify(renewed.target) !== JSON.stringify(policy.target))) unavailable();
         } catch {
           if (!controller.signal.aborted) unavailable();
         } finally {
@@ -1594,4 +1603,4 @@ export {
   createGeoGuidance,
   mountGeoAgent
 };
-//# sourceMappingURL=widget-DaF1T5nc.js.map
+//# sourceMappingURL=widget-CfDh7A9s.js.map

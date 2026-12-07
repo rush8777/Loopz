@@ -1629,7 +1629,16 @@ input:focus-visible{outline-offset:-2px}
         const shown = (_a = reader == null ? void 0 : reader.highlight) == null ? void 0 : _a.call(reader, policy.target, themeColor, controller.signal, (reason) => {
           if (reason === "missing") unavailable();
           else this.endHighlight();
-        }, guidancePresentation && { appearance, theme, preferences: guidancePresentation, label: policy.target.label, cursorDesign: guidanceCursor, mountFollower: this.options.mountGuidanceFollower, instruction, dismissOnTargetClick: !instruction });
+        }, guidancePresentation && {
+          appearance,
+          theme,
+          preferences: guidancePresentation,
+          label: policy.target.label,
+          cursorDesign: guidanceCursor,
+          mountFollower: this.options.mountGuidanceFollower,
+          instruction: instruction ?? policy.instruction,
+          dismissOnTargetClick: !instruction
+        });
         if (!shown) {
           unavailable();
           return;
@@ -1644,7 +1653,7 @@ input:focus-visible{outline-offset:-2px}
           validating = true;
           try {
             const renewed = await accept();
-            if (!controller.signal.aborted && (!renewed || renewed.page !== policy.page || renewed.revision !== policy.revision || JSON.stringify(renewed.target) !== JSON.stringify(policy.target))) unavailable();
+            if (!controller.signal.aborted && (!renewed || renewed.page !== policy.page || renewed.revision !== policy.revision || renewed.instruction !== policy.instruction || JSON.stringify(renewed.target) !== JSON.stringify(policy.target))) unavailable();
           } catch {
             if (!controller.signal.aborted) unavailable();
           } finally {

@@ -13,7 +13,7 @@ export type ScreenObservation = {
   }[];
 };
 export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "role" | "selectors" | "container"> & { parentLabel?: string; destination?: string };
-export type HighlightGrant = { page: string; revision: string; target: HighlightTarget; expiresAt: number };
+export type HighlightGrant = { page: string; revision: string; target: HighlightTarget; expiresAt: number; instruction?: string };
 export type GuidancePreferences = {
   mode: "highlight" | "cursor_follow" | "anchored";
   autoScroll: boolean;

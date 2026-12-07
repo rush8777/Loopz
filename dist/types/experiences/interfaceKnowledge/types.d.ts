@@ -37,6 +37,7 @@ export type HighlightGrant = {
     revision: string;
     target: HighlightTarget;
     expiresAt: number;
+    instruction?: string;
 };
 export type GuidancePreferences = {
     mode: "highlight" | "cursor_follow" | "anchored";

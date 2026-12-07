@@ -4,6 +4,7 @@ const api = "http://127.0.0.1:4310";
 const siteOrigin = "https://interface-fixture.example";
 
 test("restores a documented task across full navigation and reload without screen access carryover", async ({ page, context, request }) => {
+  await context.route(url => !["127.0.0.1", "interface-fixture.example", "interface-api.example"].includes(url.hostname), route => route.abort());
   for (const [host, local] of [[siteOrigin, "http://127.0.0.1:4179"], ["https://interface-api.example", api]]) {
     await context.route(`${host}/**`, async route => {
       await route.fulfill({ response: await route.fetch({ url: route.request().url().replace(host, local) }) });
@@ -21,7 +22,7 @@ test("restores a documented task across full navigation and reload without scree
   const admin = `${api}/orgs/${organization.id}/sites/${site.id}`;
   const source = await request.post(admin + "/knowledge/sources", { headers, data: { type: "manual", visibility: "public",
     name: "Subscription settings", config: { title: "Subscription settings",
-      content: "1. Open Workspace settings.\n2. Select Billing.\n3. Find Subscription settings." },
+      content: "1. Open Workspace settings.\n2. Select Billing.\n3. Find Subscription settings.\n\nChoose Create project to open the setup form." },
   } });
   expect(source.status(), await source.text()).toBe(201);
   const sourceId = (await source.json()).source.id;
@@ -48,7 +49,8 @@ test("restores a documented task across full navigation and reload without scree
   await approve("Settings", "/interface-settings", [{ id: crypto.randomUUID(), label: "Billing", role: "link",
     category: "Navigation", readable: true, destination: "/interface-billing", selectors: [], description: "" }]);
   await approve("Dashboard", "/interface-fixture/example", [{ id: crypto.randomUUID(), label: "Workspace settings", role: "link",
-    category: "Navigation", readable: true, destination: "/interface-settings", selectors: ['[data-testid="workspace-settings"]'], description: "" }]);
+    category: "Navigation", readable: true, destination: "/interface-settings", selectors: ['[data-testid="workspace-settings"]'], description: "" },
+    { id: crypto.randomUUID(), label: "Create project", role: "button", category: "Controls", readable: true, selectors: [], description: "" }]);
 
   const { builtIn } = await (await request.get(admin + "/theme", { headers })).json();
   const cursorStyle = await request.post(admin + "/style-presets", { headers, data: { name: "Guidance artwork", tokens: {
@@ -135,4 +137,34 @@ test("restores a documented task across full navigation and reload without scree
   await expect(page.getByText("Find Subscription settings.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByText("You confirmed the documented steps.")).toBeVisible();
+
+  await page.goto(siteOrigin + "/interface-fixture/example");
+  await open();
+  await input.fill("How do I go to Billing?");
+  await input.press("Enter");
+  await start.click();
+  await page.getByRole("button", { name: "Turn on screen access" }).click();
+  await page.getByRole("button", { name: "Allow for this page" }).click();
+  await expect(follower).toContainText("Workspace settings");
+  await page.getByRole("link", { name: "Workspace settings" }).click();
+  await expect(page).toHaveURL(/\/interface-settings$/);
+  await open();
+  await page.getByRole("button", { name: "Turn on screen access" }).click();
+  await page.getByRole("button", { name: "Allow for this page" }).click();
+  await expect(follower).toContainText("Billing");
+  await page.getByRole("link", { name: "Billing", exact: true }).click();
+  await expect(page).toHaveURL(/\/interface-billing$/);
+  await open();
+  await expect(page.getByText("You reached the requested page.")).toBeVisible();
+
+  await page.goto(siteOrigin + "/interface-fixture/example");
+  await open();
+  await input.fill("How to create project?");
+  await input.press("Enter");
+  await expect(page.getByRole("log", { name: "Chat messages" }).getByText("Choose Create project to open the setup form.")).toBeVisible();
+  await page.getByRole("button", { name: "Turn on screen access" }).click();
+  await page.getByRole("button", { name: "Allow for this page" }).click();
+  await page.getByRole("button", { name: "Show me where" }).click();
+  await expect(follower).toContainText("Create project");
+  await context.unrouteAll({ behavior: "ignoreErrors" });
 });

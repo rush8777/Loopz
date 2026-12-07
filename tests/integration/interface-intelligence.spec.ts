@@ -239,6 +239,12 @@ test("curates a page on site and answers a permitted live state with a bounded p
     selectors: ['[data-testid="smart-assign"]'] });
   await expect(visitor.locator("[data-movcues-guidance-instruction]")).toContainText("Assign variant");
   await visitor.getByRole("button", { name: "Dismiss guidance" }).click();
+  await ask("How to go to Settings?");
+  await expect(messages.getByText("From Project interface, select “Workspace settings” to open Settings.")).toBeVisible();
+  await highlight.last().click();
+  await expect(visitor.locator("[data-movcues-guidance-instruction]")).toContainText("Select “Workspace settings” to open Settings.");
+  await expect(visitor.locator("[data-movcues-target-highlight]")).toBeAttached();
+  await visitor.getByRole("button", { name: "Dismiss guidance" }).click();
   await ask("Where can I manage my subscription?");
   await expect(messages.getByText(/select “Workspace settings” to open Settings.+select “Billing” to open Billing.+look for “Manage subscription”/)).toBeVisible();
   const before = Date.now();
@@ -250,4 +256,5 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await expect(visitor).toHaveURL(/\/interface-settings$/);
   await expect(visitor.locator("[data-movcues-target-highlight]")).toHaveCount(0);
   await visitor.close();
+  await context.unrouteAll({ behavior: "ignoreErrors" });
 });

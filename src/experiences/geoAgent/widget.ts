@@ -908,7 +908,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
       const shown = reader?.highlight?.(policy.target, themeColor, controller.signal, reason => {
         if (reason === "missing") unavailable();
         else this.endHighlight();
-      }, guidancePresentation && { appearance, theme, preferences: guidancePresentation, label: policy.target.label, cursorDesign: guidanceCursor, mountFollower: this.options.mountGuidanceFollower, instruction, dismissOnTargetClick: !instruction });
+      }, guidancePresentation && { appearance, theme, preferences: guidancePresentation, label: policy.target.label, cursorDesign: guidanceCursor,
+        mountFollower: this.options.mountGuidanceFollower, instruction: instruction ?? policy.instruction, dismissOnTargetClick: !instruction });
       if (!shown) { unavailable(); return; }
       this.highlightVisible = true;
       this.renderGuidance();
@@ -921,7 +922,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
         try {
           const renewed = await accept();
           if (!controller.signal.aborted && (!renewed || renewed.page !== policy.page ||
-            renewed.revision !== policy.revision || JSON.stringify(renewed.target) !== JSON.stringify(policy.target))) unavailable();
+            renewed.revision !== policy.revision || renewed.instruction !== policy.instruction ||
+            JSON.stringify(renewed.target) !== JSON.stringify(policy.target))) unavailable();
         }
         catch { if (!controller.signal.aborted) unavailable(); }
         finally { validating = false; }
