@@ -7065,22 +7065,23 @@ ${ISOLATION_CSS}`;
     hotspot: { headingFontSize: 21, bodyFontSize: 14, spacing: 16 },
     cursor_follow: { headingFontSize: 18, bodyFontSize: 13, spacing: 14 }
   };
-  const EXPERIENCE_PRESETS = {
-    minimal: {
-      version: 2,
-      colors: { background: "#fcf8f3", surface: "#f2e7dd", text: "#30212a", mutedText: "#6c515f", primary: "#7a3549", primaryForeground: "#ffffff", border: "#e5d5cc" },
-      typography: { bodyFontFamily: sans, headingFontFamily: serif, bodyFontSize: 15, headingFontSize: 32, bodyFontWeight: 400, headingFontWeight: 600, bodyLineHeight: 1.55, headingLineHeight: 1.12 },
-      radii: { sm: 3, md: 6, lg: 9 },
-      shadows: { sm: shadow(4, 14, "rgba(67,36,44,.10)"), md: shadow(20, 50, "rgba(67,36,44,.21)") },
-      spacing: 24,
-      focusColor: "#7a3549",
-      shared: {
-        primaryButton: { minHeight: 42 },
-        secondaryButton: { background: "#f2e7dd", foreground: "#633443" },
-        selection: { background: "#fffaf6", foreground: "#573b49", minHeight: 40 }
-      },
-      components: { ...compactComponents, modal: { width: 600, spacing: 28 }, survey: { width: 560, spacing: 28 } }
+  const MINIMAL_EXPERIENCE_THEME = {
+    version: 2,
+    colors: { background: "#fcf8f3", surface: "#f2e7dd", text: "#30212a", mutedText: "#6c515f", primary: "#7a3549", primaryForeground: "#ffffff", border: "#e5d5cc" },
+    typography: { bodyFontFamily: sans, headingFontFamily: serif, bodyFontSize: 15, headingFontSize: 32, bodyFontWeight: 400, headingFontWeight: 600, bodyLineHeight: 1.55, headingLineHeight: 1.12 },
+    radii: { sm: 3, md: 6, lg: 9 },
+    shadows: { sm: shadow(4, 14, "rgba(67,36,44,.10)"), md: shadow(20, 50, "rgba(67,36,44,.21)") },
+    spacing: 24,
+    focusColor: "#7a3549",
+    shared: {
+      primaryButton: { minHeight: 42 },
+      secondaryButton: { background: "#f2e7dd", foreground: "#633443" },
+      selection: { background: "#fffaf6", foreground: "#573b49", minHeight: 40 }
     },
+    components: { ...compactComponents, modal: { width: 600, spacing: 28 }, survey: { width: 560, spacing: 28 } }
+  };
+  const EXPERIENCE_PRESETS = {
+    minimal: MINIMAL_EXPERIENCE_THEME,
     modern: {
       version: 2,
       surfaceFinish: "glass",
@@ -7755,29 +7756,71 @@ ${ISOLATION_CSS}`;
       if (this.timer !== null) clearTimeout(this.timer);
     }
   }
+  const followers = /* @__PURE__ */ new Set();
+  function onPointerMove(event) {
+    if (event.pointerType === "touch") return;
+    const point = { x: event.clientX, y: event.clientY };
+    for (const follower of followers) follower(point);
+  }
+  function subscribe(follower) {
+    if (!followers.size) window.addEventListener("pointermove", onPointerMove, { passive: true });
+    followers.add(follower);
+    return () => {
+      followers.delete(follower);
+      if (!followers.size) window.removeEventListener("pointermove", onPointerMove);
+    };
+  }
   class CursorFollowRenderer {
-    constructor() {
-      this.cleanup = null;
-    }
-    render(root2, content, design, behavior, callbacks, builder) {
+    render(root2, content, design, behavior, callbacks, builder, guidance) {
+      var _a, _b;
       this.destroy();
       const card = buildCard(root2, content, design, behavior, callbacks, builder, "cursor_follow");
       card.classList.add("cursor");
+      if (guidance) {
+        card.inert = true;
+        card.style.pointerEvents = "none";
+        card.dataset.movcuesGuidanceInstruction = "";
+        const body = card.querySelector('[data-movcues-content="body"], .movcues-widget__body, .legacy-content > p');
+        const heading = card.querySelector('[data-movcues-content="heading"], .movcues-widget__heading, .legacy-content > h2');
+        if (body) setCopy(body, content.body);
+        if (heading) setCopy(heading, body ? content.heading : content.body);
+        card.querySelectorAll("[data-movcues-theme-slot=primary], [data-movcues-theme-slot=secondary], button, .legacy-content > footer").forEach((control) => control.style.setProperty("display", "none", "important"));
+        const status = document.createElement("span");
+        status.setAttribute("role", "status");
+        status.style.cssText = "position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
+        status.textContent = content.body;
+        root2.append(status);
+      }
       const listeners = new AbortController();
       const { signal } = listeners;
       const offset = behavior.cursorOffset ?? { x: 16, y: 16 };
-      let x2 = innerWidth / 2;
-      let y = innerHeight / 2;
+      let point;
+      let anchor = guidance == null ? void 0 : guidance.target;
+      let unsubscribe;
       let measure = false;
+      let viewport = viewportBounds();
       const position = () => {
         if (measure) {
           measure = false;
           box.measure();
         }
-        box.move(
-          clampPosition(x2 + offset.x, 8, innerWidth - box.width - 8),
-          clampPosition(y + offset.y, 8, innerHeight - box.height - 8)
-        );
+        const { left, top, right, bottom } = viewport;
+        const { width, height } = box;
+        if (point) {
+          box.move(
+            pointerAxis(point.x, offset.x, width, left, right),
+            pointerAxis(point.y, offset.y, height, top, bottom)
+          );
+        } else if (anchor) {
+          const below = anchor.bottom + 12;
+          const y = below + height <= bottom ? below : anchor.top - height - 12;
+          box.move(clampPosition(anchor.left, left, right - width), clampPosition(y, top, bottom - height));
+        } else {
+          box.move(
+            clampPosition(innerWidth / 2 + offset.x, left, right - width),
+            clampPosition(innerHeight / 2 + offset.y, top, bottom - height)
+          );
+        }
       };
       const frame = positionFrame(position);
       const resize = () => {
@@ -7785,25 +7828,79 @@ ${ISOLATION_CSS}`;
         frame.request();
       };
       const box = new FloatingPosition(card, resize);
-      window.addEventListener("resize", resize, { signal });
-      window.addEventListener("pointermove", (event) => {
-        x2 = event.clientX;
-        y = event.clientY;
-        frame.request();
-      }, { passive: true, signal });
+      const viewportChanged = () => {
+        viewport = viewportBounds();
+        resize();
+      };
+      window.addEventListener("resize", viewportChanged, { signal });
+      (_a = window.visualViewport) == null ? void 0 : _a.addEventListener("resize", viewportChanged, { signal });
+      (_b = window.visualViewport) == null ? void 0 : _b.addEventListener("scroll", viewportChanged, { signal });
+      const track = (enabled) => {
+        if (enabled && !unsubscribe) unsubscribe = subscribe((next) => {
+          point = next;
+          frame.request();
+        });
+        if (!enabled && unsubscribe) {
+          unsubscribe();
+          unsubscribe = void 0;
+          point = void 0;
+          frame.request();
+        }
+      };
+      this.updateTarget = (target) => {
+        anchor = target;
+        if (!point) frame.request();
+      };
+      this.updateTracking = track;
       this.cleanup = () => {
+        unsubscribe == null ? void 0 : unsubscribe();
         listeners.abort();
         frame.cancel();
         box.destroy();
       };
+      track((guidance == null ? void 0 : guidance.trackPointer) ?? true);
       position();
       return card;
+    }
+    setTarget(target) {
+      var _a;
+      (_a = this.updateTarget) == null ? void 0 : _a.call(this, target);
+    }
+    setTracking(tracking) {
+      var _a;
+      (_a = this.updateTracking) == null ? void 0 : _a.call(this, tracking);
     }
     destroy() {
       var _a;
       (_a = this.cleanup) == null ? void 0 : _a.call(this);
-      this.cleanup = null;
+      this.cleanup = this.updateTarget = this.updateTracking = void 0;
     }
+  }
+  function setCopy(slot, text) {
+    const walker = document.createTreeWalker(slot, NodeFilter.SHOW_TEXT);
+    const first = walker.nextNode();
+    if (first) {
+      first.textContent = text;
+      for (let node2 = walker.nextNode(); node2; node2 = walker.nextNode()) node2.textContent = "";
+    } else {
+      let leaf = slot;
+      while (leaf.firstElementChild && !leaf.firstElementChild.matches("br,img,hr")) leaf = leaf.firstElementChild;
+      leaf.prepend(document.createTextNode(text));
+    }
+  }
+  function viewportBounds() {
+    const viewport = window.visualViewport;
+    const left = (viewport == null ? void 0 : viewport.offsetLeft) ?? 0, top = (viewport == null ? void 0 : viewport.offsetTop) ?? 0;
+    return { left: left + 8, top: top + 8, right: left + ((viewport == null ? void 0 : viewport.width) ?? innerWidth) - 8, bottom: top + ((viewport == null ? void 0 : viewport.height) ?? innerHeight) - 8 };
+  }
+  function pointerAxis(point, offset, size, min, max) {
+    const gap = Math.max(Math.abs(offset), 8);
+    const after = point + gap, before = point - size - gap;
+    const preferred = offset < 0 ? before : after;
+    const alternate = offset < 0 ? after : before;
+    if (preferred >= min && preferred + size <= max) return preferred;
+    if (alternate >= min && alternate + size <= max) return alternate;
+    return clampPosition(preferred, min, max - size);
   }
   class ModalRenderer {
     render(root2, content, design, behavior, callbacks, builder, widgetType = "modal") {

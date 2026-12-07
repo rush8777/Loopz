@@ -15,21 +15,23 @@ const compactComponents: SiteThemeTokens["components"] = {
   cursor_follow: { headingFontSize: 18, bodyFontSize: 13, spacing: 14 },
 };
 
-export const EXPERIENCE_PRESETS: Record<VisualPresetId, SiteThemeTokens> = {
-  minimal: {
-    version: 2,
-    colors: { background: "#fcf8f3", surface: "#f2e7dd", text: "#30212a", mutedText: "#6c515f", primary: "#7a3549", primaryForeground: "#ffffff", border: "#e5d5cc" },
-    typography: { bodyFontFamily: sans, headingFontFamily: serif, bodyFontSize: 15, headingFontSize: 32, bodyFontWeight: 400, headingFontWeight: 600, bodyLineHeight: 1.55, headingLineHeight: 1.12 },
-    radii: { sm: 3, md: 6, lg: 9 },
-    shadows: { sm: shadow(4, 14, "rgba(67,36,44,.10)"), md: shadow(20, 50, "rgba(67,36,44,.21)") },
-    spacing: 24,
-    focusColor: "#7a3549",
-    shared: {
-      primaryButton: { minHeight: 42 }, secondaryButton: { background: "#f2e7dd", foreground: "#633443" },
-      selection: { background: "#fffaf6", foreground: "#573b49", minHeight: 40 },
-    },
-    components: { ...compactComponents, modal: { width: 600, spacing: 28 }, survey: { width: 560, spacing: 28 }, },
+export const MINIMAL_EXPERIENCE_THEME: SiteThemeTokens = {
+  version: 2,
+  colors: { background: "#fcf8f3", surface: "#f2e7dd", text: "#30212a", mutedText: "#6c515f", primary: "#7a3549", primaryForeground: "#ffffff", border: "#e5d5cc" },
+  typography: { bodyFontFamily: sans, headingFontFamily: serif, bodyFontSize: 15, headingFontSize: 32, bodyFontWeight: 400, headingFontWeight: 600, bodyLineHeight: 1.55, headingLineHeight: 1.12 },
+  radii: { sm: 3, md: 6, lg: 9 },
+  shadows: { sm: shadow(4, 14, "rgba(67,36,44,.10)"), md: shadow(20, 50, "rgba(67,36,44,.21)") },
+  spacing: 24,
+  focusColor: "#7a3549",
+  shared: {
+    primaryButton: { minHeight: 42 }, secondaryButton: { background: "#f2e7dd", foreground: "#633443" },
+    selection: { background: "#fffaf6", foreground: "#573b49", minHeight: 40 },
   },
+  components: { ...compactComponents, modal: { width: 600, spacing: 28 }, survey: { width: 560, spacing: 28 }, },
+};
+
+export const EXPERIENCE_PRESETS: Record<VisualPresetId, SiteThemeTokens> = {
+  minimal: MINIMAL_EXPERIENCE_THEME,
   modern: {
     version: 2,
     surfaceFinish: "glass",

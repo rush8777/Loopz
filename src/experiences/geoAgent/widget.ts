@@ -899,7 +899,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
       if (!policy) { unavailable(); return; }
       const reader = await this.screen.reader();
       if (controller.signal.aborted || this.screen.state !== "enabled" || Date.now() >= policy.expiresAt) return;
-      const { appearance, theme, guidancePresentation, guidance } = this.delivery.configuration;
+      const { appearance, theme, guidancePresentation, guidance, guidanceCursor } = this.delivery.configuration;
       const themeColor = theme?.colors.primary ?? appearance.brandColor;
       if (guidancePresentation && guidance?.collapseOnStart && !this.panel.hidden) {
         this.toggle(false, true);
@@ -908,7 +908,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
       const shown = reader?.highlight?.(policy.target, themeColor, controller.signal, reason => {
         if (reason === "missing") unavailable();
         else this.endHighlight();
-      }, guidancePresentation && { appearance, theme, preferences: guidancePresentation, label: policy.target.label, instruction, dismissOnTargetClick: !instruction });
+      }, guidancePresentation && { appearance, theme, preferences: guidancePresentation, label: policy.target.label, cursorDesign: guidanceCursor, mountFollower: this.options.mountGuidanceFollower, instruction, dismissOnTargetClick: !instruction });
       if (!shown) { unavailable(); return; }
       this.highlightVisible = true;
       this.renderGuidance();

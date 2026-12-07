@@ -3,7 +3,7 @@ import type { GuidancePresentationOptions } from "./interfaceKnowledge/types";
 import { mountGeoAgent } from "./geoAgent/widget";
 import type { DeliveredGeoAgent, GeoAgentRuntime } from "./geoAgent/types";
 import { ChecklistRenderer } from "./runtime/ChecklistRenderer";
-import { ExperienceRenderer } from "./runtime/ExperienceRenderer";
+import { ExperienceRenderer, mountGuidanceFollower } from "./runtime/ExperienceRenderer";
 import { getGuideStepPattern, isGuideDefinition, type DeliveredChecklist, type DeliveredExperience } from "./types";
 
 type Preview = ((DeliveredExperience & { kind: "widget" | "guide" }) | Omit<DeliveredChecklist, "progress">) & { stepId?: string };
@@ -126,7 +126,7 @@ if (window.parent !== window) window.addEventListener("message", event => {
   guidancePreview = new AbortController();
   const preferences = event.data.touch && presentation.preferences.mode === "cursor_follow"
     ? { ...presentation.preferences, mode: "anchored" as const } : presentation.preferences;
-  const rendered = presentGuidance(target, { ...presentation, preferences }, guidancePreview.signal,
+  const rendered = presentGuidance(target, { ...presentation, preferences, mountFollower: mountGuidanceFollower }, guidancePreview.signal,
     () => target.isConnected, ignore);
   if (rendered) window.parent.postMessage({ type: "movcues:guidance-preview-ready", renderId: event.data.renderId }, "*");
 });

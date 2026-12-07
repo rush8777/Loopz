@@ -1,10 +1,10 @@
-import { resolvedTheme, snapshotTheme } from "../../themes/ExperienceTheme";
+import { MINIMAL_EXPERIENCE_THEME, resolvedTheme, snapshotTheme } from "../../themes/ExperienceTheme";
 import { THEME_RUNTIME_CSS } from "./ThemeStyles";
-import type { DeliveredExperience, ExperienceAction, ExperienceBehavior, ExperienceContent, RuntimeGuideDefinition, RuntimeWidgetDefinition, SurveyAnswers } from "../types";
+import type { DeliveredExperience, ExperienceAction, ExperienceBehavior, ExperienceContent, ExperienceDesign, RuntimeGuideDefinition, RuntimeWidgetDefinition, SurveyAnswers } from "../types";
 import { getGuideStepPattern, isGuideDefinition } from "../types";
 import { AnchoredCardRenderer, findTarget, waitForTarget, type RenderCallbacks } from "./AnchoredCardRenderer";
 import { ToastRenderer } from "./ToastRenderer";
-import { CursorFollowRenderer } from "./CursorFollowRenderer";
+import { CursorFollowRenderer, type MountGuidanceFollower } from "./CursorFollowRenderer";
 import { ModalRenderer } from "./ModalRenderer";
 import { SlideoutRenderer } from "./SlideoutRenderer";
 import { HotspotRenderer } from "./HotspotRenderer";
@@ -279,6 +279,32 @@ function ensureGuideTargetInView(target: Element): void {
   const prefersReducedMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   target.scrollIntoView({ behavior: prefersReducedMotion ? "auto" : "smooth", block: "center", inline: "nearest" });
 }
+
+let defaultGuidanceDesign: ExperienceDesign | undefined;
+function defaultGuidanceCursorDesign(): ExperienceDesign {
+  if (defaultGuidanceDesign) return defaultGuidanceDesign;
+  const theme = snapshotTheme(MINIMAL_EXPERIENCE_THEME, "cursor_follow");
+  return defaultGuidanceDesign = { width: "md", theme: {
+    background: theme.colors.background, foreground: theme.colors.text, primary: theme.colors.primary,
+    spacing: theme.spacing, borderRadius: "sm", siteTheme: theme,
+  } };
+}
+
+// Geo already has the Experiences bundle. Reuse its renderer without loading
+// a second rendering stack into the independently lazy interface reader.
+export const mountGuidanceFollower: MountGuidanceFollower = (root, saved, input) => {
+  const design = saved?.design ?? defaultGuidanceCursorDesign();
+  const style = document.createElement("style");
+  style.textContent = STYLES + THEME_RUNTIME_CSS;
+  root.append(style);
+  const renderer = new CursorFollowRenderer();
+  const ignore = () => {};
+  renderer.render(root, { heading: input.label, body: input.instruction }, design,
+    { dismissible: false, cursorOffset: saved?.cursorOffset },
+    { onPrimary: ignore, onSecondary: ignore, onDismiss: ignore }, saved?.builder, input);
+  return { setTarget: target => renderer.setTarget(target), setTracking: tracking => renderer.setTracking(tracking),
+    destroy: () => renderer.destroy() };
+};
 
 const STYLES = `
   :host{all:initial}.card{pointer-events:auto;position:fixed;box-sizing:border-box;width:320px;max-width:calc(100vw - 16px);padding:18px;background:var(--movcues-bg);color:var(--movcues-fg);font:14px/1.45 ui-sans-serif,system-ui,sans-serif;box-shadow:0 12px 38px rgba(0,0,0,.22);border:1px solid rgba(0,0,0,.12)}

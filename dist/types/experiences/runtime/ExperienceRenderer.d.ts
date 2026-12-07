@@ -1,4 +1,5 @@
 import type { DeliveredExperience, ExperienceAction, SurveyAnswers } from "../types";
+import { type MountGuidanceFollower } from "./CursorFollowRenderer";
 import { type LoadSurveyRenderer, type SurveyResume, type SurveyRuntime } from "./SurveyRuntime";
 export interface ExperienceRendererCallbacks {
     onVisible: () => void;
@@ -43,3 +44,4 @@ export declare class ExperienceRenderer {
     private clearSurface;
     destroy(): void;
 }
+export declare const mountGuidanceFollower: MountGuidanceFollower;

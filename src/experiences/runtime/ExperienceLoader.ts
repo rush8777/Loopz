@@ -4,7 +4,7 @@ import { guideStepRequiresTarget, isGuideDefinition } from "../types";
 import type { ExperienceSession } from "../runtimeInterfaces";
 import { manifestRequestUrl, requestManifest, type InitialManifest } from "../manifestRequest";
 import { EligibilityEngine } from "./EligibilityEngine";
-import { ExperienceRenderer } from "./ExperienceRenderer";
+import { ExperienceRenderer, mountGuidanceFollower } from "./ExperienceRenderer";
 import { ExperienceStateStore, type GuideProgress } from "./ExperienceStateStore";
 import { ChecklistManager } from "./ChecklistManager";
 import { canRestoreGuidance } from "./GuidanceEntry";
@@ -352,7 +352,7 @@ export class ExperienceLoader {
       if (!bundle) { this.clearGeoAgent(); return; }
       if (candidate.configuration.guidance?.enabled) this.ensureGuidance(bundle);
       this.geoAgent = bundle.mount(candidate, {
-        ...this.geoOptions, guidanceVisitor: this.guidance?.visitor(candidate.id), siteId: this.siteId, apiBase: this.apiBase, ownerKey,
+        ...this.geoOptions, mountGuidanceFollower, guidanceVisitor: this.guidance?.visitor(candidate.id), siteId: this.siteId, apiBase: this.apiBase, ownerKey,
         onUnavailable: () => { if (generation === this.geoGeneration) this.clearGeoAgent(); },
         ...(this.guidance && candidate.configuration.guidance?.enabled ? { guidance: {
           start: input => this.guidance!.start(candidate, input),

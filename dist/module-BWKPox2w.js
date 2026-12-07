@@ -2175,22 +2175,23 @@ const compactComponents = {
   hotspot: { headingFontSize: 21, bodyFontSize: 14, spacing: 16 },
   cursor_follow: { headingFontSize: 18, bodyFontSize: 13, spacing: 14 }
 };
-const EXPERIENCE_PRESETS = {
-  minimal: {
-    version: 2,
-    colors: { background: "#fcf8f3", surface: "#f2e7dd", text: "#30212a", mutedText: "#6c515f", primary: "#7a3549", primaryForeground: "#ffffff", border: "#e5d5cc" },
-    typography: { bodyFontFamily: sans, headingFontFamily: serif, bodyFontSize: 15, headingFontSize: 32, bodyFontWeight: 400, headingFontWeight: 600, bodyLineHeight: 1.55, headingLineHeight: 1.12 },
-    radii: { sm: 3, md: 6, lg: 9 },
-    shadows: { sm: shadow(4, 14, "rgba(67,36,44,.10)"), md: shadow(20, 50, "rgba(67,36,44,.21)") },
-    spacing: 24,
-    focusColor: "#7a3549",
-    shared: {
-      primaryButton: { minHeight: 42 },
-      secondaryButton: { background: "#f2e7dd", foreground: "#633443" },
-      selection: { background: "#fffaf6", foreground: "#573b49", minHeight: 40 }
-    },
-    components: { ...compactComponents, modal: { width: 600, spacing: 28 }, survey: { width: 560, spacing: 28 } }
+const MINIMAL_EXPERIENCE_THEME = {
+  version: 2,
+  colors: { background: "#fcf8f3", surface: "#f2e7dd", text: "#30212a", mutedText: "#6c515f", primary: "#7a3549", primaryForeground: "#ffffff", border: "#e5d5cc" },
+  typography: { bodyFontFamily: sans, headingFontFamily: serif, bodyFontSize: 15, headingFontSize: 32, bodyFontWeight: 400, headingFontWeight: 600, bodyLineHeight: 1.55, headingLineHeight: 1.12 },
+  radii: { sm: 3, md: 6, lg: 9 },
+  shadows: { sm: shadow(4, 14, "rgba(67,36,44,.10)"), md: shadow(20, 50, "rgba(67,36,44,.21)") },
+  spacing: 24,
+  focusColor: "#7a3549",
+  shared: {
+    primaryButton: { minHeight: 42 },
+    secondaryButton: { background: "#f2e7dd", foreground: "#633443" },
+    selection: { background: "#fffaf6", foreground: "#573b49", minHeight: 40 }
   },
+  components: { ...compactComponents, modal: { width: 600, spacing: 28 }, survey: { width: 560, spacing: 28 } }
+};
+const EXPERIENCE_PRESETS = {
+  minimal: MINIMAL_EXPERIENCE_THEME,
   modern: {
     version: 2,
     surfaceFinish: "glass",
@@ -3267,29 +3268,71 @@ class ToastRenderer {
     if (this.timer !== null) clearTimeout(this.timer);
   }
 }
+const followers = /* @__PURE__ */ new Set();
+function onPointerMove(event) {
+  if (event.pointerType === "touch") return;
+  const point = { x: event.clientX, y: event.clientY };
+  for (const follower of followers) follower(point);
+}
+function subscribe(follower) {
+  if (!followers.size) window.addEventListener("pointermove", onPointerMove, { passive: true });
+  followers.add(follower);
+  return () => {
+    followers.delete(follower);
+    if (!followers.size) window.removeEventListener("pointermove", onPointerMove);
+  };
+}
 class CursorFollowRenderer {
-  constructor() {
-    this.cleanup = null;
-  }
-  render(root, content, design, behavior, callbacks, builder) {
+  render(root, content, design, behavior, callbacks, builder, guidance) {
+    var _a, _b;
     this.destroy();
     const card = buildCard(root, content, design, behavior, callbacks, builder, "cursor_follow");
     card.classList.add("cursor");
+    if (guidance) {
+      card.inert = true;
+      card.style.pointerEvents = "none";
+      card.dataset.movcuesGuidanceInstruction = "";
+      const body = card.querySelector('[data-movcues-content="body"], .movcues-widget__body, .legacy-content > p');
+      const heading = card.querySelector('[data-movcues-content="heading"], .movcues-widget__heading, .legacy-content > h2');
+      if (body) setCopy(body, content.body);
+      if (heading) setCopy(heading, body ? content.heading : content.body);
+      card.querySelectorAll("[data-movcues-theme-slot=primary], [data-movcues-theme-slot=secondary], button, .legacy-content > footer").forEach((control) => control.style.setProperty("display", "none", "important"));
+      const status = document.createElement("span");
+      status.setAttribute("role", "status");
+      status.style.cssText = "position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
+      status.textContent = content.body;
+      root.append(status);
+    }
     const listeners = new AbortController();
     const { signal } = listeners;
     const offset = behavior.cursorOffset ?? { x: 16, y: 16 };
-    let x = innerWidth / 2;
-    let y = innerHeight / 2;
+    let point;
+    let anchor = guidance == null ? void 0 : guidance.target;
+    let unsubscribe;
     let measure = false;
+    let viewport = viewportBounds();
     const position = () => {
       if (measure) {
         measure = false;
         box.measure();
       }
-      box.move(
-        clampPosition(x + offset.x, 8, innerWidth - box.width - 8),
-        clampPosition(y + offset.y, 8, innerHeight - box.height - 8)
-      );
+      const { left, top, right, bottom } = viewport;
+      const { width, height } = box;
+      if (point) {
+        box.move(
+          pointerAxis(point.x, offset.x, width, left, right),
+          pointerAxis(point.y, offset.y, height, top, bottom)
+        );
+      } else if (anchor) {
+        const below = anchor.bottom + 12;
+        const y = below + height <= bottom ? below : anchor.top - height - 12;
+        box.move(clampPosition(anchor.left, left, right - width), clampPosition(y, top, bottom - height));
+      } else {
+        box.move(
+          clampPosition(innerWidth / 2 + offset.x, left, right - width),
+          clampPosition(innerHeight / 2 + offset.y, top, bottom - height)
+        );
+      }
     };
     const frame = positionFrame(position);
     const resize = () => {
@@ -3297,25 +3340,79 @@ class CursorFollowRenderer {
       frame.request();
     };
     const box = new FloatingPosition(card, resize);
-    window.addEventListener("resize", resize, { signal });
-    window.addEventListener("pointermove", (event) => {
-      x = event.clientX;
-      y = event.clientY;
-      frame.request();
-    }, { passive: true, signal });
+    const viewportChanged = () => {
+      viewport = viewportBounds();
+      resize();
+    };
+    window.addEventListener("resize", viewportChanged, { signal });
+    (_a = window.visualViewport) == null ? void 0 : _a.addEventListener("resize", viewportChanged, { signal });
+    (_b = window.visualViewport) == null ? void 0 : _b.addEventListener("scroll", viewportChanged, { signal });
+    const track = (enabled) => {
+      if (enabled && !unsubscribe) unsubscribe = subscribe((next) => {
+        point = next;
+        frame.request();
+      });
+      if (!enabled && unsubscribe) {
+        unsubscribe();
+        unsubscribe = void 0;
+        point = void 0;
+        frame.request();
+      }
+    };
+    this.updateTarget = (target) => {
+      anchor = target;
+      if (!point) frame.request();
+    };
+    this.updateTracking = track;
     this.cleanup = () => {
+      unsubscribe == null ? void 0 : unsubscribe();
       listeners.abort();
       frame.cancel();
       box.destroy();
     };
+    track((guidance == null ? void 0 : guidance.trackPointer) ?? true);
     position();
     return card;
+  }
+  setTarget(target) {
+    var _a;
+    (_a = this.updateTarget) == null ? void 0 : _a.call(this, target);
+  }
+  setTracking(tracking) {
+    var _a;
+    (_a = this.updateTracking) == null ? void 0 : _a.call(this, tracking);
   }
   destroy() {
     var _a;
     (_a = this.cleanup) == null ? void 0 : _a.call(this);
-    this.cleanup = null;
+    this.cleanup = this.updateTarget = this.updateTracking = void 0;
   }
+}
+function setCopy(slot, text) {
+  const walker = document.createTreeWalker(slot, NodeFilter.SHOW_TEXT);
+  const first = walker.nextNode();
+  if (first) {
+    first.textContent = text;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) node.textContent = "";
+  } else {
+    let leaf = slot;
+    while (leaf.firstElementChild && !leaf.firstElementChild.matches("br,img,hr")) leaf = leaf.firstElementChild;
+    leaf.prepend(document.createTextNode(text));
+  }
+}
+function viewportBounds() {
+  const viewport = window.visualViewport;
+  const left = (viewport == null ? void 0 : viewport.offsetLeft) ?? 0, top = (viewport == null ? void 0 : viewport.offsetTop) ?? 0;
+  return { left: left + 8, top: top + 8, right: left + ((viewport == null ? void 0 : viewport.width) ?? innerWidth) - 8, bottom: top + ((viewport == null ? void 0 : viewport.height) ?? innerHeight) - 8 };
+}
+function pointerAxis(point, offset, size, min, max) {
+  const gap = Math.max(Math.abs(offset), 8);
+  const after = point + gap, before = point - size - gap;
+  const preferred = offset < 0 ? before : after;
+  const alternate = offset < 0 ? after : before;
+  if (preferred >= min && preferred + size <= max) return preferred;
+  if (alternate >= min && alternate + size <= max) return alternate;
+  return clampPosition(preferred, min, max - size);
 }
 class ModalRenderer {
   render(root, content, design, behavior, callbacks, builder, widgetType = "modal") {
@@ -4110,6 +4207,42 @@ function ensureGuideTargetInView(target) {
   const prefersReducedMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   target.scrollIntoView({ behavior: prefersReducedMotion ? "auto" : "smooth", block: "center", inline: "nearest" });
 }
+let defaultGuidanceDesign;
+function defaultGuidanceCursorDesign() {
+  if (defaultGuidanceDesign) return defaultGuidanceDesign;
+  const theme = snapshotTheme(MINIMAL_EXPERIENCE_THEME, "cursor_follow");
+  return defaultGuidanceDesign = { width: "md", theme: {
+    background: theme.colors.background,
+    foreground: theme.colors.text,
+    primary: theme.colors.primary,
+    spacing: theme.spacing,
+    borderRadius: "sm",
+    siteTheme: theme
+  } };
+}
+const mountGuidanceFollower = (root, saved, input) => {
+  const design = (saved == null ? void 0 : saved.design) ?? defaultGuidanceCursorDesign();
+  const style = document.createElement("style");
+  style.textContent = STYLES + THEME_RUNTIME_CSS;
+  root.append(style);
+  const renderer = new CursorFollowRenderer();
+  const ignore = () => {
+  };
+  renderer.render(
+    root,
+    { heading: input.label, body: input.instruction },
+    design,
+    { dismissible: false, cursorOffset: saved == null ? void 0 : saved.cursorOffset },
+    { onPrimary: ignore, onSecondary: ignore, onDismiss: ignore },
+    saved == null ? void 0 : saved.builder,
+    input
+  );
+  return {
+    setTarget: (target) => renderer.setTarget(target),
+    setTracking: (tracking) => renderer.setTracking(tracking),
+    destroy: () => renderer.destroy()
+  };
+};
 const STYLES = `
   :host{all:initial}.card{pointer-events:auto;position:fixed;box-sizing:border-box;width:320px;max-width:calc(100vw - 16px);padding:18px;background:var(--movcues-bg);color:var(--movcues-fg);font:14px/1.45 ui-sans-serif,system-ui,sans-serif;box-shadow:0 12px 38px rgba(0,0,0,.22);border:1px solid rgba(0,0,0,.12)}
   .card[data-width=sm]{width:260px}.card[data-width=lg]{width:400px}.card[data-radius=sm]{border-radius:6px}.card[data-radius=md]{border-radius:12px}.card[data-radius=lg]{border-radius:20px}
@@ -4865,6 +4998,7 @@ class ExperienceLoader {
       if ((_a2 = candidate.configuration.guidance) == null ? void 0 : _a2.enabled) this.ensureGuidance(bundle);
       this.geoAgent = bundle.mount(candidate, {
         ...this.geoOptions,
+        mountGuidanceFollower,
         guidanceVisitor: (_b2 = this.guidance) == null ? void 0 : _b2.visitor(candidate.id),
         siteId: this.siteId,
         apiBase: this.apiBase,
@@ -5297,24 +5431,24 @@ class ExperienceLoader {
 function currentPagePath() {
   return `${location.pathname}${location.search}${location.hash}`;
 }
-const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-qebHcks0.js")).surveyRuntime;
+const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-8YFmz7Si.js")).surveyRuntime;
 const bundledRuntimeProviders = {
-  loadInterfaceScan: async () => (await import("./scan-DSzhY-mu.js")).scanner,
+  loadInterfaceScan: async () => (await import("./scan-Du3MgtIT.js")).scanner,
   experiences: {
     createLoader: (apiBase, siteId, session, trackEvent, geoAgent) => new ExperienceLoader(apiBase, siteId, session, trackEvent, geoAgent, async () => {
-      const { createGeoGuidance, mountGeoAgent } = await import("./widget-B9-50Sjh.js");
+      const { createGeoGuidance, mountGeoAgent } = await import("./widget-CmplPxl6.js");
       return { mount: (delivery, options) => mountGeoAgent(delivery, {
         ...options,
-        loadInterfaceReader: async () => (await import("./reader-BrtzcrcO.js").then((n) => n.g)).reader
+        loadInterfaceReader: async () => (await import("./reader-CYwLxBnr.js").then((n) => n.g)).reader
       }), createGuidance: createGeoGuidance };
     }, loadSurveyRenderer)
   },
   loadEditor: async () => {
-    const { EditorModeController } = await import("./EditorModeController-BUWq0ALL.js");
+    const { EditorModeController } = await import("./EditorModeController-xeImT2JI.js");
     return { createController: (apiBase) => new EditorModeController(apiBase, loadSurveyRenderer, async () => {
       const [{ SurveyEditor }, { applySurveyAiProposal, surveyAiContext }] = await Promise.all([
-        import("./SurveyEditor-CWnLIp4W.js"),
-        import("./SurveyAiEditing-BbKmHxx7.js")
+        import("./SurveyEditor-CGeMcoPy.js"),
+        import("./SurveyAiEditing-CjuysqUM.js")
       ]);
       return { SurveyEditor, applySurveyAiProposal, surveyAiContext };
     }) };
@@ -5345,27 +5479,26 @@ export {
   ChecklistRenderer as C,
   guideStepRequiresTarget as D,
   ExperienceRenderer as E,
-  FloatingPosition as F,
-  guideInteractionTarget as G,
-  matchesGuideTargetPage as H,
-  readEditorContinuation as I,
-  getGuideStepPattern as J,
-  guideStepConfigurationErrors as K,
-  resolveBuilderPresentation as L,
-  matchesGuideRoute as M,
-  storeEditorContinuation as N,
-  safeScopedBuilderCss as O,
+  guideInteractionTarget as F,
+  matchesGuideTargetPage as G,
+  readEditorContinuation as H,
+  getGuideStepPattern as I,
+  guideStepConfigurationErrors as J,
+  resolveBuilderPresentation as K,
+  matchesGuideRoute as L,
+  storeEditorContinuation as M,
+  safeScopedBuilderCss as N,
+  BUILDER_ALLOWED_TAGS as O,
   PANEL_NAMES as P,
-  BUILDER_ALLOWED_TAGS as Q,
+  BUILDER_SURVEY_INPUT_TAGS as Q,
   RouteObserver as R,
   SensitiveElementDetector as S,
-  BUILDER_SURVEY_INPUT_TAGS as T,
-  BUILDER_ALLOWED_ATTRIBUTES as U,
-  builderInputTypeIsSafe as V,
-  ORDINARY_ACTION_ID_PATTERN as W,
-  ordinaryButtonActionErrors as X,
-  Analytics2 as Y,
-  createAnalytics as Z,
+  BUILDER_ALLOWED_ATTRIBUTES as T,
+  builderInputTypeIsSafe as U,
+  ORDINARY_ACTION_ID_PATTERN as V,
+  ordinaryButtonActionErrors as W,
+  Analytics2 as X,
+  createAnalytics as Y,
   localEntry as a,
   applyThemeStyles as b,
   canRestoreGuidance as c,
@@ -5393,4 +5526,4 @@ export {
   ordinaryButtonActionsFor as y,
   EXPERIENCE_PRESETS as z
 };
-//# sourceMappingURL=module-DuBr308A.js.map
+//# sourceMappingURL=module-BWKPox2w.js.map

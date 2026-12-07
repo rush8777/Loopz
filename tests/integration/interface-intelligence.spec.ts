@@ -6,6 +6,7 @@ const fixtureOrigin = "http://127.0.0.1:4179";
 const publicApiOrigin = "https://interface-api.example";
 
 test("curates a page on site and answers a permitted live state with a bounded private snapshot", async ({ page, context, request }) => {
+  await context.route(url => !["127.0.0.1", "interface-fixture.example", "interface-api.example"].includes(url.hostname), route => route.abort());
   // The browser uses secure non-loopback origins. The fixture servers stay local.
   for (const [origin, target] of [[siteOrigin, fixtureOrigin], [publicApiOrigin, api]]) {
     await context.route(`${origin}/**`, async route => {
@@ -185,7 +186,7 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await highlight.click();
   await expect(visitor.locator("[data-movcues-target-highlight]")).toBeAttached();
   await expect(visitor.locator("#filter")).toHaveAttribute("aria-expanded", "true");
-  await expect(visitor.locator("[data-movcues-guidance-instruction]")).toContainText("Project filter");
+  await expect(visitor.locator(".card.cursor[data-movcues-guidance-instruction]")).toContainText("Project filter");
   await visitor.getByRole("button", { name: "Dismiss guidance" }).click();
   await expect(visitor.locator("[data-movcues-target-highlight]")).toHaveCount(0);
   await highlight.click();

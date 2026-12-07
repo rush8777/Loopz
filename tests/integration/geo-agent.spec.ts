@@ -7,6 +7,7 @@ test.skip(process.env.GEO_AGENT_INTEGRATION !== "true", "Enable the isolated Geo
 
 test("indexes knowledge, configures and publishes Geo Agent, and chats on the customer site", async ({ page, context, request }) => {
   test.setTimeout(120_000);
+  await context.route(url => url.hostname !== "127.0.0.1", route => route.abort());
   const email = `geo-agent-${Date.now()}@example.test`;
   const password = "correct-horse-battery-staple";
   const account = await (await request.post(`${api}/auth/signup`, { data: { email, password } })).json();
@@ -50,6 +51,25 @@ test("indexes knowledge, configures and publishes Geo Agent, and chats on the cu
   const created = await creation;
   expect(created.status()).toBe(201);
   const { id } = await created.json();
+  const cursorApi = `${api}/orgs/${organization.id}/sites/${site.id}/experiences`;
+  const cursor = await request.post(cursorApi, { headers, data: {
+    kind: "widget", widgetType: "cursor_follow", builderMode: "grapesjs", buildUrl: launch, name: "Branded cursor",
+  } });
+  expect(cursor.status(), await cursor.text()).toBe(201);
+  const cursorWidget = await cursor.json();
+  const { definition, revision, id: draftVersionId } = cursorWidget.draftVersion;
+  definition.targeting.trigger = { type: "manual" };
+  definition.builder = { version: 1, projectData: {},
+    html: '<section class="movcues-widget branded-cursor"><h2 data-movcues-content="heading">Original title</h2><p data-movcues-content="body">Original body</p></section>',
+    css: ".movcues-widget.branded-cursor{background:#442266;border-radius:15px;padding:14px;color:white}",
+  };
+  const savedCursor = await request.patch(`${cursorApi}/${cursorWidget.id}`, { headers, data: { definition, revision } });
+  expect(savedCursor.status(), await savedCursor.text()).toBe(200);
+  const publishedCursor = await request.post(`${cursorApi}/${cursorWidget.id}/publish`, { headers, data: {
+    draftVersionId, revision: (await savedCursor.json()).draftVersion.revision,
+  } });
+  expect(publishedCursor.status(), await publishedCursor.text()).toBe(200);
+
   await expect(page).toHaveURL(/\/experiences\/geo-agents$/);
   await expect(page.getByRole("heading", { name: "Billing assistant" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Set up Geo Agent" })).toHaveCount(0);
@@ -60,23 +80,26 @@ test("indexes knowledge, configures and publishes Geo Agent, and chats on the cu
   await page.getByRole("textbox", { name: "Assistant name" }).fill("Invoice assistant");
   await navigateAgent("Knowledge");
   await expect(page.getByRole("heading", { name: "Knowledge", exact: true })).toBeVisible();
-  await page.getByRole("checkbox", { name: /Invoice help/ }).check();
+  await page.getByRole("switch", { name: /Invoice help/ }).click();
   await navigateAgent("Overview");
   await page.getByRole("textbox", { name: "Preview question" }).fill("How do I create an invoice?");
   await page.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(page.getByText("Open Billing and choose New invoice.")).toBeVisible();
   await navigateAgent("Settings");
-  await page.getByRole("button", { name: "Advanced" }).click();
+  await page.getByRole("button", { name: "Guidance" }).click();
   const guidance = page.getByLabel("Presentation style");
   await expect(guidance).toHaveValue("cursor_follow");
   const preview = page.frameLocator('iframe[title="Guidance preview"]');
   const instruction = preview.locator("[data-movcues-guidance-instruction]");
   await expect(instruction).toContainText("Invoice assistant");
+  await page.getByLabel("Cursor Follower design").selectOption({ label: "Branded cursor" });
+  await expect(instruction.locator(".branded-cursor")).toHaveCSS("background-color", "rgb(68, 34, 102)");
+  await expect(instruction).not.toContainText("Original body");
   await guidance.selectOption("anchored");
-  await page.getByRole("checkbox", { name: "Enable backdrop" }).check();
+  await page.getByRole("switch", { name: "Enable backdrop" }).click();
   await expect(preview.locator("[data-movcues-target-backdrop]")).toHaveCount(4);
   await guidance.selectOption("cursor_follow");
-  await page.getByLabel("Preview touch fallback").check();
+  await page.getByLabel("Preview device").selectOption("mobile");
   await expect(instruction).toContainText("Select Create project");
   await page.getByRole("button", { name: "Launcher", exact: true }).click();
   await page.getByLabel("Product page").selectOption("custom");
@@ -85,7 +108,7 @@ test("indexes knowledge, configures and publishes Geo Agent, and chats on the cu
   await page.getByRole("button", { name: "Publish now" }).click();
   await expect(page.getByText("Geo Agent published.")).toBeVisible();
   await navigateAgent("Activity");
-  await expect(page.getByRole("heading", { name: "Statistics" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Agent usage" })).toBeVisible();
   await navigateAgent("Overview");
 
   await visitor.reload();
@@ -158,5 +181,7 @@ test("indexes knowledge, configures and publishes Geo Agent, and chats on the cu
   await navigateAgent("Settings");
   await expect(page.getByRole("textbox", { name: "Assistant name" })).toHaveValue("Invoice assistant");
   await expect(page.getByText("paused", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Guidance" }).click();
+  await expect(page.getByLabel("Cursor Follower design")).toHaveValue((await publishedCursor.json()).publishedVersion.id);
   console.log(`Local mock provider: ${activity.averageFirstDeltaMs} ms to first delta, 60 AI tokens for the completed answer`);
 });

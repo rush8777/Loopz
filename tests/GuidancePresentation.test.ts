@@ -1,42 +1,34 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { guidanceColor, guidanceCursor, manageGuidanceCursor } from "../src/experiences/interfaceKnowledge/GuidanceCursor";
+import { mountGuidanceFollower } from "../src/experiences/runtime/ExperienceRenderer";
 import { FloatingPosition, positionFrame } from "../src/experiences/runtime/FloatingPosition";
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
-it("creates a colored native triangle with its hotspot at the tip and validates the color", () => {
-  expect(guidanceColor("#5123ab")).toBe("#5123ab");
-  expect(guidanceColor('red");color:blue')).toBe("#2563eb");
-  expect(guidanceCursor("#5123ab")).toMatch(/^url\("data:image\/svg\+xml,.*%235123ab.*"\) 2 2$/);
-});
-
-it("restores the original inline cursor and priority and keeps a native text cursor", () => {
-  const button = document.createElement("button");
-  const input = document.createElement("input");
-  button.style.setProperty("cursor", "pointer", "important");
-  input.style.cursor = "text";
-  document.body.append(button, input);
-  const lifecycle = new AbortController();
-  const apply = manageGuidanceCursor("#2563eb", lifecycle.signal);
-  apply(input);
-  expect(input.style.cursor).toBe("text");
-  apply(button);
-  expect(button.style.cursor).toContain("data:image/svg+xml");
-  lifecycle.abort();
-  lifecycle.abort();
-  expect(button.style.cursor).toBe("pointer");
-  expect(button.style.getPropertyPriority("cursor")).toBe("important");
-});
-
-it("keeps later application cursor changes when guidance releases the element", () => {
-  const button = document.createElement("button");
-  button.style.cursor = "pointer";
-  document.body.append(button);
-  const lifecycle = new AbortController();
-  manageGuidanceCursor("#2563eb", lifecycle.signal)(button);
-  button.style.cursor = "wait";
-  lifecycle.abort();
-  expect(button.style.cursor).toBe("wait");
+it("uses one pointer listener for two mounted followers without overriding host cursors", () => {
+  const add = vi.spyOn(window, "addEventListener");
+  const remove = vi.spyOn(window, "removeEventListener");
+  const request = vi.fn<(cb: FrameRequestCallback) => number>().mockReturnValue(1);
+  vi.stubGlobal("requestAnimationFrame", request);
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  const host = document.createElement("button");
+  host.style.cursor = "pointer";
+  document.body.append(host);
+  const target = new DOMRect(100, 100, 60, 25);
+  const root = () => document.body.appendChild(document.createElement("div")).attachShadow({ mode: "open" });
+  const one = root(), two = root();
+  const first = mountGuidanceFollower(one, undefined, { target, label: "Geo", instruction: "Open settings", trackPointer: true });
+  const second = mountGuidanceFollower(two, undefined, { target, label: "Geo", instruction: "Choose Billing", trackPointer: true });
+  try {
+    expect(add.mock.calls.filter(([type]) => type === "pointermove")).toHaveLength(1);
+    expect(one.querySelector(".cursor")?.textContent).toContain("Open settings");
+    expect(two.querySelector(".cursor")?.textContent).toContain("Choose Billing");
+    expect(one.querySelector(".cursor")).toHaveProperty("inert", true);
+    host.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+    expect(host.style.cursor).toBe("pointer");
+    first.destroy();
+    expect(remove.mock.calls.filter(([type]) => type === "pointermove")).toHaveLength(0);
+  } finally { first.destroy(); second.destroy(); }
+  expect(remove.mock.calls.filter(([type]) => type === "pointermove")).toHaveLength(1);
 });
 
 it("coalesces frames and moves a measured card without measuring it again", () => {

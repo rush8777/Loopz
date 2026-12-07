@@ -50,13 +50,37 @@ test("restores a documented task across full navigation and reload without scree
   await approve("Dashboard", "/interface-fixture/example", [{ id: crypto.randomUUID(), label: "Workspace settings", role: "link",
     category: "Navigation", readable: true, destination: "/interface-settings", selectors: ['[data-testid="workspace-settings"]'], description: "" }]);
 
+  const { builtIn } = await (await request.get(admin + "/theme", { headers })).json();
+  const cursorStyle = await request.post(admin + "/style-presets", { headers, data: { name: "Guidance artwork", tokens: {
+    ...builtIn.minimal, presentations: { cursor_follow: {
+      version: 1,
+      html: '<section class="movcues-widget geo-custom" data-movcues-widget-type="cursor_follow" data-movcues-document-version="1">'
+        + ["heading", "body", "primary", "secondary", "image"].map(slot => `<div data-movcues-content="${slot}"></div>`).join("") + "</section>",
+      css: ".movcues-widget.geo-custom{display:grid;gap:12px;background:#48266a;border-radius:19px}",
+    } },
+  } } });
+  expect(cursorStyle.status(), await cursorStyle.text()).toBe(201);
+  const cursor = await request.post(admin + "/experiences", { headers, data: {
+    kind: "widget", widgetType: "cursor_follow", name: "Guidance widget", builderMode: "onsite", buildUrl: siteOrigin + "/interface-fixture/example",
+    template: "widget-cursor-hint", theme: { source: "saved", presetId: (await cursorStyle.json()).preset.id },
+  } });
+  expect(cursor.status(), await cursor.text()).toBe(201);
+  const cursorWidget = await cursor.json();
+  const cursorEndpoint = `${admin}/experiences/${cursorWidget.id}`;
+  const cursorDraft = cursorWidget.draftVersion;
+  cursorDraft.definition.targeting.trigger = { type: "manual" };
+  const configured = await request.patch(cursorEndpoint, { headers, data: { revision: cursorDraft.revision, settings: { targeting: cursorDraft.definition.targeting } } });
+  expect(configured.status(), await configured.text()).toBe(200);
+  const cursorPublished = await request.post(cursorEndpoint + "/publish", { headers, data: { draftVersionId: cursorDraft.id, revision: (await configured.json()).draftVersion.revision } });
+  expect(cursorPublished.status(), await cursorPublished.text()).toBe(200);
+  const cursorVersionId = (await cursorPublished.json()).publishedVersion.id;
   const created = await request.post(admin + "/experiences", { headers, data: { kind: "widget", widgetType: "geo_agent", name: "Geo", builderMode: "geo_agent" } });
   expect(created.status(), await created.text()).toBe(201);
   const widget = await created.json();
   const widgetApi = `${admin}/experiences/${widget.id}`;
   const { draftVersion: draft } = await (await request.get(widgetApi, { headers })).json();
   const revised = await request.patch(widgetApi, { headers, data: { revision: draft.revision, definition: { ...draft.definition,
-    geoAgent: { ...draft.definition.geoAgent, sourceIds: [sourceId], persistence: "page" } } } });
+    geoAgent: { ...draft.definition.geoAgent, sourceIds: [sourceId], persistence: "page", guidancePresentation: { ...draft.definition.geoAgent.guidancePresentation, cursorVersionId } } } } });
   expect(revised.status(), await revised.text()).toBe(200);
   const published = await request.post(widgetApi + "/publish", { headers, data: { draftVersionId: draft.id, revision: (await revised.json()).draftVersion.revision } });
   expect(published.status(), await published.text()).toBe(200);
@@ -79,7 +103,12 @@ test("restores a documented task across full navigation and reload without scree
   await page.getByRole("button", { name: "Allow for this page" }).click();
   await expect(page.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
   await expect(page.locator("[data-movcues-target-highlight]")).toBeAttached();
-  await expect(page.locator("[data-movcues-guidance-instruction]")).toContainText("Open Workspace settings.");
+  const follower = page.locator("[data-movcues-guidance-instruction]");
+  await expect(follower).toContainText("Open Workspace settings.");
+  await expect(follower.locator(".geo-custom")).toHaveCSS("background-color", "rgb(72, 38, 106)");
+  await expect(follower).toHaveAttribute("inert", "");
+  await page.mouse.move(60, 50, { steps: 15 });
+  await expect.poll(async () => (await follower.boundingBox())?.x).toBe(76);
   await page.getByRole("button", { name: "Pause guidance" }).click();
   await expect(page.locator("[data-movcues-target-highlight]")).toHaveCount(0);
   await page.getByRole("button", { name: "Resume guidance" }).click();
@@ -102,7 +131,8 @@ test("restores a documented task across full navigation and reload without scree
   await expect(page.locator("[data-movcues-guidance-instruction]")).toHaveCount(0);
   await page.getByRole("button", { name: "Turn on screen access" }).click();
   await page.getByRole("button", { name: "Allow for this page" }).click();
-  await expect(page.locator("[data-movcues-guidance-instruction]")).toContainText("Select Billing.");
+  await expect(follower).toContainText("Select Billing.");
+  await expect(follower.locator(".geo-custom")).toHaveCSS("border-radius", "19px");
   await page.getByRole("link", { name: "Billing", exact: true }).click();
   await expect(page).toHaveURL(/\/interface-billing$/);
   await open();

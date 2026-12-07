@@ -11,6 +11,7 @@ const options: GuidancePresentationOptions = {
 };
 
 async function mount(page: Page) {
+  await page.goto("/tests/browser/fixture.html");
   await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   body{margin:0;padding:32px;background:#edf2fb;color:#162a4a;font:16px system-ui,sans-serif}
@@ -32,12 +33,14 @@ async function mount(page: Page) {
 }
 
 async function start(page: Page, presentation = options, approved = target) {
-  return page.evaluate(({ presentation, approved }) => {
+  return page.evaluate(async ({ presentation, approved }) => {
+    const modulePath = "/src/experiences/runtime/ExperienceRenderer.ts";
+    const { mountGuidanceFollower } = await import(modulePath);
     const globals = window as Window & { __movcuesInterfaceReader__: InterfaceReader; abortGuidance?: AbortController };
     globals.abortGuidance?.abort();
     globals.abortGuidance = new AbortController();
     return globals.__movcuesInterfaceReader__.highlight?.(approved, presentation.appearance.brandColor,
-      globals.abortGuidance.signal, reason => { document.body.dataset.end = reason; }, presentation);
+      globals.abortGuidance.signal, reason => { document.body.dataset.end = reason; }, { ...presentation, mountFollower: mountGuidanceFollower });
   }, { presentation, approved });
 }
 const overlay = "[data-movcues-guidance]";
@@ -60,12 +63,13 @@ test("scrolls a nested target past a sticky header and lets the real click pass 
   expect(card.y).toBeGreaterThanOrEqual(0);
   expect(card.x + card.width).toBeLessThanOrEqual(860);
   expect(card.y + card.height).toBeLessThanOrEqual(600);
+  expect(card.x + card.width <= 835 || card.y + card.height <= 570).toBe(true);
   if (testInfo.project.name === "chromium" && process.env.MOVCUES_GUIDANCE_SCREENSHOT) {
     await page.screenshot({ path: process.env.MOVCUES_GUIDANCE_SCREENSHOT });
   }
   if (await page.evaluate(() => matchMedia("(any-hover: hover) and (any-pointer: fine)").matches)) {
     await button.hover();
-    await expect(button).toHaveCSS("cursor", /data:image\/svg\+xml.*2 2/);
+    await expect(button).toHaveCSS("cursor", "pointer");
   }
   await page.getByLabel("Search projects").hover();
   await expect(page.getByLabel("Search projects")).toHaveCSS("cursor", /^(auto|text)$/);

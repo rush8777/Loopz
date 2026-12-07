@@ -1,3 +1,4 @@
+import type { CursorFollowerDesign, MountGuidanceFollower } from "../runtime/CursorFollowRenderer";
 import type { SiteThemeTokens } from "../../themes/types";
 export type ScreenPolicy = {
   revision: string; page: string; mode: "live" | "curated"; elements: {
@@ -24,6 +25,8 @@ export type GuidancePresentationOptions = {
   appearance: { name: string; brandColor: string; theme: "light" | "dark" | "system" };
   theme?: SiteThemeTokens;
   label: string;
+  cursorDesign?: CursorFollowerDesign;
+  mountFollower?: MountGuidanceFollower;
   instruction?: string;
   dismissOnTargetClick?: boolean;
 };

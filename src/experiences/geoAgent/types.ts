@@ -1,3 +1,4 @@
+import type { CursorFollowerDesign, MountGuidanceFollower } from "../runtime/CursorFollowRenderer";
 import type { GuidancePreferences } from "../interfaceKnowledge/types";
 import type { SiteThemeTokens } from "../../themes/types";
 import type { createGeoGuidance } from "../runtime/GeoGuidance";
@@ -14,6 +15,7 @@ export interface DeliveredGeoAgent {
     persistence: "page" | "tab";
     theme?: SiteThemeTokens;
     guidancePresentation?: GuidancePreferences;
+    guidanceCursor?: CursorFollowerDesign;
     guidance?: { enabled: boolean; collapseOnStart: boolean; reopenOnEnd: boolean };
   };
 }
@@ -30,6 +32,7 @@ export interface GeoAgentMountOptions extends GeoAgentOptions {
   onUnavailable: () => void;
   guidance?: GeoGuidanceBridge;
   preview?: boolean;
+  mountGuidanceFollower?: MountGuidanceFollower;
   loadInterfaceReader?: () => Promise<import("../interfaceKnowledge/types").InterfaceReader>;
   guidanceVisitor?: { token: string; verified: boolean };
 }
