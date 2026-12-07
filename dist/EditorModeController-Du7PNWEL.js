@@ -1,8 +1,8 @@
 import { a as dockTrigger, g as geoDockMark, d as dockIcon, b as dockPopup, E as EditorDock, c as dockPanelStyles } from "./EditorDockPanelStyles-CWIGVhON.js";
-import { C as ChecklistRenderer, b as applyThemeStyles, h as setChecklistProgress, l as loadSdkBundle, j as surveyBundleUrl, k as defaultThemeLayoutKey, d as computeElementRole, n as computeElementLabel, S as SensitiveElementDetector, o as findTarget, R as RouteObserver, E as ExperienceRenderer, q as builderLinkUrlIsSafe, r as builderImageUrlIsSafe, t as sanitizeBuilderHtml, u as builderPreviewCss, v as exchangeEditorSession, w as clearEditorContinuation, x as isChecklistDefinition, i as isGuideDefinition, y as ordinaryButtonActionsFor, z as EXPERIENCE_PRESETS, A as resolvedTheme, B as authoringThemeSnapshot, D as guideStepRequiresTarget, F as guideInteractionTarget, G as matchesGuideTargetPage, H as readEditorContinuation, I as getBuilderWidgetPresentation, J as getGuideStepPattern, K as guideStepConfigurationErrors, L as resolveBuilderPresentation, M as matchesGuideRoute, N as storeEditorContinuation } from "./module-BgEMNh2-.js";
-import { i as isSourceAuthored, o as onsiteDocumentFromBuilder, c as cloneOnsite, s as sourceContext, l as listBlocks, a as sanitizeRichText, v as validateOnsiteDocument, b as applyOnsiteDocument, p as postcss, d as validateSourceMarkup, e as applySourceMarkup, f as checklistCopy, g as parentCell, h as sourceComponentKind, j as sourceElement, k as findCell, S as SourceStyles, m as onsiteId, n as compileOnsiteDocument, q as emptyCell, r as createBlock, t as remapSourceSelector, O as ONSITE_LIMITS, u as onsiteImageSourceIsSafe, w as findBlock, x as resizeSiblings, y as migrateV1Builder, Q as QUESTION_TYPES, z as validateOnsiteSurveyDocument, A as validateOnsiteChecklistDocument, B as cellForBlock, C as insertAdjacentCell, D as duplicateCell, E as splitCell, F as insertEdgeCell, G as duplicateChecklistCell, H as duplicateSurveyCell, I as removeCell, J as moveCell, K as newSurveyQuestion, L as surveyQuestionErrors, M as aiDocumentContext, N as duplicateDocument, P as remapWidgetStyle, R as createOnsiteDocument } from "./SurveyEditing-qEwv31vk.js";
+import { C as ChecklistRenderer, b as applyThemeStyles, h as setChecklistProgress, l as loadSdkBundle, j as surveyBundleUrl, k as defaultThemeLayoutKey, d as computeElementRole, n as computeElementLabel, S as SensitiveElementDetector, o as findTarget, R as RouteObserver, E as ExperienceRenderer, q as builderLinkUrlIsSafe, r as builderImageUrlIsSafe, t as sanitizeBuilderHtml, u as builderPreviewCss, v as exchangeEditorSession, w as clearEditorContinuation, x as isChecklistDefinition, i as isGuideDefinition, y as ordinaryButtonActionsFor, z as EXPERIENCE_PRESETS, A as resolvedTheme, B as authoringThemeSnapshot, D as guideStepRequiresTarget, F as guideInteractionTarget, G as matchesGuideTargetPage, H as readEditorContinuation, I as getBuilderWidgetPresentation, J as getGuideStepPattern, K as guideStepConfigurationErrors, L as resolveBuilderPresentation, M as matchesGuideRoute, N as storeEditorContinuation } from "./module-DxZ4UwvV.js";
+import { i as isSourceAuthored, o as onsiteDocumentFromBuilder, c as cloneOnsite, s as sourceContext, l as listBlocks, a as sanitizeRichText, v as validateOnsiteDocument, b as applyOnsiteDocument, p as postcss, d as validateSourceMarkup, e as applySourceMarkup, f as checklistCopy, g as parentCell, h as sourceComponentKind, j as sourceElement, k as findCell, S as SourceStyles, m as onsiteId, n as compileOnsiteDocument, q as emptyCell, r as createBlock, t as remapSourceSelector, O as ONSITE_LIMITS, u as onsiteImageSourceIsSafe, w as findBlock, x as resizeSiblings, y as migrateV1Builder, Q as QUESTION_TYPES, z as validateOnsiteSurveyDocument, A as validateOnsiteChecklistDocument, B as cellForBlock, C as insertAdjacentCell, D as duplicateCell, E as splitCell, F as insertEdgeCell, G as duplicateChecklistCell, H as duplicateSurveyCell, I as removeCell, J as moveCell, K as newSurveyQuestion, L as surveyQuestionErrors, M as aiDocumentContext, N as duplicateDocument, P as remapWidgetStyle, R as createOnsiteDocument } from "./SurveyEditing-CaTbRSRS.js";
 import { b as surveyBranchErrors } from "./SurveyLogic-tBHPXudV.js";
-import { a as applyEditorAiProposal, g as guideAiContext, e as editorAiContext, b as applyGuideAiProposal } from "./AiEditing-6u0SBuX1.js";
+import { a as applyEditorAiProposal, g as guideAiContext, e as editorAiContext, b as applyGuideAiProposal } from "./AiEditing-t_pcMnk_.js";
 function panelIcon(name) {
   const paths = {
     properties: '<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
@@ -351,26 +351,8 @@ class ChecklistEditor {
   }
   applyDesign(id) {
     var _a;
-    const host = this.host(id), root = host == null ? void 0 : host.shadowRoot;
-    if (!host || !root) return;
-    host.style.left = this.definition.behavior.position === "bottom-left" ? "16px" : "auto";
-    host.style.right = this.definition.behavior.position === "bottom-right" ? "16px" : "auto";
-    root.querySelectorAll("[data-movcues-checklist-view]").forEach((view) => view.classList.toggle("is-active", view.dataset.movcuesChecklistView === this.view));
-    let available = true;
-    root.querySelectorAll("[data-movcues-checklist-item-id]").forEach((node) => {
-      const explicit = this.sample.get(node.dataset.movcuesChecklistItemId);
-      node.dataset.state = explicit ?? (this.definition.behavior.order === "sequential" && !available ? "locked" : "available");
-      if (node.dataset.state !== "completed") available = false;
-    });
-    const checklist = root.querySelector('[data-movcues-checklist-role="root"]');
-    const completed = this.definition.items.filter((item) => this.sample.get(item.id) === "completed").length;
-    if (checklist) {
-      if (this.definition.design) applyThemeStyles(checklist, this.definition.design, true);
-      setChecklistProgress(checklist, completed, this.definition.items.length);
-    }
-    root.querySelectorAll("[data-movcues-checklist-role=dismiss]").forEach((node) => node.hidden = !this.definition.behavior.dismissible);
-    const count = root.querySelector("[data-movcues-checklist-role=remaining-count]");
-    if (count) count.textContent = this.definition.behavior.showRemainingCount ? String(this.definition.items.length) : "";
+    const host = this.host(id);
+    if (host) paintChecklistAuthoringView(host, this.definition, this.view, this.sample);
     (_a = this.options.composer()) == null ? void 0 : _a.setChecklistView(this.view);
   }
   host(id) {
@@ -410,6 +392,30 @@ class ChecklistEditor {
     this.tools.remove();
     this.style.remove();
   }
+}
+function paintChecklistAuthoringView(host, definition, view, sample = /* @__PURE__ */ new Map()) {
+  const root = host.shadowRoot;
+  if (!root) return;
+  host.style.left = definition.behavior.position === "bottom-left" ? "16px" : "auto";
+  host.style.right = definition.behavior.position === "bottom-right" ? "16px" : "auto";
+  root.querySelectorAll("[data-movcues-checklist-view]").forEach((node) => {
+    node.classList.toggle("is-active", node.dataset.movcuesChecklistView === view);
+  });
+  let available = true;
+  root.querySelectorAll("[data-movcues-checklist-item-id]").forEach((node) => {
+    node.dataset.state = sample.get(node.dataset.movcuesChecklistItemId) ?? (definition.behavior.order === "sequential" && !available ? "locked" : "available");
+    if (node.dataset.state !== "completed") available = false;
+  });
+  const checklist = root.querySelector('[data-movcues-checklist-role="root"]');
+  if (checklist) {
+    if (definition.design) applyThemeStyles(checklist, definition.design, true);
+    setChecklistProgress(checklist, definition.items.filter((item) => sample.get(item.id) === "completed").length, definition.items.length);
+  }
+  root.querySelectorAll("[data-movcues-checklist-role=dismiss]").forEach((node) => {
+    node.hidden = !definition.behavior.dismissible;
+  });
+  const count = root.querySelector("[data-movcues-checklist-role=remaining-count]");
+  if (count) count.textContent = definition.behavior.showRemainingCount ? String(definition.items.length) : "";
 }
 const loadLegacySurveyEditor = () => window.__movcuesLegacySurveyEditor__ ?? loadSdkBundle(
   surveyBundleUrl("survey-editor"),
@@ -3903,6 +3909,7 @@ class OnsiteCompositionEditor {
       }
       this.document = duplicated.document;
       this.checklist.items = duplicated.items;
+      this.noteDuplicate(cell, duplicated.cellId);
       this.commit({ kind: "cell", label: "Duplicated cell", cellId: duplicated.cellId });
       return true;
     }
@@ -3911,12 +3918,24 @@ class OnsiteCompositionEditor {
       if (!duplicated) return false;
       this.document = duplicated.document;
       this.survey.step.questions = duplicated.questions;
+      this.noteDuplicate(cell, duplicated.cellId);
       return this.commit({ kind: "cell", label: "Duplicated cell", cellId: duplicated.cellId });
     }
     const id = duplicateCell(this.document, cell.id);
     if (!id) return false;
     (_a = this.source) == null ? void 0 : _a.duplicate(cell.id, id);
+    this.noteDuplicate(cell, id);
     return this.commit({ kind: "cell", label: "Duplicated cell", cellId: id });
+  }
+  noteDuplicate(original, id) {
+    if (!this.callbacks.onDuplicate) return;
+    const duplicate = findCell(this.document, id);
+    if (duplicate) this.callbacks.onDuplicate(original, duplicate);
+  }
+  refreshPresentation() {
+    this.updatePresentationStyle(this.builder.css);
+    this.callbacks.onChange();
+    this.positionTools();
   }
   remove() {
     const cell = this.getSelectedCell();
@@ -4406,9 +4425,14 @@ class OnsiteCompositionEditor {
       image.replaceWith(placeholder);
       this.imagePlaceholders.set(placeholder, image);
     });
-    const style = this.root.querySelector("style[data-movcues-builder-style]");
-    if (style) style.textContent = builderPreviewCss(compiled.css, this.themeCss, Boolean(this.source));
+    this.updatePresentationStyle(compiled.css);
     (_i = (_h = this.callbacks).onPatch) == null ? void 0 : _i.call(_h);
+  }
+  updatePresentationStyle(compiledCss) {
+    var _a, _b;
+    const style = this.root.querySelector("style[data-movcues-builder-style]");
+    const css = ((_b = (_a = this.callbacks).presentationCss) == null ? void 0 : _b.call(_a, this.document)) ?? this.themeCss;
+    if (style) style.textContent = builderPreviewCss(compiledCss, css, Boolean(this.source));
   }
   scheduleCompile() {
     clearTimeout(this.compileTimer);
@@ -5008,10 +5032,12 @@ class EditorModeController {
     try {
       const clean = new URL(location.href);
       const requestedStep = Number(clean.searchParams.get("movcues_editor_step") ?? "0");
+      const requestedStepId = clean.searchParams.get("movcues_editor_step_id") ?? void 0;
+      clean.searchParams.delete("movcues_editor_step_id");
       clean.searchParams.delete("movcues_editor_token");
       clean.searchParams.delete("movcues_editor_step");
       history.replaceState(history.state, "", clean.toString());
-      return await this.activate(session, { requestedStep, launchPath: currentPagePath() }, draft);
+      return await this.activate(session, { requestedStep, requestedStepId, launchPath: currentPagePath() }, draft);
     } catch {
       this.destroy();
       return false;
@@ -5065,7 +5091,9 @@ class EditorModeController {
     const restored = ((_d = options.restoredState) == null ? void 0 : _d.experienceId) === draft.experience.id ? options.restoredState : void 0;
     this.guideLaunchPath = this.guide ? options.launchPath ?? (restored == null ? void 0 : restored.guideLaunchPath) : void 0;
     const restoredIndex = selectableSteps && (restored == null ? void 0 : restored.selectedStepId) ? selectableSteps.findIndex((step) => step.id === restored.selectedStepId) : -1;
-    this.stepIndex = selectableSteps ? restoredIndex >= 0 ? restoredIndex : clampStep(options.requestedStep ?? 0, selectableSteps.length) : 0;
+    const requestedIndex = options.requestedStepId ? (selectableSteps == null ? void 0 : selectableSteps.findIndex((step) => step.id === options.requestedStepId)) ?? -1 : void 0;
+    if (requestedIndex === -1) throw new Error("This step is no longer in the saved draft.");
+    this.stepIndex = selectableSteps ? restoredIndex >= 0 ? restoredIndex : requestedIndex ?? clampStep(options.requestedStep ?? 0, selectableSteps.length) : 0;
     this.currentPath = currentPagePath();
     const restoredMode = restored == null ? void 0 : restored.mode;
     this.mode = restoredMode === "select" ? "target" : restoredMode === "design" || restoredMode === "target" || restoredMode === "navigate" || restoredMode === "preview" ? restoredMode : draft.experience.builderMode === "onsite" ? "design" : "target";
@@ -8131,7 +8159,7 @@ function sameOriginGuidePage(path) {
   try {
     const url = new URL(path, location.origin);
     if (url.origin !== location.origin) return null;
-    for (const name of ["movcues_editor_token", "movcues_editor_step"]) {
+    for (const name of ["movcues_editor_token", "movcues_editor_step", "movcues_editor_step_id"]) {
       if (url.searchParams.has(name)) url.searchParams.delete(name);
     }
     return url;
@@ -8215,4 +8243,4 @@ function checklistEditorAdapter(value) {
 export {
   EditorModeController
 };
-//# sourceMappingURL=EditorModeController-8pNWcYBt.js.map
+//# sourceMappingURL=EditorModeController-Du7PNWEL.js.map

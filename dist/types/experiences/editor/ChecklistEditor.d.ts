@@ -39,4 +39,5 @@ export declare class ChecklistEditor {
     destroyView(): void;
     destroy(): void;
 }
+export declare function paintChecklistAuthoringView(host: HTMLElement, definition: RuntimeChecklistDefinition, view: ChecklistView, sample?: ReadonlyMap<string, "completed" | "available" | "locked">): void;
 export {};

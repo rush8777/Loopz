@@ -49,7 +49,7 @@ export type CompositionSelection =
   | { kind: "step"; label: string }
   | { kind: "cell"; label: string; cellId: string }
   | { kind: "block"; label: string; cellId: string; blockId: string; blockType: OnsiteBlock["type"] };
-interface Callbacks { onUndo?(): void; onRedo?(): void; canUndo?(): boolean; canRedo?(): boolean; onTransaction?(): void; onChange(typing?: boolean): void; onSelectionChange(selection: CompositionSelection): void; onValidation(errors: string[]): void; onImageStatus?(message: string): void; onPatch?(): void }
+interface Callbacks { presentationCss?(document: OnsiteDocument): string; onDuplicate?(original: OnsiteCell, duplicate: OnsiteCell): void; onUndo?(): void; onRedo?(): void; canUndo?(): boolean; canRedo?(): boolean; onTransaction?(): void; onChange(typing?: boolean): void; onSelectionChange(selection: CompositionSelection): void; onValidation(errors: string[]): void; onImageStatus?(message: string): void; onPatch?(): void }
 interface HistoryEntry { source?: SourceSnapshot; checklist?: OnsiteChecklistContext; questions?: SurveyQuestion[]; branching?: SurveyStep["branching"]; document: OnsiteDocument; selection: CompositionSelection; bytes: number }
 type CellEdge = "top" | "right" | "bottom" | "left";
 
@@ -274,15 +274,28 @@ export class OnsiteCompositionEditor {
     if (!this.beforeTransaction()) return false;
     if (this.checklist && !this.source) {
       const duplicated=duplicateChecklistCell(this.document,this.checklist,cell.id);if(!duplicated){this.callbacks.onValidation(["Required Checklist components cannot be duplicated."]);return false;}
-      this.document=duplicated.document;this.checklist.items=duplicated.items;this.commit({kind:"cell",label:"Duplicated cell",cellId:duplicated.cellId});return true;
+      this.document=duplicated.document;this.checklist.items=duplicated.items;this.noteDuplicate(cell, duplicated.cellId);this.commit({kind:"cell",label:"Duplicated cell",cellId:duplicated.cellId});return true;
     }
     if (this.survey && !this.source) {
       const duplicated = duplicateSurveyCell(this.document, this.survey.step.questions, cell.id); if (!duplicated) return false;
       this.document = duplicated.document; this.survey.step.questions = duplicated.questions;
+      this.noteDuplicate(cell, duplicated.cellId);
       return this.commit({ kind: "cell", label: "Duplicated cell", cellId: duplicated.cellId });
     }
-    const id = duplicateCell(this.document, cell.id); if (!id) return false; this.source?.duplicate(cell.id, id); return this.commit({ kind: "cell", label: "Duplicated cell", cellId: id });
+    const id = duplicateCell(this.document, cell.id); if (!id) return false; this.source?.duplicate(cell.id, id); this.noteDuplicate(cell, id); return this.commit({ kind: "cell", label: "Duplicated cell", cellId: id });
   }
+  private noteDuplicate(original: OnsiteCell, id: string): void {
+    if (!this.callbacks.onDuplicate) return;
+    const duplicate = findCell(this.document, id);
+    if (duplicate) this.callbacks.onDuplicate(original, duplicate);
+  }
+
+  refreshPresentation(): void {
+    this.updatePresentationStyle(this.builder.css);
+    this.callbacks.onChange();
+    this.positionTools();
+  }
+
   remove(): boolean { const cell = this.getSelectedCell(); if (!cell || cell === this.document.root || this.composing) return false; if (!this.beforeTransaction()) return false;
     if (this.survey && listBlocks(cell).some(block => block.type === "survey_controls")) { this.callbacks.onValidation(["Keep the Survey navigation block so visitors can continue or submit."]); return false; }
     if(this.checklist && !this.source){
@@ -486,8 +499,13 @@ export class OnsiteCompositionEditor {
       placeholder.innerHTML = '<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 3-3 6 6"/></svg><span>Drop an image or click to browse</span>';
       image.replaceWith(placeholder); this.imagePlaceholders.set(placeholder, image);
     });
-    const style = this.root.querySelector<HTMLStyleElement>("style[data-movcues-builder-style]"); if (style) style.textContent = builderPreviewCss(compiled.css, this.themeCss, Boolean(this.source));
+    this.updatePresentationStyle(compiled.css);
     this.callbacks.onPatch?.();
+  }
+  private updatePresentationStyle(compiledCss: string): void {
+    const style = this.root.querySelector<HTMLStyleElement>("style[data-movcues-builder-style]");
+    const css = this.callbacks.presentationCss?.(this.document) ?? this.themeCss;
+    if (style) style.textContent = builderPreviewCss(compiledCss, css, Boolean(this.source));
   }
   private scheduleCompile(): void { clearTimeout(this.compileTimer); this.compileTimer = window.setTimeout(() => { if (!this.destroyed && !this.composing) this.flush(); }, 160); }
 

@@ -28,6 +28,16 @@ describe("editor AI operations", () => {
     expect(listBlocks(result.root)[2]).toMatchObject({ label: "Start now", radius: 12 });
   });
 
+  it("preserves independent manual cell styling when applying a partial Geo style patch", () => {
+    const source = createOnsiteDocument();
+    source.root.style = { background: "#eef2ff", borderRadius: 18 };
+    const result = applyEditorAiProposal(source, { summary: "Change the root background", operations: [
+      { type: "update_cell", cellId: source.root.id, patch: { style: { background: "#efe7ff" } } },
+    ] });
+    expect(result.root.style).toEqual({ background: "#efe7ff", borderRadius: 18 });
+    expect(source.root.style).toEqual({ background: "#eef2ff", borderRadius: 18 });
+  });
+
   it("applies a source-proposed modal width to the outer Guide step envelope", () => {
     const source = guide();
     const owner = source.steps[0];

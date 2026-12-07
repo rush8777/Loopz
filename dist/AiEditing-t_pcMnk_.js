@@ -1,5 +1,5 @@
-import { o as onsiteDocumentFromBuilder, l as listBlocks, c as cloneOnsite, s as sourceContext, M as aiDocumentContext, w as findBlock, k as findCell, I as removeCell, D as duplicateCell, v as validateOnsiteDocument, e as applySourceMarkup, m as onsiteId, b as applyOnsiteDocument, N as duplicateDocument, g as parentCell, R as createOnsiteDocument, a as sanitizeRichText, r as createBlock, q as emptyCell, C as insertAdjacentCell } from "./SurveyEditing-qEwv31vk.js";
-import { J as getGuideStepPattern, D as guideStepRequiresTarget, K as guideStepConfigurationErrors } from "./module-BgEMNh2-.js";
+import { o as onsiteDocumentFromBuilder, l as listBlocks, c as cloneOnsite, s as sourceContext, M as aiDocumentContext, w as findBlock, k as findCell, I as removeCell, D as duplicateCell, v as validateOnsiteDocument, e as applySourceMarkup, m as onsiteId, b as applyOnsiteDocument, N as duplicateDocument, g as parentCell, R as createOnsiteDocument, a as sanitizeRichText, r as createBlock, q as emptyCell, C as insertAdjacentCell } from "./SurveyEditing-CaTbRSRS.js";
+import { J as getGuideStepPattern, D as guideStepRequiresTarget, K as guideStepConfigurationErrors } from "./module-DxZ4UwvV.js";
 const BLOCK_PATCH_KEYS = /* @__PURE__ */ new Set(["align", "fontSize", "weight", "lineHeight", "color", "label", "variant", "background", "width", "paddingX", "paddingY", "radius", "alt", "fit", "size", "thickness", "icon"]);
 const CELL_PATCH_KEYS = /* @__PURE__ */ new Set(["direction", "sizing", "align", "justify", "gap", "padding", "responsiveStack", "style"]);
 const plainText = (value) => sanitizeRichText(value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]));
@@ -11,7 +11,12 @@ function patchBlock(block, patch) {
 }
 function patchCell(cell, patch) {
   for (const key of Object.keys(patch)) if (!CELL_PATCH_KEYS.has(key)) throw new Error(`Unsupported cell property: ${key}`);
-  Object.assign(cell, cloneOnsite(patch));
+  const { style, ...properties } = cloneOnsite(patch);
+  if (style !== void 0) {
+    if (!style || typeof style !== "object" || Array.isArray(style)) throw new Error("Invalid cell style patch.");
+    cell.style = { ...cell.style, ...style };
+  }
+  Object.assign(cell, properties);
 }
 function moveCandidate(document, sourceId, targetId, before = false) {
   if (sourceId === document.root.id || sourceId === targetId) throw new Error("The root cell cannot be moved.");
@@ -257,4 +262,4 @@ export {
   editorAiContext as e,
   guideAiContext as g
 };
-//# sourceMappingURL=AiEditing-6u0SBuX1.js.map
+//# sourceMappingURL=AiEditing-t_pcMnk_.js.map

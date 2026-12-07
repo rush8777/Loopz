@@ -149,10 +149,12 @@ export class EditorModeController {
     try {
       const clean = new URL(location.href);
       const requestedStep = Number(clean.searchParams.get("movcues_editor_step") ?? "0");
+      const requestedStepId = clean.searchParams.get("movcues_editor_step_id") ?? undefined;
+      clean.searchParams.delete("movcues_editor_step_id");
       clean.searchParams.delete("movcues_editor_token");
       clean.searchParams.delete("movcues_editor_step");
       history.replaceState(history.state, "", clean.toString());
-      return await this.activate(session, { requestedStep, launchPath: currentPagePath() }, draft);
+      return await this.activate(session, { requestedStep, requestedStepId, launchPath: currentPagePath() }, draft);
     } catch {
       this.destroy();
       return false;
@@ -177,7 +179,7 @@ export class EditorModeController {
     }
   }
 
-  private async activate(session: EditorSession, options: { requestedStep?: number; restoredState?: EditorAuthoringState; launchPath?: string }, prefetchedDraft?: EditorDraft, reuseDock = false): Promise<boolean> {
+  private async activate(session: EditorSession, options: { requestedStep?: number; requestedStepId?: string; restoredState?: EditorAuthoringState; launchPath?: string }, prefetchedDraft?: EditorDraft, reuseDock = false): Promise<boolean> {
     this.teardown(false, reuseDock);
     const bridge = new EditorBridge(this.apiBase, session.sessionId, session.accessToken);
     let draft: EditorDraft;
@@ -202,7 +204,9 @@ export class EditorModeController {
     const restored = options.restoredState?.experienceId === draft.experience.id ? options.restoredState : undefined;
     this.guideLaunchPath = this.guide ? options.launchPath ?? restored?.guideLaunchPath : undefined;
     const restoredIndex = selectableSteps && restored?.selectedStepId ? selectableSteps.findIndex(step => step.id === restored.selectedStepId) : -1;
-    this.stepIndex = selectableSteps ? restoredIndex >= 0 ? restoredIndex : clampStep(options.requestedStep ?? 0, selectableSteps.length) : 0;
+    const requestedIndex = options.requestedStepId ? selectableSteps?.findIndex(step => step.id === options.requestedStepId) ?? -1 : undefined;
+    if (requestedIndex === -1) throw new Error("This step is no longer in the saved draft.");
+    this.stepIndex = selectableSteps ? restoredIndex >= 0 ? restoredIndex : requestedIndex ?? clampStep(options.requestedStep ?? 0, selectableSteps.length) : 0;
     this.currentPath = currentPagePath();
     const restoredMode = (restored as { mode?: string } | undefined)?.mode;
     this.mode = restoredMode === "select" ? "target" : restoredMode === "design" || restoredMode === "target" || restoredMode === "navigate" || restoredMode === "preview" ? restoredMode : draft.experience.builderMode === "onsite" ? "design" : "target";
@@ -2063,7 +2067,7 @@ function sameOriginGuidePage(path: string | undefined): URL | null {
   try {
     const url = new URL(path, location.origin);
     if (url.origin !== location.origin) return null;
-    for (const name of ["movcues_editor_token", "movcues_editor_step"]) {
+    for (const name of ["movcues_editor_token", "movcues_editor_step", "movcues_editor_step_id"]) {
       if (url.searchParams.has(name)) url.searchParams.delete(name);
     }
     return url;

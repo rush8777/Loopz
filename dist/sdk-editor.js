@@ -5307,7 +5307,12 @@
   }
   function patchCell(cell, patch) {
     for (const key of Object.keys(patch)) if (!CELL_PATCH_KEYS.has(key)) throw new Error(`Unsupported cell property: ${key}`);
-    Object.assign(cell, cloneOnsite(patch));
+    const { style, ...properties } = cloneOnsite(patch);
+    if (style !== void 0) {
+      if (!style || typeof style !== "object" || Array.isArray(style)) throw new Error("Invalid cell style patch.");
+      cell.style = { ...cell.style, ...style };
+    }
+    Object.assign(cell, properties);
   }
   function moveCandidate(document2, sourceId, targetId, before = false) {
     if (sourceId === document2.root.id || sourceId === targetId) throw new Error("The root cell cannot be moved.");
@@ -6837,26 +6842,8 @@ ${ISOLATION_CSS}`;
     }
     applyDesign(id) {
       var _a;
-      const host = this.host(id), root2 = host == null ? void 0 : host.shadowRoot;
-      if (!host || !root2) return;
-      host.style.left = this.definition.behavior.position === "bottom-left" ? "16px" : "auto";
-      host.style.right = this.definition.behavior.position === "bottom-right" ? "16px" : "auto";
-      root2.querySelectorAll("[data-movcues-checklist-view]").forEach((view) => view.classList.toggle("is-active", view.dataset.movcuesChecklistView === this.view));
-      let available = true;
-      root2.querySelectorAll("[data-movcues-checklist-item-id]").forEach((node2) => {
-        const explicit = this.sample.get(node2.dataset.movcuesChecklistItemId);
-        node2.dataset.state = explicit ?? (this.definition.behavior.order === "sequential" && !available ? "locked" : "available");
-        if (node2.dataset.state !== "completed") available = false;
-      });
-      const checklist = root2.querySelector('[data-movcues-checklist-role="root"]');
-      const completed = this.definition.items.filter((item) => this.sample.get(item.id) === "completed").length;
-      if (checklist) {
-        if (this.definition.design) applyThemeStyles(checklist, this.definition.design, true);
-        setChecklistProgress(checklist, completed, this.definition.items.length);
-      }
-      root2.querySelectorAll("[data-movcues-checklist-role=dismiss]").forEach((node2) => node2.hidden = !this.definition.behavior.dismissible);
-      const count = root2.querySelector("[data-movcues-checklist-role=remaining-count]");
-      if (count) count.textContent = this.definition.behavior.showRemainingCount ? String(this.definition.items.length) : "";
+      const host = this.host(id);
+      if (host) paintChecklistAuthoringView(host, this.definition, this.view, this.sample);
       (_a = this.options.composer()) == null ? void 0 : _a.setChecklistView(this.view);
     }
     host(id) {
@@ -6896,6 +6883,30 @@ ${ISOLATION_CSS}`;
       this.tools.remove();
       this.style.remove();
     }
+  }
+  function paintChecklistAuthoringView(host, definition, view, sample = /* @__PURE__ */ new Map()) {
+    const root2 = host.shadowRoot;
+    if (!root2) return;
+    host.style.left = definition.behavior.position === "bottom-left" ? "16px" : "auto";
+    host.style.right = definition.behavior.position === "bottom-right" ? "16px" : "auto";
+    root2.querySelectorAll("[data-movcues-checklist-view]").forEach((node2) => {
+      node2.classList.toggle("is-active", node2.dataset.movcuesChecklistView === view);
+    });
+    let available = true;
+    root2.querySelectorAll("[data-movcues-checklist-item-id]").forEach((node2) => {
+      node2.dataset.state = sample.get(node2.dataset.movcuesChecklistItemId) ?? (definition.behavior.order === "sequential" && !available ? "locked" : "available");
+      if (node2.dataset.state !== "completed") available = false;
+    });
+    const checklist = root2.querySelector('[data-movcues-checklist-role="root"]');
+    if (checklist) {
+      if (definition.design) applyThemeStyles(checklist, definition.design, true);
+      setChecklistProgress(checklist, definition.items.filter((item) => sample.get(item.id) === "completed").length, definition.items.length);
+    }
+    root2.querySelectorAll("[data-movcues-checklist-role=dismiss]").forEach((node2) => {
+      node2.hidden = !definition.behavior.dismissible;
+    });
+    const count = root2.querySelector("[data-movcues-checklist-role=remaining-count]");
+    if (count) count.textContent = definition.behavior.showRemainingCount ? String(definition.items.length) : "";
   }
   const currentScriptElement = typeof document !== "undefined" && document.currentScript instanceof HTMLScriptElement ? document.currentScript : null;
   const currentScriptUrl = (currentScriptElement == null ? void 0 : currentScriptElement.src) ?? null;
@@ -12174,6 +12185,7 @@ ${themeCss}`;
         }
         this.document = duplicated.document;
         this.checklist.items = duplicated.items;
+        this.noteDuplicate(cell, duplicated.cellId);
         this.commit({ kind: "cell", label: "Duplicated cell", cellId: duplicated.cellId });
         return true;
       }
@@ -12182,12 +12194,24 @@ ${themeCss}`;
         if (!duplicated) return false;
         this.document = duplicated.document;
         this.survey.step.questions = duplicated.questions;
+        this.noteDuplicate(cell, duplicated.cellId);
         return this.commit({ kind: "cell", label: "Duplicated cell", cellId: duplicated.cellId });
       }
       const id = duplicateCell(this.document, cell.id);
       if (!id) return false;
       (_a = this.source) == null ? void 0 : _a.duplicate(cell.id, id);
+      this.noteDuplicate(cell, id);
       return this.commit({ kind: "cell", label: "Duplicated cell", cellId: id });
+    }
+    noteDuplicate(original, id) {
+      if (!this.callbacks.onDuplicate) return;
+      const duplicate = findCell(this.document, id);
+      if (duplicate) this.callbacks.onDuplicate(original, duplicate);
+    }
+    refreshPresentation() {
+      this.updatePresentationStyle(this.builder.css);
+      this.callbacks.onChange();
+      this.positionTools();
     }
     remove() {
       const cell = this.getSelectedCell();
@@ -12677,9 +12701,14 @@ ${themeCss}`;
         image.replaceWith(placeholder);
         this.imagePlaceholders.set(placeholder, image);
       });
-      const style = this.root.querySelector("style[data-movcues-builder-style]");
-      if (style) style.textContent = builderPreviewCss(compiled.css, this.themeCss, Boolean(this.source));
+      this.updatePresentationStyle(compiled.css);
       (_i = (_h = this.callbacks).onPatch) == null ? void 0 : _i.call(_h);
+    }
+    updatePresentationStyle(compiledCss) {
+      var _a, _b;
+      const style = this.root.querySelector("style[data-movcues-builder-style]");
+      const css = ((_b = (_a = this.callbacks).presentationCss) == null ? void 0 : _b.call(_a, this.document)) ?? this.themeCss;
+      if (style) style.textContent = builderPreviewCss(compiledCss, css, Boolean(this.source));
     }
     scheduleCompile() {
       clearTimeout(this.compileTimer);
@@ -13279,10 +13308,12 @@ ${themeCss}`;
       try {
         const clean2 = new URL(location.href);
         const requestedStep = Number(clean2.searchParams.get("movcues_editor_step") ?? "0");
+        const requestedStepId = clean2.searchParams.get("movcues_editor_step_id") ?? void 0;
+        clean2.searchParams.delete("movcues_editor_step_id");
         clean2.searchParams.delete("movcues_editor_token");
         clean2.searchParams.delete("movcues_editor_step");
         history.replaceState(history.state, "", clean2.toString());
-        return await this.activate(session, { requestedStep, launchPath: currentPagePath() }, draft);
+        return await this.activate(session, { requestedStep, requestedStepId, launchPath: currentPagePath() }, draft);
       } catch {
         this.destroy();
         return false;
@@ -13336,7 +13367,9 @@ ${themeCss}`;
       const restored = ((_d = options.restoredState) == null ? void 0 : _d.experienceId) === draft.experience.id ? options.restoredState : void 0;
       this.guideLaunchPath = this.guide ? options.launchPath ?? (restored == null ? void 0 : restored.guideLaunchPath) : void 0;
       const restoredIndex = selectableSteps && (restored == null ? void 0 : restored.selectedStepId) ? selectableSteps.findIndex((step) => step.id === restored.selectedStepId) : -1;
-      this.stepIndex = selectableSteps ? restoredIndex >= 0 ? restoredIndex : clampStep(options.requestedStep ?? 0, selectableSteps.length) : 0;
+      const requestedIndex = options.requestedStepId ? (selectableSteps == null ? void 0 : selectableSteps.findIndex((step) => step.id === options.requestedStepId)) ?? -1 : void 0;
+      if (requestedIndex === -1) throw new Error("This step is no longer in the saved draft.");
+      this.stepIndex = selectableSteps ? restoredIndex >= 0 ? restoredIndex : requestedIndex ?? clampStep(options.requestedStep ?? 0, selectableSteps.length) : 0;
       this.currentPath = currentPagePath();
       const restoredMode = restored == null ? void 0 : restored.mode;
       this.mode = restoredMode === "select" ? "target" : restoredMode === "design" || restoredMode === "target" || restoredMode === "navigate" || restoredMode === "preview" ? restoredMode : draft.experience.builderMode === "onsite" ? "design" : "target";
@@ -16402,7 +16435,7 @@ ${themeCss}`;
     try {
       const url = new URL(path, location.origin);
       if (url.origin !== location.origin) return null;
-      for (const name of ["movcues_editor_token", "movcues_editor_step"]) {
+      for (const name of ["movcues_editor_token", "movcues_editor_step", "movcues_editor_step_id"]) {
         if (url.searchParams.has(name)) url.searchParams.delete(name);
       }
       return url;

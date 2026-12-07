@@ -1,3 +1,4 @@
+import type { CompositionSelection } from "./editor/OnsiteCompositionEditor";
 import { applyEditorAiProposal, applyGuideAiProposal, editorAiContext, guideAiContext, type EditorAiProposal } from "./editor/AiEditing";
 import { applyChecklistAiProposal, checklistAiContext, type ChecklistAiProposal } from "./editor/ChecklistAiEditing";
 import { applySurveyAiProposal, surveyAiContext, type SurveyAiProposal } from "./editor/SurveyAiEditing";
@@ -13,9 +14,8 @@ type Proposal = (EditorAiProposal | ChecklistAiProposal | SurveyAiProposal) & {
   presentations?: Array<{ stepId?: string; css: string }>;
 };
 
-export function flowAiContext(experience: Experience, definition: Definition, revision: number, scope: Scope, references: References) {
+export function flowAiContext(experience: Experience, definition: Definition, revision: number, scope: Scope, references: References, selection: CompositionSelection = { kind: "step", label: "Selected design" }) {
   const editing = { id: experience.id, name: experience.name, builderMode: "onsite" as const };
-  const selection = { kind: "step" as const, label: "Selected design" };
   const stepId = scope.kind === "widget" ? undefined : scope.stepId;
   const context = "steps" in definition && stepId
     ? guideAiContext({ experience: editing, revision, guide: definition, currentStepId: stepId, selection, scope: scope.kind === "flow" ? "guide" : "step" })
@@ -28,7 +28,7 @@ export function flowAiContext(experience: Experience, definition: Definition, re
   return composition;
 }
 
-function widgetContext(experience: Experience, definition: Definition, selection: { kind: "step"; label: string }) {
+function widgetContext(experience: Experience, definition: Definition, selection: CompositionSelection) {
   const builder = "builder" in definition ? definition.builder : undefined;
   const document = onsiteDocumentFromBuilder(builder);
   if (!document || isSourceAuthored(builder)) throw new Error("Choose a widget with an editable cell composition.");

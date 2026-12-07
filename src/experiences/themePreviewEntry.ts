@@ -150,6 +150,7 @@ if (window.parent !== window) window.addEventListener("message", event => {
   if (!requested?.definition) return;
   const canvas = event.data.canvas === true && Number.isSafeInteger(event.data.renderId);
   const studio = canvas && event.data.studio === true;
+  const editing = canvas && event.data.editing === true;
   const inspection = canvas && event.data.inspection === true ? {
     css: typeof event.data.expectedCss === "string" && event.data.expectedCss.length <= 5000 ? event.data.expectedCss as string : undefined,
   } : undefined;
@@ -197,16 +198,16 @@ if (window.parent !== window) window.addEventListener("message", event => {
         items: sample.definition.items.map(item => ({ id: item.id, state: completed.includes(item.id) ? "completed" : "available" })),
       },
     }, {
-      onOpen: () => render(false, completed),
-      onCollapse: () => render(true, completed),
-      onDismiss: () => render(true, completed),
-      onAcknowledge: () => render(false, completedOnLoad),
-      onItemClick: id => render(false, [...new Set([...completed, id])]),
+      onOpen: editing ? ignore : () => render(false, completed),
+      onCollapse: editing ? ignore : () => render(true, completed),
+      onDismiss: editing ? ignore : () => render(true, completed),
+      onAcknowledge: editing ? ignore : () => render(false, completedOnLoad),
+      onItemClick: editing ? ignore : id => render(false, [...new Set([...completed, id])]),
       });
       if (canvas && mounted) reportCanvasBounds(event.data.renderId, false, inspection);
       if (canvas && !mounted) window.parent.postMessage({ type: "movcues:theme-preview-unrenderable", renderId: event.data.renderId }, "*");
     };
-    render(canvas && !studio && !inspection && sample.definition.behavior.initialState === "collapsed", completedOnLoad);
+    render(canvas && !studio && !inspection && !editing && sample.definition.behavior.initialState === "collapsed", completedOnLoad);
   } else {
     const survey = sample.widgetType === "survey";
     const interactive = event.data.interactive === true || (survey && studio);
@@ -215,7 +216,7 @@ if (window.parent !== window) window.addEventListener("message", event => {
       else window.parent.postMessage({ type: "movcues:theme-preview-rendered", renderId: event.data.renderId }, "*");
     };
     const mounted = experience.render(sample, {
-      onVisible: ignore, onDismiss: interactive ? () => experience.destroy() : ignore, onAction: ignore, onComplete: ignore,
+      onVisible: ignore, onDismiss: interactive && !editing ? () => experience.destroy() : ignore, onAction: ignore, onComplete: ignore,
       onSurveyMounted: rendered,
       onSurveySubmit: interactive ? () => {
         const card = document.querySelector("[data-movcues-experience-root]")?.shadowRoot?.querySelector(".structured-survey");

@@ -92,12 +92,42 @@ test("an approved Geo composition survives draft reload, Live Editor, publish, S
   await expect.poll(async () => (await read()).draftVersion.definition.content.heading).toBe(created.draftVersion.definition.content.heading);
   await geo(page).getByRole("button", { name: "Redo Geo edit" }).click();
   await expect.poll(async () => (await read()).draftVersion.definition.content.heading).toBe(title);
+  await canvas(page).getByRole("button", { name: "Edit design", exact: true }).click();
+  const editor = canvas(page).frameLocator(".flow-manual-canvas iframe");
+  await expect(canvas(page).locator('[data-editor-ready="true"]')).toHaveCount(1);
+  const inlineHeading = editor.locator('[data-movcues-content="heading"]').first();
+  await inlineHeading.dblclick();
+  await inlineHeading.press("ControlOrMeta+a");
+  await inlineHeading.pressSequentially(title + " today");
+  await inlineHeading.press("Escape");
+  await expect.poll(async () => (await read()).draftVersion.definition.content.heading).toBe(title + " today");
+  await expect(editor.locator(".movcues-widget")).toHaveCSS("backdrop-filter", "blur(12px)");
+  // Releasing an ID-scoped radius keeps the unrelated gradient and media rules.
+  const inspector = page.getByRole("complementary", { name: "Step settings" });
+  await inspector.getByRole("button", { name: "Widget", exact: true }).click();
+  await expect(inspector.locator('[data-design-selection="step"]')).toBeVisible();
+  await expect(inspector.getByLabel("Gap", { exact: true })).toBeDisabled();
+  await inspector.getByText("Local CSS overrides", { exact: true }).click();
+  await inspector.getByRole("button", { name: "Use manual border radius", exact: true }).click();
+  const rootRadius = inspector.getByLabel("Cell radius", { exact: true });
+  await expect(rootRadius).toBeEnabled();
+  await rootRadius.fill("18");
+  await rootRadius.press("Tab");
+  await expect(editor.locator(".movcues-widget > .movcues-cell")).toHaveCSS("border-top-left-radius", "18px");
+  await expect.poll(async () => (await read()).draftVersion.definition.builder.projectData.movcues.onsiteDocument.root.style.borderRadius).toBe(18);
+  const manualStyle = (await read()).draftVersion.definition.builder.projectData.widgetPresentation;
+  expect(manualStyle.css).toContain("linear-gradient");
+  expect(manualStyle.css).toContain("@media");
+  expect(manualStyle.css).not.toContain("border-radius:18px");
+  await inlineHeading.click();
   await ask(page, "Second edit: rename this heading.");
   await geo(page).getByRole("button", { name: "Apply", exact: true }).click();
   await expect.poll(async () => (await read()).draftVersion.definition.content.heading).toBe(revisedTitle);
 
   const revised = (await read()).draftVersion.definition;
-  expect(revised.builder.projectData.widgetPresentation).toEqual(persisted.builder.projectData.widgetPresentation);
+  expect(revised.builder.projectData.widgetPresentation).toEqual(manualStyle);
+  await expect(editor.locator('[data-movcues-content="heading"]').first()).toHaveText(revisedTitle);
+  await canvas(page).getByRole("button", { name: "Done editing", exact: true }).click();
   await ask(page, "Create a translucent glass-style card with a soft blue and purple gradient, backdrop blur, delicate borders and layered shadows.");
   await geo(page).getByRole("button", { name: "Apply", exact: true }).click();
   await expect.poll(async () => (await read()).draftVersion.definition.builder.projectData.widgetPresentation.css).toContain("blur(18px)");
@@ -245,10 +275,18 @@ test("an approved Geo composition survives draft reload, Live Editor, publish, S
   await expect(geo(page).getByText("Desktop and mobile preview checked")).toBeVisible();
   await geo(page).getByRole("button", { name: "Apply", exact: true }).click();
   await expect.poll(async () => (await readChecklist()).definition.builder.projectData.widgetPresentation?.css).toContain("checklist-progress-track");
+  await canvas(page).getByRole("button", { name: "Edit design", exact: true }).click();
+  const checklistEdit = canvas(page).frameLocator(".flow-manual-canvas iframe");
+  await expect(canvas(page).locator('[data-editor-ready="true"]')).toHaveCount(1);
+  await checklistEdit.locator("[data-movcues-checklist-item-id]").first().click();
+  const taskTitle = page.getByRole("complementary", { name: "Step settings" }).getByLabel("Task title", { exact: true });
+  await taskTitle.fill("Complete the setup");
+  await taskTitle.press("Tab");
+  await expect.poll(async () => (await readChecklist()).definition.items[0].title).toBe("Complete the setup");
   const checklistDraft = await readChecklist();
-  expect(checklistDraft.definition.items).toEqual(checklist.draftVersion.definition.items);
+  expect(checklistDraft.definition.items).toEqual(checklist.draftVersion.definition.items.map((item: { id: string }) => ({ ...item, title: "Complete the setup" })));
   expect(checklistDraft.definition.completionMessage).toEqual(checklist.draftVersion.definition.completionMessage);
-  expect(checklistDraft.definition.builder.html).toBe(checklist.draftVersion.definition.builder.html);
+  expect(checklistDraft.definition.builder.html).toContain("Complete the setup");
   const publishedChecklist = await request.post(checklistUrl + "/publish", {
     headers, data: { draftVersionId: checklistDraft.id, revision: checklistDraft.revision },
   });

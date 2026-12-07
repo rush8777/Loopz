@@ -45,7 +45,12 @@ function patchBlock(block: OnsiteBlock, patch: Record<string, unknown>): void {
 
 function patchCell(cell: OnsiteCell, patch: Record<string, unknown>): void {
   for (const key of Object.keys(patch)) if (!CELL_PATCH_KEYS.has(key)) throw new Error(`Unsupported cell property: ${key}`);
-  Object.assign(cell, cloneOnsite(patch));
+  const { style, ...properties } = cloneOnsite(patch);
+  if (style !== undefined) {
+    if (!style || typeof style !== "object" || Array.isArray(style)) throw new Error("Invalid cell style patch.");
+    cell.style = { ...cell.style, ...style };
+  }
+  Object.assign(cell, properties);
 }
 
 function moveCandidate(document: OnsiteDocument, sourceId: string, targetId: string, before = false): void {

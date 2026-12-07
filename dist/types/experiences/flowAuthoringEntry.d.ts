@@ -1,3 +1,4 @@
+import type { CompositionSelection } from "./editor/OnsiteCompositionEditor";
 import { type EditorAiProposal } from "./editor/AiEditing";
 import { type ChecklistAiProposal } from "./editor/ChecklistAiEditing";
 import { type SurveyAiProposal } from "./editor/SurveyAiEditing";
@@ -17,7 +18,7 @@ type Proposal = (EditorAiProposal | ChecklistAiProposal | SurveyAiProposal) & {
         css: string;
     }>;
 };
-export declare function flowAiContext(experience: Experience, definition: Definition, revision: number, scope: Scope, references: References): {
+export declare function flowAiContext(experience: Experience, definition: Definition, revision: number, scope: Scope, references: References, selection?: CompositionSelection): {
     [x: string]: unknown;
 } | {
     theme?: Record<string, string | number | boolean | null> | undefined;
@@ -27,7 +28,7 @@ export declare function flowAiContext(experience: Experience, definition: Defini
         widgetType: string | null;
         builderMode: "onsite";
     };
-    selection: import("./editor/OnsiteCompositionEditor").CompositionSelection;
+    selection: CompositionSelection;
     document: import("./onsite/OnsiteDocument").OnsiteDocument;
 } | {
     experience: {

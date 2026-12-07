@@ -51,7 +51,7 @@
     "dist/sdk-survey-editor.min.js"
   ],
   "scripts": {
-    "build": "vite build && vite build --mode minify && vite build --mode experiences && vite build --mode experiences-minify && vite build --mode surveys && vite build --mode surveys-minify && vite build --mode survey-editor && vite build --mode survey-editor-minify && vite build --mode interface && vite build --mode interface-minify && vite build --mode interface-scan && vite build --mode interface-scan-minify && vite build --mode editor && vite build --mode editor-minify && vite build --mode geo-agent && vite build --mode geo-agent-minify && vite build --mode v1 && vite build --mode module && vite build --mode theme-preview-minify && vite build --mode flow-authoring-minify && tsc -p tsconfig.build.json",
+    "build": "vite build && vite build --mode minify && vite build --mode experiences && vite build --mode experiences-minify && vite build --mode surveys && vite build --mode surveys-minify && vite build --mode survey-editor && vite build --mode survey-editor-minify && vite build --mode interface && vite build --mode interface-minify && vite build --mode interface-scan && vite build --mode interface-scan-minify && vite build --mode editor && vite build --mode editor-minify && vite build --mode geo-agent && vite build --mode geo-agent-minify && vite build --mode v1 && vite build --mode module && vite build --mode theme-preview-minify && vite build --mode flow-authoring-minify && vite build --mode canvas-editor-minify && tsc -p tsconfig.build.json",
     "test": "vitest run",
     "dev": "vite",
     "test:browser": "playwright test",

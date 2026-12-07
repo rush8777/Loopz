@@ -18,6 +18,8 @@ export type CompositionSelection = {
     blockType: OnsiteBlock["type"];
 };
 interface Callbacks {
+    presentationCss?(document: OnsiteDocument): string;
+    onDuplicate?(original: OnsiteCell, duplicate: OnsiteCell): void;
     onUndo?(): void;
     onRedo?(): void;
     canUndo?(): boolean;
@@ -107,6 +109,8 @@ export declare class OnsiteCompositionEditor {
     split(direction: "row" | "column"): boolean;
     addEdge(edge: "top" | "right" | "bottom" | "left"): void;
     duplicate(): boolean;
+    private noteDuplicate;
+    refreshPresentation(): void;
     remove(): boolean;
     move(delta: -1 | 1): boolean;
     /** Move the existing subtree; never regenerate its cell/block/action IDs. */
@@ -159,6 +163,7 @@ export declare class OnsiteCompositionEditor {
     private beforeTransaction;
     private commit;
     private compileAndPatch;
+    private updatePresentationStyle;
     private scheduleCompile;
     private compile;
     private repairDocumentStructure;

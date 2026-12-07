@@ -16,7 +16,7 @@ const legacyEditorGlobal = (id: string) => {
   return legacyEditorExternals[name as keyof typeof legacyEditorExternals];
 };
 
-type BundleKind = "core" | "experiences" | "editor" | "module" | "v1" | "geo-agent" | "surveys" | "survey-editor" | "theme-preview" | "flow-authoring" | "interface" | "interface-scan";
+type BundleKind = "core" | "experiences" | "editor" | "module" | "v1" | "geo-agent" | "surveys" | "survey-editor" | "theme-preview" | "flow-authoring" | "canvas-editor" | "interface" | "interface-scan";
 
 /**
  * Every CDN target is built as its own single-entry IIFE. The first
@@ -29,6 +29,7 @@ export default defineConfig(({ mode }) => {
     mode === "v1" ? "v1" :
     mode === "theme-preview-minify" ? "theme-preview" :
     mode === "flow-authoring-minify" ? "flow-authoring" :
+    mode === "canvas-editor-minify" ? "canvas-editor" :
     mode.startsWith("interface-scan") ? "interface-scan" :
     mode.startsWith("interface") ? "interface" :
     mode.startsWith("survey-editor") ? "survey-editor" :
@@ -51,6 +52,7 @@ export default defineConfig(({ mode }) => {
     "survey-editor": "src/experiences/surveyEditorBundleEntry.ts",
     "theme-preview": "src/experiences/themePreviewEntry.ts",
     "flow-authoring": "src/experiences/flowAuthoringEntry.ts",
+    "canvas-editor": "src/experiences/manualCanvasEntry.ts",
     module: "src/module.ts",
   };
   const globalName: Record<Exclude<BundleKind, "module">, string> = {
@@ -65,6 +67,7 @@ export default defineConfig(({ mode }) => {
     "survey-editor": "MovcuesSurveyEditorBundle",
     "theme-preview": "MovcuesThemePreview",
     "flow-authoring": "MovcuesFlowAuthoring",
+    "canvas-editor": "MovcuesCanvasEditor",
   };
   const baseName: Record<Exclude<BundleKind, "module" | "v1">, string> = {
     interface: "sdk-interface",
@@ -77,6 +80,7 @@ export default defineConfig(({ mode }) => {
     "survey-editor": "sdk-survey-editor",
     "theme-preview": "sdk-theme-preview",
     "flow-authoring": "sdk-flow-authoring",
+    "canvas-editor": "sdk-canvas-editor",
   };
 
   const fileName = kind === "module"

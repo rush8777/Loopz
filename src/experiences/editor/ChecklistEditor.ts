@@ -43,17 +43,8 @@ export class ChecklistEditor {
     this.sync();return mounted;
   }
   applyDesign(id:string):void {
-    const host=this.host(id),root=host?.shadowRoot;if(!host||!root)return;host.style.left=this.definition.behavior.position==='bottom-left'?'16px':'auto';host.style.right=this.definition.behavior.position==='bottom-right'?'16px':'auto';
-    root.querySelectorAll<HTMLElement>('[data-movcues-checklist-view]').forEach(view=>view.classList.toggle('is-active',view.dataset.movcuesChecklistView===this.view));
-    let available=true;root.querySelectorAll<HTMLElement>('[data-movcues-checklist-item-id]').forEach(node=>{const explicit=this.sample.get(node.dataset.movcuesChecklistItemId!);node.dataset.state=explicit??(this.definition.behavior.order==='sequential'&&!available?'locked':'available');if(node.dataset.state!=='completed')available=false;});
-    const checklist = root.querySelector<HTMLElement>('[data-movcues-checklist-role="root"]');
-    const completed = this.definition.items.filter(item => this.sample.get(item.id) === 'completed').length;
-    if (checklist) {
-      if (this.definition.design) applyThemeStyles(checklist, this.definition.design, true);
-      setChecklistProgress(checklist, completed, this.definition.items.length);
-    }
-    root.querySelectorAll<HTMLElement>('[data-movcues-checklist-role=dismiss]').forEach(node=>node.hidden=!this.definition.behavior.dismissible);
-    const count=root.querySelector<HTMLElement>('[data-movcues-checklist-role=remaining-count]');if(count)count.textContent=this.definition.behavior.showRemainingCount?String(this.definition.items.length):'';
+    const host = this.host(id);
+    if (host) paintChecklistAuthoringView(host, this.definition, this.view, this.sample);
     this.options.composer()?.setChecklistView(this.view);
   }
   private host(id:string):HTMLElement|null{return Array.from(document.querySelectorAll<HTMLElement>('[data-movcues-checklist]')).find(host=>host.dataset.movcuesChecklist===id)??null;}
@@ -83,4 +74,32 @@ export class ChecklistEditor {
   private hide(selector:string,value:boolean):void{const element=this.task.querySelector<HTMLElement>(selector);if(element)element.hidden=value;}
   destroyView():void{this.renderer.destroy();}
   destroy():void{this.renderer.destroy();this.root.removeEventListener('change',this.onChange);this.root.removeEventListener('click',this.onClick);this.step.remove();this.task.remove();this.tools.remove();this.style.remove();}
+}
+
+
+export function paintChecklistAuthoringView(
+  host: HTMLElement, definition: RuntimeChecklistDefinition, view: ChecklistView,
+  sample: ReadonlyMap<string, "completed" | "available" | "locked"> = new Map(),
+): void {
+  const root = host.shadowRoot;
+  if (!root) return;
+  host.style.left = definition.behavior.position === "bottom-left" ? "16px" : "auto";
+  host.style.right = definition.behavior.position === "bottom-right" ? "16px" : "auto";
+  root.querySelectorAll<HTMLElement>("[data-movcues-checklist-view]").forEach(node => {
+    node.classList.toggle("is-active", node.dataset.movcuesChecklistView === view);
+  });
+  let available = true;
+  root.querySelectorAll<HTMLElement>("[data-movcues-checklist-item-id]").forEach(node => {
+    node.dataset.state = sample.get(node.dataset.movcuesChecklistItemId!) ??
+      (definition.behavior.order === "sequential" && !available ? "locked" : "available");
+    if (node.dataset.state !== "completed") available = false;
+  });
+  const checklist = root.querySelector<HTMLElement>('[data-movcues-checklist-role="root"]');
+  if (checklist) {
+    if (definition.design) applyThemeStyles(checklist, definition.design, true);
+    setChecklistProgress(checklist, definition.items.filter(item => sample.get(item.id) === "completed").length, definition.items.length);
+  }
+  root.querySelectorAll<HTMLElement>("[data-movcues-checklist-role=dismiss]").forEach(node => { node.hidden = !definition.behavior.dismissible; });
+  const count = root.querySelector<HTMLElement>("[data-movcues-checklist-role=remaining-count]");
+  if (count) count.textContent = definition.behavior.showRemainingCount ? String(definition.items.length) : "";
 }
