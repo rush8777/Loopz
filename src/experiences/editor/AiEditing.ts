@@ -13,7 +13,7 @@ export type EditorAiOperation =
   | { type: "update_block"; stepId?: string; blockId: string; patch: Record<string, unknown> }
   | { type: "update_cell"; stepId?: string; cellId: string; patch: Record<string, unknown> }
   | { type: "update_button_action"; stepId?: string; blockId: string; action: Omit<OnsiteButtonAction, "id"> }
-  | { type: "insert_block"; stepId?: string; targetCellId: string; position: "inside" | "before" | "after"; blockType: "heading" | "text" | "button" | "image" | "divider" | "spacer" | "icon"; text?: string }
+  | { type: "insert_block"; stepId?: string; targetCellId: string; position: "inside" | "before" | "after"; blockType: "heading" | "text" | "button" | "image" | "divider" | "spacer" | "icon"; text?: string; src?: string; alt?: string }
   | { type: "remove_cell"; stepId?: string; cellId: string }
   | { type: "duplicate_cell"; stepId?: string; cellId: string }
   | { type: "move_cell"; stepId?: string; cellId: string; targetCellId: string; before?: boolean }
@@ -78,6 +78,7 @@ export function applyEditorAiProposal(document: OnsiteDocument, proposal: Editor
     } else if (operation.type === "insert_block") {
       const target = findCell(candidate, operation.targetCellId); if (!target) throw new Error("Insert target no longer exists.");
       const block = createBlock(operation.blockType); if (operation.text && (block.type === "heading" || block.type === "text")) block.html = plainText(operation.text);
+      if (block.type === "image") { block.src = operation.src ?? block.src; block.alt = operation.alt ?? block.alt; }
       if (operation.position === "inside") {
         if (!target.block && !target.children) target.block = block;
         else { target.children ??= target.block ? [emptyCell(target.block)] : []; delete target.block; target.children.push(emptyCell(block)); }

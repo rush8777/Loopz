@@ -29,6 +29,8 @@ export type EditorAiOperation = {
     position: "inside" | "before" | "after";
     blockType: "heading" | "text" | "button" | "image" | "divider" | "spacer" | "icon";
     text?: string;
+    src?: string;
+    alt?: string;
 } | {
     type: "remove_cell";
     stepId?: string;

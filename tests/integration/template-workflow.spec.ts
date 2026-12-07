@@ -16,10 +16,11 @@ test("real services create, persist and publish Widget, Guide, Survey and Checkl
   expect(catalog.status(), await catalog.text()).toBe(200);
   expect((await catalog.json()).templates.map((item: { id: string }) => item.id)).toContain("widget-welcome-modal");
 
+  const { builtIn } = await (await request.get(`${base}/theme`, { headers })).json();
   const cases = [
     { template: "widget-welcome-modal", kind: "widget", widgetType: "modal", schemaVersion: 2 },
     { template: "guide-new-user-onboarding", kind: "guide", widgetType: null, schemaVersion: 2 },
-    { template: "survey-csat", kind: "widget", widgetType: "survey", schemaVersion: 3 },
+    { template: "survey-csat", kind: "widget", widgetType: "survey" },
     { template: "checklist-getting-started", kind: "checklist", widgetType: null, schemaVersion: 4 },
   ] as const;
 
@@ -28,9 +29,18 @@ test("real services create, persist and publish Widget, Guide, Survey and Checkl
     expect(response.status(), await response.text()).toBe(201);
     const created = await response.json();
     const definition = created.draftVersion.definition;
-    const documents = item.kind === "guide" ? definition.steps.map((step: any) => step.builder.projectData.movcues.onsiteDocument) : item.widgetType === "survey" ? definition.survey.steps.map((step: any) => step.builder.projectData.movcues.onsiteDocument) : [definition.builder.projectData.movcues.onsiteDocument];
-    expect(documents.every((document: any) => document.schemaVersion === item.schemaVersion)).toBe(true);
-    expect(definition.design.theme.background).toBe("#0f172a");
+    if (item.widgetType === "survey") {
+      expect(definition.survey.presentation).toBe("structured");
+      expect(definition.survey.steps[0].questions.length).toBeGreaterThan(0);
+      expect(definition.survey.steps.every((step: { builder?: unknown }) => step.builder === undefined)).toBe(true);
+    } else {
+      const documents = item.kind === "guide"
+        ? definition.steps.map((step: any) => step.builder.projectData.movcues.onsiteDocument)
+        : [definition.builder.projectData.movcues.onsiteDocument];
+      expect(documents.every((document: any) => document.schemaVersion === item.schemaVersion)).toBe(true);
+    }
+    expect(definition.visualTheme).toMatchObject({ source: "preset", preset: "dark" });
+    expect(definition.design.theme.primary).toBe(builtIn.dark.colors.primary);
     const publish = await request.post(`${base}/experiences/${created.id}/publish`, { headers, data: { draftVersionId: created.draftVersion.id, revision: created.draftVersion.revision } });
     expect(publish.status(), await publish.text()).toBe(200);
     const stored = await (await request.get(`${base}/experiences/${created.id}`, { headers })).json();

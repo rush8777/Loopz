@@ -33,44 +33,25 @@ test("renders real SDK previews, edits a saved theme and preserves a published s
   for (const format of otherFormats) {
     await expect(page.frameLocator(`iframe[title="${format} runtime preview"]`).locator(".movcues-widget").first()).toBeVisible();
   }
-  const scopes: unknown[] = [];
-  await page.route("**/theme-proposals", async route => {
-    const draft = route.request().postDataJSON();
-    if (route.request().method() === "OPTIONS") { await route.continue(); return; }
-    scopes.push(draft.scope);
-    const html = '<section class="movcues-widget editorial" data-movcues-widget-type="modal" data-movcues-document-version="1"><div class="copy">'
-      + ["heading", "body", "primary", "secondary", "image"].map(slot => `<div data-movcues-content="${slot}"></div>`).join("") + "</div></section>";
-    const css = ".movcues-widget .movcues-button--primary{background:#007788}.movcues-widget.editorial{background:linear-gradient(45deg,#dff1ea,#f7f2df);display:grid;gap:16px}";
-    const tokens = draft.scope === "modal" ? { ...draft.tokens, presentations: { modal: { version: 1, html, css } } }
-      : { ...draft.tokens, colors: { ...draft.tokens.colors, primary: "#007788" } };
-    await route.fulfill({ json: { scope: draft.scope, revision: draft.revision, tokens, explanation: "Updated the design." } });
-  });
-  await page.getByRole("button", { name: "Modal", exact: true }).click();
-  await expect(page.getByText("Editing · Modal", { exact: true })).toBeVisible();
-  const surveyTile = page.getByRole("button", { name: "Survey", exact: true });
-  await surveyTile.click({ modifiers: ["Shift"] });
-  await expect(page.getByText("Editing · Modal, Survey", { exact: true })).toBeVisible();
-  await surveyTile.click({ modifiers: ["Shift"] });
-  await modal.getByRole("heading").click({ modifiers: ["Shift"] });
-  await expect(page.getByText("Editing · Modal · Heading", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Clear selection" }).click();
-  await page.getByRole("button", { name: "Modal", exact: true }).click();
-  await page.getByLabel("Design request").fill("Make this modal editorial");
-  await page.getByRole("button", { name: "Ask Geo", exact: true }).click();
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Geo experience designer" })).toHaveCount(0);
+  const { builtIn } = await (await request.get(`${base}/theme`, { headers })).json();
+  const html = '<section class="movcues-widget editorial" data-movcues-widget-type="modal" data-movcues-document-version="1"><div class="copy">'
+    + ["heading", "body", "primary", "secondary", "image"].map(slot => `<div data-movcues-content="${slot}"></div>`).join("") + "</div></section>";
+  const css = ".movcues-widget .movcues-button--primary{background:#007788}.movcues-widget.editorial{background:linear-gradient(45deg,#dff1ea,#f7f2df);display:grid;gap:16px}";
+  const seed = await request.post(`${base}/style-presets`, { headers, data: {
+    name: "Ocean", tokens: { ...builtIn.modern, presentations: { modal: { version: 1, html, css } } },
+  } });
+  expect(seed.status(), await seed.text()).toBe(201);
+  await page.reload();
+  await page.getByLabel("Theme", { exact: true }).selectOption({ label: "Ocean" });
   await expect(modal.locator(".editorial .copy")).toBeVisible();
-  await expect(modalButton).toHaveCSS("background-color", "rgb(0, 119, 136)");
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await page.getByRole("button", { name: "Edit brand" }).click();
+  const primary = page.getByRole("textbox", { name: "Primary", exact: true });
+  await primary.fill("#007788");
   await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(modal.locator(".editorial")).toHaveCount(0);
+  await expect(primary).toHaveValue(builtIn.modern.colors.primary);
   await page.getByRole("button", { name: "Redo", exact: true }).click();
-  await expect(modal.locator(".editorial")).toBeVisible();
-  await page.getByRole("button", { name: "Clear selection" }).click();
-  await page.getByLabel("Design request").fill("Use teal across the theme");
-  await page.getByRole("button", { name: "Ask Geo", exact: true }).click();
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  expect(scopes).toEqual(["modal", "theme"]);
-  await page.getByLabel("Theme name").fill("Ocean");
+  await expect(primary).toHaveValue("#007788");
   await page.getByRole("button", { name: "Save theme", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Theme saved" })).toBeVisible();
   await page.getByLabel("Theme actions").click();
@@ -97,7 +78,7 @@ test("renders real SDK previews, edits a saved theme and preserves a published s
   await page.getByRole("menuitem", { name: "Save as template" }).click();
   await page.getByLabel("Template name").fill("Ocean layout");
   await page.getByRole("button", { name: "Save template", exact: true }).click();
-  await expect(page.getByText("Template saved to this site's library.")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Template saved." })).toBeVisible();
   await page.getByRole("button", { name: "Done", exact: true }).click();
   const ocean = draft.draftVersion.definition.design.theme.siteTheme;
   const otherTheme = await request.post(`${base}/style-presets`, { headers, data: {
@@ -205,43 +186,4 @@ test("renders real SDK previews, edits a saved theme and preserves a published s
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(modalButton).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-});
-
-test("uses real SDK preview feedback to repair a modal before offering Apply", async ({ page, request }) => {
-  test.skip(process.env.THEME_STUDIO_INTEGRATION !== "true", "Run with the isolated theme provider fixture.");
-  const email = `theme-repair-${Date.now()}@example.test`;
-  const password = "correct-horse-battery-staple";
-  const account = await (await request.post(`${api}/auth/signup`, { data: { email, password } })).json();
-  const headers = { authorization: `Bearer ${account.accessToken}` };
-  const setup = await request.post(`${api}/auth/onboarding`, { headers, data: { workspaceName: "Theme repair QA", siteName: "Theme repair", domain: host } });
-  expect(setup.status()).toBe(201);
-  await request.post(`${api}/auth/onboarding/skip`, { headers });
-  await page.goto("/login");
-  await page.getByLabel("Email address").fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/analytics$/);
-  await page.goto("/experiences/themes");
-  await page.getByRole("button", { name: "Modal", exact: true }).click();
-  await page.getByLabel("Design request").fill("Use #432189 for this modal");
-  const previews: Array<{ reports: Array<{ horizontalOverflow: boolean }> }> = [];
-  page.on("request", request => {
-    if (request.method() === "POST" && request.url().includes("theme-proposal-inspections/")) previews.push(request.postDataJSON());
-  });
-  await page.getByRole("button", { name: "Ask Geo", exact: true }).click();
-  await expect(page.getByText("Desktop and mobile layout checks passed.")).toBeVisible({ timeout: 20_000 });
-  expect(previews).toHaveLength(2);
-  expect(previews[0].reports[0].horizontalOverflow).toBe(true);
-  expect(previews[1].reports[0].horizontalOverflow).toBe(false);
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  const modal = page.frameLocator('iframe[title="Modal runtime preview"]');
-  await expect(modal.locator(".movcues-widget").first()).toHaveCSS("background-color", "rgb(67, 33, 137)");
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(modal.locator(".movcues-widget").first()).not.toHaveCSS("background-color", "rgb(67, 33, 137)");
-
-  await page.getByLabel("Design request").fill("Slow revision test");
-  await page.getByRole("button", { name: "Ask Geo", exact: true }).click();
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
-  await expect(page.getByText("The draft or selection changed while Geo was working.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Apply", exact: true })).toHaveCount(0);
 });
