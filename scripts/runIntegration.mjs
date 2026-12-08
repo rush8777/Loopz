@@ -10,7 +10,7 @@ const specs = readdirSync(new URL('../tests/integration/', import.meta.url)).fil
 for (const browser of ['chromium', 'firefox', 'webkit']) for (const spec of specs) {
   const env = spec === 'guide-capture-workflow.spec.ts'
     ? { ...process.env, GUIDE_CAPTURE_ENABLED: 'true' }
-    : ["geo-agent.spec.ts", "geo-guidance.spec.ts", "adaptive-geo.spec.ts"].includes(spec)
+    : ["geo-agent.spec.ts", "geo-guidance.spec.ts", "adaptive-geo.spec.ts", "interface-intelligence.spec.ts"].includes(spec)
       ? { ...process.env, GEO_AGENT_INTEGRATION: "true", KNOWLEDGE_WORKER_ENABLED: "true" }
       : spec === "flow-ai-workflow.spec.ts" ? { ...process.env, FLOW_AI_INTEGRATION: "true" } : process.env;
   const result = spawnSync(process.execPath, [cli, 'test', '--config', config, `--project=${browser}`, `tests/integration/${spec}`, ...process.argv.slice(2)], { cwd: root, env, stdio: 'inherit' });

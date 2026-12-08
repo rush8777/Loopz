@@ -5448,24 +5448,24 @@ class ExperienceLoader {
 function currentPagePath() {
   return `${location.pathname}${location.search}${location.hash}`;
 }
-const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-BWoMPxNb.js")).surveyRuntime;
+const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-BcFa0PZK.js")).surveyRuntime;
 const bundledRuntimeProviders = {
-  loadInterfaceScan: async () => (await import("./scan-0B_f0Jxk.js")).scanner,
+  loadInterfaceScan: async () => (await import("./scan-BA521N7Y.js")).scanner,
   experiences: {
     createLoader: (apiBase, siteId, session, trackEvent, geoAgent) => new ExperienceLoader(apiBase, siteId, session, trackEvent, geoAgent, async () => {
-      const { createGeoGuidance, mountGeoAgent } = await import("./widget-BDM6AnaC.js");
+      const { createGeoGuidance, mountGeoAgent } = await import("./widget-CJ5AywbU.js");
       return { mount: (delivery, options) => mountGeoAgent(delivery, {
         ...options,
-        loadInterfaceReader: async () => (await import("./reader-DXfGYDps.js").then((n) => n.g)).reader
+        loadInterfaceReader: async () => (await import("./reader-BbK6byuG.js").then((n) => n.g)).reader
       }), createGuidance: createGeoGuidance };
     }, loadSurveyRenderer)
   },
   loadEditor: async () => {
-    const { EditorModeController } = await import("./EditorModeController-Cc7nqRsA.js");
+    const { EditorModeController } = await import("./EditorModeController-BvkzgeKL.js");
     return { createController: (apiBase) => new EditorModeController(apiBase, loadSurveyRenderer, async () => {
       const [{ SurveyEditor }, { applySurveyAiProposal, surveyAiContext }] = await Promise.all([
-        import("./SurveyEditor-CNh-OHYZ.js"),
-        import("./SurveyAiEditing-CNLuSUyz.js")
+        import("./SurveyEditor-jKhhSko4.js"),
+        import("./SurveyAiEditing-CiAPTMmb.js")
       ]);
       return { SurveyEditor, applySurveyAiProposal, surveyAiContext };
     }) };
@@ -5544,4 +5544,4 @@ export {
   ordinaryButtonActionsFor as y,
   EXPERIENCE_PRESETS as z
 };
-//# sourceMappingURL=module-CGGuYa-Q.js.map
+//# sourceMappingURL=module-B3lMiC6f.js.map

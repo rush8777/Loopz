@@ -2,10 +2,10 @@ import { ScreenAccess, type ScreenAvailability } from "./screenAccess";
 import { completedActions } from "./actions";
 import { applyThemeStyles, mountThemePresentation } from "../runtime/ThemeStyles";
 export { createGeoGuidance } from "../runtime/GeoGuidance";
-import type { AdaptiveTaskView, DeliveredGeoAgent, GeoAgentMountOptions, GeoAgentRuntime, GuideRecommendationAction, HighlightRecommendationAction, GuidanceStatus } from "./types";
+import type { AdaptiveTaskAction, AdaptiveTaskView, DeliveredGeoAgent, GeoAgentMountOptions, GeoAgentRuntime, GuideRecommendationAction, HighlightRecommendationAction, GuidanceStatus } from "./types";
 
 interface Citation { documentId: string; title: string; url: string | null }
-interface Answer { schemaVersion: number; messageId: string; message: string; citations: Citation[]; actions?: unknown }
+interface Answer { schemaVersion: number; messageId: string; message: string; citations: Citation[]; actions?: unknown; requiresScreen?: true }
 interface Turn { requestId: string; question: string; answer?: Answer; partial?: string; feedback?: string; error?: string }
 interface StoredSession { token: string; verified: boolean; conversationId?: string }
 
@@ -225,8 +225,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private screenNotice = create("div", undefined, "guidance");
   private screen: ScreenAccess;
   private screenBusy = false;
-  private screenDefaultOn = true;
-  private screenAutoAttempt = "";
+  private afterScreenConsent?: () => void;
   private conversationOpening: Promise<string> | null = null;
   private newButton = button("", "icon-button");
   private lifecycle = new AbortController();
@@ -251,7 +250,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.storageKey = !options.preview && persistence === "tab" ? "movcues:geo-agent:" + scope : null;
     this.taskKey = !options.preview ? "movcues:geo-task:" + scope : null;
     this.base = `${options.apiBase.replace(/\/$/, "")}/public/sites/${encodeURIComponent(options.siteId)}/geo-agent/${encodeURIComponent(delivery.id)}`;
-    this.screen = new ScreenAccess(this.base, () => { this.renderScreen(); this.autoEnableScreen(); }, options.loadInterfaceReader);
+    this.screen = new ScreenAccess(this.base, () => this.renderScreen(), options.loadInterfaceReader);
     try {
       if (this.storageKey) {
         const data = JSON.parse(sessionStorage.getItem(this.storageKey) ?? "null");
@@ -320,10 +319,16 @@ class GeoAgentWidget implements GeoAgentRuntime {
       button("Allow for this page"), button("Keep off"));
     const [allow, deny] = this.screenNotice.querySelectorAll("button");
     allow.addEventListener("click", () => void this.enableScreen());
-    deny.addEventListener("click", () => { this.screenNotice.hidden = true; this.screenButton.focus(); });
+    deny.addEventListener("click", () => {
+      this.dismissScreenPrompt();
+      if (this.screenBusy) this.screen.clear();
+      this.setStatus("Screen access stayed off. You can still ask Geo for directions.");
+      this.screenButton.focus();
+    });
     this.screenButton.addEventListener("click", () => {
-      if (this.screen.state === "enabled") { this.screenDefaultOn = false; this.screen.clear(); }
-      else { this.screenNotice.hidden = !this.screenNotice.hidden; if (!this.screenNotice.hidden) allow.focus(); }
+      if (this.screen.state === "enabled") this.screen.clear();
+      else if (this.screenNotice.hidden) this.promptScreenAccess();
+      else this.dismissScreenPrompt();
     });
     this.renderScreen();
     const controls = create("div", undefined, "header-controls");
@@ -397,41 +402,51 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.screenButton.disabled = this.screenBusy || state === "unavailable";
     setButtonIcon(this.screenButton, label, state === "enabled" ? "pointer" : "pointerOff");
     this.screenButton.setAttribute("aria-pressed", String(state === "enabled"));
-    if (state === "enabled" || state === "unavailable") this.screenNotice.hidden = true;
+    if (state === "unavailable") this.dismissScreenPrompt();
+    else if (state === "enabled") this.screenNotice.hidden = true;
+  }
+
+  private dismissScreenPrompt() {
+    this.afterScreenConsent = undefined;
+    this.screenNotice.hidden = true;
+  }
+
+  private promptScreenAccess(after?: () => void) {
+    if (this.screenBusy) return;
+    if (this.screen.state === "unavailable") {
+      this.setStatus("Screen access is unavailable on this page. You can still ask Geo for directions.");
+      return;
+    }
+    this.afterScreenConsent = after;
+    this.screenNotice.hidden = false;
+    this.screenNotice.querySelector("button")?.focus();
   }
 
   private async enableScreen() {
     if (this.screenBusy || this.screenNotice.hidden) return;
-    this.screenDefaultOn = true;
     const url = location.href;
     this.screenBusy = true;
     this.renderScreen();
     try {
       const conversationId = await this.conversation();
+      if (this.screenNotice.hidden || this.destroyed || url !== location.href) return;
       await this.screen.enable({ conversationId, token: this.session!.token }, url);
-      if (this.screen.state === "enabled") {
+      if (!this.destroyed && url === location.href && this.screen.state === "enabled") {
         this.setStatus("Screen access enabled for this page.");
-        this.resumeTaskPresentation();
+        const resume = this.afterScreenConsent;
+        this.afterScreenConsent = undefined;
+        if (resume) resume();
+        else if (!this.panel.hidden) this.resumeTaskPresentation();
       }
-    } catch { this.setStatus("Screen access is unavailable. You can still ask a question."); }
-    finally { this.screenBusy = false; this.screenNotice.hidden = true; this.renderScreen(); this.screenButton.focus(); }
-  }
-
-  private autoEnableScreen() {
-    const url = location.href;
-    if (this.options.preview || this.destroyed || this.panel.hidden || this.opening || !this.restored || !this.screenDefaultOn ||
-      this.screenBusy || this.screen.state !== "off" || this.screenAutoAttempt === url) return;
-    this.screenAutoAttempt = url;
-    this.screenBusy = true;
-    this.renderScreen();
-    void (async () => {
-      try {
-        const conversationId = await this.conversation();
-        if (!this.destroyed && this.screenDefaultOn && url === location.href)
-          await this.screen.enable({ conversationId, token: this.session!.token }, url);
-      } catch { /* Ordinary chat remains available when screen access cannot be enabled. */ }
-      finally { this.screenBusy = false; if (!this.destroyed) { this.renderScreen(); this.autoEnableScreen(); } }
-    })();
+    } catch {
+      if (!this.destroyed && url === location.href && !this.screenNotice.hidden)
+        this.setStatus("Screen access is unavailable. You can still ask Geo for directions.");
+    } finally {
+      this.screenBusy = false;
+      this.dismissScreenPrompt();
+      this.renderScreen();
+      if (!this.panel.hidden && !this.destroyed) this.screenButton.focus();
+    }
   }
 
   hasAdaptiveTask() { return Boolean(this.task); }
@@ -439,7 +454,6 @@ class GeoAgentWidget implements GeoAgentRuntime {
   screenRouteChanged() {
     if (this.task && (this.taskRoute === location.href || this.taskArrival === location.href)) return;
     this.screen.clear(true);
-    this.screenNotice.hidden = true;
     this.screenContextRoute = undefined;
     this.screenRequest?.abort();
     if (this.taskRoute !== location.href) this.taskRequest?.abort();
@@ -513,6 +527,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.launcher.getAnimations().forEach(animation => animation.cancel());
     this.launcher.querySelector("span")?.getAnimations().forEach(animation => animation.cancel());
     if (!open) {
+      this.dismissScreenPrompt();
       this.setLauncherExpanded(false);
       if (!automatic || this.panel.contains(this.host.shadowRoot?.activeElement ?? null)) this.launcher.focus({ preventScroll: automatic });
     }
@@ -589,7 +604,6 @@ class GeoAgentWidget implements GeoAgentRuntime {
     finally {
       this.opening = false;
       this.updateControls();
-      this.autoEnableScreen();
       if (!this.destroyed && !this.panel.hidden && this.restored && url !== location.href) void this.refreshScreenContext();
     }
   }
@@ -726,17 +740,15 @@ class GeoAgentWidget implements GeoAgentRuntime {
 
   private newConversation() {
     if (this.pending || this.opening || this.screenBusy || guidanceLive(this.guidance.state) || this.task) return;
-    this.screenAutoAttempt = location.href;
+    this.dismissScreenPrompt();
     this.screen.clear();
     if (this.session) delete this.session.conversationId;
-    this.screenAutoAttempt = "";
     this.persist();
     this.turns = [];
     this.render();
     this.setStatus("New conversation.");
     this.input.focus();
     void this.event("conversation_reset");
-    this.autoEnableScreen();
   }
 
   private async event(type: string) {
@@ -793,13 +805,24 @@ class GeoAgentWidget implements GeoAgentRuntime {
     }, Math.max(0, this.task.expiresAt - Date.now()));
   }
 
-  private async updateTask(event: "accept" | "arrive" | "pause" | "resume" | "continue" | "cancel", offer?: string) {
-    const taskId = offer ?? this.task?.id;
+  private startTask(action: AdaptiveTaskAction, requiresScreen: boolean) {
+    if (action.expiresAt <= Date.now()) { this.setStatus("This recommendation expired. Ask for fresh guidance."); return; }
+    if (requiresScreen && this.screen.state !== "enabled") {
+      this.promptScreenAccess(() => this.startTask(action, true));
+      return;
+    }
+    void this.updateTask("accept", action, requiresScreen);
+  }
+
+  private async updateTask(event: "accept" | "arrive" | "pause" | "resume" | "continue" | "cancel",
+    offer?: AdaptiveTaskAction, requiresScreen = false) {
+    const taskId = offer?.actionId ?? this.task?.id;
     if (!taskId || this.destroyed || guidanceLive(this.guidance.state) || this.taskRequest && !this.taskRequest.signal.aborted) return;
     const controller = new AbortController();
     const url = location.href;
     this.taskRequest = controller;
     this.taskArrival = event === "arrive" ? url : undefined;
+    this.dismissScreenPrompt();
     this.endHighlight();
     try {
       const session = await this.authenticate();
@@ -823,12 +846,16 @@ class GeoAgentWidget implements GeoAgentRuntime {
             session, task: { id: state.id, revision: state.revision, expiresAt: state.expiresAt },
           }));
         } catch { /* Storage may be unavailable. */ }
-        this.resumeTaskPresentation();
+        this.resumeTaskPresentation(requiresScreen);
       }
     } catch (error) {
       if (!controller.signal.aborted) {
-        if (error instanceof GeoRequestError && (error.status === 404 || error.status === 401)) this.clearTask();
-        this.setStatus("Couldn’t continue guidance on this page.");
+        if (offer && error instanceof GeoRequestError && error.code === "screen_unavailable" && this.screen.state === "off") {
+          this.promptScreenAccess(() => this.startTask(offer, true));
+        } else {
+          if (error instanceof GeoRequestError && (error.status === 404 || error.status === 401)) this.clearTask();
+          this.setStatus("Couldn’t continue guidance on this page.");
+        }
       }
     } finally {
       if (this.taskRequest === controller) {
@@ -909,8 +936,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
     }
   }
 
-  private resumeTaskPresentation() {
-    if (this.delivery.configuration.guidancePresentation && this.screen.state === "enabled" && this.task?.status === "guiding" && this.task.highlight) {
+  private resumeTaskPresentation(startRoute = false) {
+    if ((startRoute || this.delivery.configuration.guidancePresentation) && this.screen.state === "enabled" && this.task?.status === "guiding" && this.task.highlight) {
       void this.startHighlight(this.task.highlight, this.task.instruction);
     }
   }
@@ -918,7 +945,10 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private async startHighlight(action: HighlightRecommendationAction, instruction?: string) {
     if (this.actionPending || guidanceLive(this.guidance.state) || this.destroyed) return;
     if (action.expiresAt <= Date.now()) { this.setStatus("This recommendation expired. Ask again."); return; }
-    if (this.screen.state !== "enabled") { this.setStatus("Turn on screen access to highlight this control."); return; }
+    if (this.screen.state !== "enabled") {
+      this.promptScreenAccess(() => void this.startHighlight(action, instruction));
+      return;
+    }
     this.endHighlight();
     const controller = new AbortController();
     this.highlight = controller;
@@ -1044,7 +1074,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
             if (action.type === "start_task") {
               const guide = button(action.label, "guide-action");
               guide.disabled = !!this.task || !!this.taskRequest || guidanceLive(this.guidance.state) || action.expiresAt <= Date.now();
-              guide.addEventListener("click", () => void this.updateTask("accept", action.actionId));
+              guide.addEventListener("click", () => this.startTask(action, turn.answer?.requiresScreen === true));
               actions.append(guide);
               continue;
             }

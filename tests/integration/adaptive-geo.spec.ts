@@ -52,24 +52,25 @@ test("restores a documented task across full navigation and reload without scree
     category: "Navigation", readable: true, destination: "/interface-settings", selectors: ['[data-testid="workspace-settings"]'], description: "" },
     { id: crypto.randomUUID(), label: "Create project", role: "button", category: "Controls", readable: true, selectors: [], description: "" }]);
 
-  const { builtIn } = await (await request.get(admin + "/theme", { headers })).json();
-  const cursorStyle = await request.post(admin + "/style-presets", { headers, data: { name: "Guidance artwork", tokens: {
-    ...builtIn.minimal, presentations: { cursor_follow: {
-      version: 1,
-      html: '<section class="movcues-widget geo-custom" data-movcues-widget-type="cursor_follow" data-movcues-document-version="1">'
-        + ["heading", "body", "primary", "secondary", "image"].map(slot => `<div data-movcues-content="${slot}"></div>`).join("") + "</section>",
-      css: ".movcues-widget.geo-custom{display:grid;gap:12px;background:#48266a;border-radius:19px}",
-    } },
-  } } });
-  expect(cursorStyle.status(), await cursorStyle.text()).toBe(201);
   const cursor = await request.post(admin + "/experiences", { headers, data: {
-    kind: "widget", widgetType: "cursor_follow", name: "Guidance widget", builderMode: "onsite", buildUrl: siteOrigin + "/interface-fixture/example",
-    template: "widget-cursor-hint", theme: { source: "saved", presetId: (await cursorStyle.json()).preset.id },
+    kind: "widget", widgetType: "cursor_follow", name: "Guidance widget", builderMode: "grapesjs",
+    buildUrl: siteOrigin + "/interface-fixture/example",
   } });
   expect(cursor.status(), await cursor.text()).toBe(201);
   const cursorWidget = await cursor.json();
-  const { id: cursorVersionId, revision: cursorVersionRevision } = cursorWidget.draftVersion;
   expect(cursorWidget.publishedVersion).toBeNull();
+  const cursorDraft = cursorWidget.draftVersion;
+  cursorDraft.definition.builder = {
+    version: 1, projectData: {},
+    html: '<section class="movcues-widget geo-custom" data-movcues-widget-type="cursor_follow"><h2 data-movcues-content="heading">Guide</h2><p data-movcues-content="body">Instruction</p></section>',
+    css: ".movcues-widget.geo-custom{display:grid;gap:12px;background:#48266a;border-radius:19px}",
+  };
+  cursorDraft.definition.behavior.cursorOffset = { x: 16, y: 16 };
+  cursorDraft.definition.targeting.trigger = { type: "manual" };
+  const cursorSaved = await request.patch(`${admin}/experiences/${cursorWidget.id}`, { headers,
+    data: { revision: cursorDraft.revision, definition: cursorDraft.definition } });
+  expect(cursorSaved.status(), await cursorSaved.text()).toBe(200);
+  const { id: cursorVersionId, revision: cursorVersionRevision } = (await cursorSaved.json()).draftVersion;
   const created = await request.post(admin + "/experiences", { headers, data: { kind: "widget", widgetType: "geo_agent", name: "Geo", builderMode: "geo_agent" } });
   expect(created.status(), await created.text()).toBe(201);
   const widget = await created.json();
@@ -82,7 +83,11 @@ test("restores a documented task across full navigation and reload without scree
   expect(published.status(), await published.text()).toBe(200);
 
   const taskRequests: unknown[] = [];
-  page.on("request", req => { if (req.url().includes("/task?")) taskRequests.push(req.postDataJSON()); });
+  const screenRequests: string[] = [];
+  page.on("request", req => {
+    if (req.url().includes("/task?")) taskRequests.push(req.postDataJSON());
+    if (/\/(?:screen-access|highlight)(?:\/ticket)?\?/.test(req.url())) screenRequests.push(new URL(req.url()).pathname);
+  });
   await page.goto(siteOrigin + "/interface-fixture/example?site=" + site.siteId);
   const open = () => page.getByRole("button", { name: "Chat with Geo Agent" }).click();
   await open();
@@ -142,14 +147,24 @@ test("restores a documented task across full navigation and reload without scree
   await open();
   await input.fill("How do I go to Billing?");
   await input.press("Enter");
+  const routeRequests = taskRequests.length;
+  const screenBeforeOffer = screenRequests.length;
   await start.click();
-  await page.getByRole("button", { name: "Turn on screen access" }).click();
+  await expect(page.getByRole("button", { name: "Allow for this page" })).toBeVisible();
+  expect(taskRequests).toHaveLength(routeRequests);
+  expect(screenRequests).toHaveLength(screenBeforeOffer);
+  await page.getByRole("button", { name: "Keep off" }).click();
+  await expect(page.getByText("Screen access stayed off.", { exact: false })).toBeVisible();
+  expect(taskRequests).toHaveLength(routeRequests);
+  await start.click();
   await page.getByRole("button", { name: "Allow for this page" }).click();
   await expect(follower).toContainText("Workspace settings");
+  await expect(page).toHaveURL(/\/interface-fixture\/example/);
   await page.getByRole("link", { name: "Workspace settings" }).click();
   await expect(page).toHaveURL(/\/interface-settings$/);
   await open();
-  await page.getByRole("button", { name: "Turn on screen access" }).click();
+  await expect(follower).toHaveCount(0);
+  await page.getByRole("button", { name: "Show me where" }).click();
   await page.getByRole("button", { name: "Allow for this page" }).click();
   await expect(follower).toContainText("Billing");
   await page.getByRole("link", { name: "Billing", exact: true }).click();
@@ -162,11 +177,16 @@ test("restores a documented task across full navigation and reload without scree
   await input.fill("How to create project?");
   await input.press("Enter");
   await expect(page.getByRole("log", { name: "Chat messages" }).getByText("Choose Create project to open the setup form.")).toBeVisible();
-  await page.getByRole("button", { name: "Turn on screen access" }).click();
-  await page.getByRole("button", { name: "Allow for this page" }).click();
+  const beforeHighlight = screenRequests.length;
   await input.fill("Show me where Create project is");
   await input.press("Enter");
   await page.getByRole("button", { name: "Show me where" }).click();
+  await expect(page.getByRole("button", { name: "Allow for this page" })).toBeVisible();
+  expect(screenRequests).toHaveLength(beforeHighlight);
+  await expect(follower).toHaveCount(0);
+  await page.getByRole("button", { name: "Allow for this page" }).click();
   await expect(follower).toContainText("Create project");
+  await page.getByRole("button", { name: "Turn off screen access" }).click();
+  await expect(follower).toHaveCount(0);
   await context.unrouteAll({ behavior: "ignoreErrors" });
 });

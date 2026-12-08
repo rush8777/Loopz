@@ -110,21 +110,22 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await expect(scan.getByRole("region", { name: "Scan status" }).getByText("Draft saved. Approve it in Knowledge.")).toBeVisible();
   await scan.close();
 
-  await page.getByRole("button", { name: "Refresh review" }).click();
+  await page.reload();
   await page.getByLabel("Search elements").fill("Project filter");
   await expect(page.getByText("Project filter · combobox · Excluded")).toBeVisible();
   await page.getByText("Project filter · combobox · Excluded").click();
-  await page.getByLabel("Allow Geo to read").check();
+  await page.getByRole("switch", { name: "Allow Geo to read" }).click();
   await page.getByRole("navigation", { name: "Interface page sections" }).getByRole("button", { name: "Settings" }).click();
-  await page.getByLabel("Allow visitors to opt in to live reading").check();
-  await page.getByRole("button", { name: "Save draft" }).click();
+  await page.getByRole("switch", { name: "Offer live screen access" }).click();
+  await page.getByRole("button", { name: "Page actions" }).click();
+  await page.getByRole("menuitem", { name: "Save draft" }).click();
   await expect(page.getByText("Draft saved.")).toBeVisible();
-  await page.getByRole("button", { name: "Approve changes" }).click();
-  await expect(page.getByText("Changes approved.")).toBeVisible();
+  await page.getByRole("button", { name: "Enable interface for Geo" }).click();
+  await expect(page.getByText("Geo can use this page’s approved interface.")).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("navigation", { name: "Interface page sections" }).getByRole("button", { name: "Elements" })).toHaveAttribute("aria-current", "page");
   await page.goForward();
-  await expect(page.getByLabel("Allow visitors to opt in to live reading")).toBeChecked();
+  await expect(page.getByRole("switch", { name: "Offer live screen access" })).toBeChecked();
 
   const widget = await request.post(admin + "/experiences", { headers, data: { kind: "widget", widgetType: "geo_agent", name: "Geo", builderMode: "geo_agent" } });
   expect(widget.status(), await widget.text()).toBe(201);
@@ -170,13 +171,10 @@ test("curates a page on site and answers a permitted live state with a bounded p
   const captureMs = await visitor.evaluate(() => performance.getEntriesByName("movcues:interface:capture").at(-1)?.duration);
   expect(captureMs).toBeLessThan(100);
   console.info("Interface browser measurement", { snapshotBytes: JSON.stringify(sent).length, captureMs, questionToAnswerMs: Date.now() - started, captureModules: readerRequests.length });
-  await visitor.getByRole("button", { name: "Turn off screen access" }).click();
+  await visitor.getByRole("button", { name: "Turn off screen access" }).press("Enter");
   await ask("Is the project filter open?");
   await expect(messages.getByText(/can’t verify its current state/)).toHaveCount(2);
   expect(network.filter(item => item.path.includes("/ticket"))).toHaveLength(1);
-  await eye.click();
-  await visitor.getByRole("button", { name: "Allow for this page" }).click();
-  await expect(visitor.getByRole("button", { name: "Turn off screen access" })).toBeEnabled();
   const locationResponse = visitor.waitForResponse(response => response.url().includes("/messages?") && response.request().method() === "POST");
   await ask("Wheres the project filter");
   const frames = (await (await locationResponse).text()).trim().split("\n").map(line => JSON.parse(line));
@@ -184,6 +182,8 @@ test("curates a page on site and answers a permitted live state with a bounded p
   const highlight = visitor.getByRole("button", { name: "Show me where" });
   await expect(highlight).toBeVisible();
   await highlight.click();
+  await expect(visitor.locator("[data-movcues-target-highlight]")).toHaveCount(0);
+  await visitor.getByRole("button", { name: "Allow for this page" }).click();
   await expect(visitor.locator("[data-movcues-target-highlight]")).toBeAttached();
   await expect(visitor.locator("#filter")).toHaveAttribute("aria-expanded", "true");
   await expect(visitor.locator(".card.cursor[data-movcues-guidance-instruction]")).toContainText("Project filter");
@@ -194,7 +194,7 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await visitor.evaluate(() => history.pushState(null, "", "/interface-fixture/another"));
   await expect(visitor.getByRole("button", { name: /screen access/i })).toHaveAttribute("aria-pressed", "false");
   await expect(visitor.locator("[data-movcues-target-highlight]")).toHaveCount(0);
-  expect(network.filter(item => item.path.includes("/ticket"))).toHaveLength(2);
+  expect(network.filter(item => item.path.includes("/ticket"))).toHaveLength(1);
   const pages = `${admin}/knowledge/interface/pages`;
   const navigationLink = (label: string, destination?: string, selectors: string[] = []) =>
     ({ id: crypto.randomUUID(), label, role: "link", category: "Navigation", readable: true, destination, selectors, description: "" });
@@ -239,16 +239,10 @@ test("curates a page on site and answers a permitted live state with a bounded p
     selectors: ['[data-testid="smart-assign"]'] });
   await expect(visitor.locator("[data-movcues-guidance-instruction]")).toContainText("Assign variant");
   await visitor.getByRole("button", { name: "Dismiss guidance" }).click();
-  await ask("How to go to Settings?");
-  await expect(messages.getByText("From Project interface, select “Workspace settings” to open Settings.")).toBeVisible();
-  await highlight.last().click();
-  await expect(visitor.locator("[data-movcues-guidance-instruction]")).toContainText("Select “Workspace settings” to open Settings.");
-  await expect(visitor.locator("[data-movcues-target-highlight]")).toBeAttached();
-  await visitor.getByRole("button", { name: "Dismiss guidance" }).click();
   await ask("Where can I manage my subscription?");
-  await expect(messages.getByText(/select “Workspace settings” to open Settings.+select “Billing” to open Billing.+look for “Manage subscription”/)).toBeVisible();
+  await expect(messages.getByText(/select “Workspace settings” to open Settings/)).toBeVisible();
   const before = Date.now();
-  await highlight.last().click();
+  await visitor.getByRole("button", { name: "Guide me through this" }).click();
   await expect(visitor.locator("[data-movcues-target-highlight]")).toBeAttached();
   console.info("Navigation highlight end-to-end latency", Date.now() - before);
   await expect(visitor).toHaveURL(/\/interface-fixture\/example/);

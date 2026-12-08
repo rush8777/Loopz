@@ -857,8 +857,6 @@ input:focus-visible{outline-offset:-2px}
       this.screenButton = button("", "icon-button screen-access");
       this.screenNotice = create("div", void 0, "guidance");
       this.screenBusy = false;
-      this.screenDefaultOn = true;
-      this.screenAutoAttempt = "";
       this.conversationOpening = null;
       this.newButton = button("", "icon-button");
       this.lifecycle = new AbortController();
@@ -876,10 +874,7 @@ input:focus-visible{outline-offset:-2px}
       this.storageKey = !options.preview && persistence === "tab" ? "movcues:geo-agent:" + scope : null;
       this.taskKey = !options.preview ? "movcues:geo-task:" + scope : null;
       this.base = `${options.apiBase.replace(/\/$/, "")}/public/sites/${encodeURIComponent(options.siteId)}/geo-agent/${encodeURIComponent(delivery.id)}`;
-      this.screen = new ScreenAccess(this.base, () => {
-        this.renderScreen();
-        this.autoEnableScreen();
-      }, options.loadInterfaceReader);
+      this.screen = new ScreenAccess(this.base, () => this.renderScreen(), options.loadInterfaceReader);
       try {
         if (this.storageKey) {
           const data = JSON.parse(sessionStorage.getItem(this.storageKey) ?? "null");
@@ -959,17 +954,15 @@ input:focus-visible{outline-offset:-2px}
       const [allow, deny] = this.screenNotice.querySelectorAll("button");
       allow.addEventListener("click", () => void this.enableScreen());
       deny.addEventListener("click", () => {
-        this.screenNotice.hidden = true;
+        this.dismissScreenPrompt();
+        if (this.screenBusy) this.screen.clear();
+        this.setStatus("Screen access stayed off. You can still ask Geo for directions.");
         this.screenButton.focus();
       });
       this.screenButton.addEventListener("click", () => {
-        if (this.screen.state === "enabled") {
-          this.screenDefaultOn = false;
-          this.screen.clear();
-        } else {
-          this.screenNotice.hidden = !this.screenNotice.hidden;
-          if (!this.screenNotice.hidden) allow.focus();
-        }
+        if (this.screen.state === "enabled") this.screen.clear();
+        else if (this.screenNotice.hidden) this.promptScreenAccess();
+        else this.dismissScreenPrompt();
       });
       this.renderScreen();
       const controls = create("div", void 0, "header-controls");
@@ -1048,50 +1041,49 @@ input:focus-visible{outline-offset:-2px}
       this.screenButton.disabled = this.screenBusy || state === "unavailable";
       setButtonIcon(this.screenButton, label, state === "enabled" ? "pointer" : "pointerOff");
       this.screenButton.setAttribute("aria-pressed", String(state === "enabled"));
-      if (state === "enabled" || state === "unavailable") this.screenNotice.hidden = true;
+      if (state === "unavailable") this.dismissScreenPrompt();
+      else if (state === "enabled") this.screenNotice.hidden = true;
+    }
+    dismissScreenPrompt() {
+      this.afterScreenConsent = void 0;
+      this.screenNotice.hidden = true;
+    }
+    promptScreenAccess(after) {
+      var _a;
+      if (this.screenBusy) return;
+      if (this.screen.state === "unavailable") {
+        this.setStatus("Screen access is unavailable on this page. You can still ask Geo for directions.");
+        return;
+      }
+      this.afterScreenConsent = after;
+      this.screenNotice.hidden = false;
+      (_a = this.screenNotice.querySelector("button")) == null ? void 0 : _a.focus();
     }
     async enableScreen() {
       if (this.screenBusy || this.screenNotice.hidden) return;
-      this.screenDefaultOn = true;
       const url = location.href;
       this.screenBusy = true;
       this.renderScreen();
       try {
         const conversationId = await this.conversation();
+        if (this.screenNotice.hidden || this.destroyed || url !== location.href) return;
         await this.screen.enable({ conversationId, token: this.session.token }, url);
-        if (this.screen.state === "enabled") {
+        if (!this.destroyed && url === location.href && this.screen.state === "enabled") {
           this.setStatus("Screen access enabled for this page.");
-          this.resumeTaskPresentation();
+          const resume = this.afterScreenConsent;
+          this.afterScreenConsent = void 0;
+          if (resume) resume();
+          else if (!this.panel.hidden) this.resumeTaskPresentation();
         }
       } catch {
-        this.setStatus("Screen access is unavailable. You can still ask a question.");
+        if (!this.destroyed && url === location.href && !this.screenNotice.hidden)
+          this.setStatus("Screen access is unavailable. You can still ask Geo for directions.");
       } finally {
         this.screenBusy = false;
-        this.screenNotice.hidden = true;
+        this.dismissScreenPrompt();
         this.renderScreen();
-        this.screenButton.focus();
+        if (!this.panel.hidden && !this.destroyed) this.screenButton.focus();
       }
-    }
-    autoEnableScreen() {
-      const url = location.href;
-      if (this.options.preview || this.destroyed || this.panel.hidden || this.opening || !this.restored || !this.screenDefaultOn || this.screenBusy || this.screen.state !== "off" || this.screenAutoAttempt === url) return;
-      this.screenAutoAttempt = url;
-      this.screenBusy = true;
-      this.renderScreen();
-      void (async () => {
-        try {
-          const conversationId = await this.conversation();
-          if (!this.destroyed && this.screenDefaultOn && url === location.href)
-            await this.screen.enable({ conversationId, token: this.session.token }, url);
-        } catch {
-        } finally {
-          this.screenBusy = false;
-          if (!this.destroyed) {
-            this.renderScreen();
-            this.autoEnableScreen();
-          }
-        }
-      })();
     }
     hasAdaptiveTask() {
       return Boolean(this.task);
@@ -1100,7 +1092,6 @@ input:focus-visible{outline-offset:-2px}
       var _a, _b;
       if (this.task && (this.taskRoute === location.href || this.taskArrival === location.href)) return;
       this.screen.clear(true);
-      this.screenNotice.hidden = true;
       this.screenContextRoute = void 0;
       (_a = this.screenRequest) == null ? void 0 : _a.abort();
       if (this.taskRoute !== location.href) (_b = this.taskRequest) == null ? void 0 : _b.abort();
@@ -1186,6 +1177,7 @@ input:focus-visible{outline-offset:-2px}
       this.launcher.getAnimations().forEach((animation) => animation.cancel());
       (_a = this.launcher.querySelector("span")) == null ? void 0 : _a.getAnimations().forEach((animation) => animation.cancel());
       if (!open) {
+        this.dismissScreenPrompt();
         this.setLauncherExpanded(false);
         if (!automatic || this.panel.contains(((_b = this.host.shadowRoot) == null ? void 0 : _b.activeElement) ?? null)) this.launcher.focus({ preventScroll: automatic });
       }
@@ -1261,7 +1253,6 @@ input:focus-visible{outline-offset:-2px}
       } finally {
         this.opening = false;
         this.updateControls();
-        this.autoEnableScreen();
         if (!this.destroyed && !this.panel.hidden && this.restored && url !== location.href) void this.refreshScreenContext();
       }
     }
@@ -1412,17 +1403,15 @@ input:focus-visible{outline-offset:-2px}
     }
     newConversation() {
       if (this.pending || this.opening || this.screenBusy || guidanceLive(this.guidance.state) || this.task) return;
-      this.screenAutoAttempt = location.href;
+      this.dismissScreenPrompt();
       this.screen.clear();
       if (this.session) delete this.session.conversationId;
-      this.screenAutoAttempt = "";
       this.persist();
       this.turns = [];
       this.render();
       this.setStatus("New conversation.");
       this.input.focus();
       void this.event("conversation_reset");
-      this.autoEnableScreen();
     }
     async event(type) {
       if (!this.session || this.destroyed) return;
@@ -1485,14 +1474,26 @@ input:focus-visible{outline-offset:-2px}
         this.updateControls();
       }, Math.max(0, this.task.expiresAt - Date.now()));
     }
-    async updateTask(event, offer) {
+    startTask(action, requiresScreen) {
+      if (action.expiresAt <= Date.now()) {
+        this.setStatus("This recommendation expired. Ask for fresh guidance.");
+        return;
+      }
+      if (requiresScreen && this.screen.state !== "enabled") {
+        this.promptScreenAccess(() => this.startTask(action, true));
+        return;
+      }
+      void this.updateTask("accept", action, requiresScreen);
+    }
+    async updateTask(event, offer, requiresScreen = false) {
       var _a, _b, _c, _d;
-      const taskId = offer ?? ((_a = this.task) == null ? void 0 : _a.id);
+      const taskId = (offer == null ? void 0 : offer.actionId) ?? ((_a = this.task) == null ? void 0 : _a.id);
       if (!taskId || this.destroyed || guidanceLive(this.guidance.state) || this.taskRequest && !this.taskRequest.signal.aborted) return;
       const controller = new AbortController();
       const url = location.href;
       this.taskRequest = controller;
       this.taskArrival = event === "arrive" ? url : void 0;
+      this.dismissScreenPrompt();
       this.endHighlight();
       try {
         const session = await this.authenticate();
@@ -1521,12 +1522,16 @@ input:focus-visible{outline-offset:-2px}
             }));
           } catch {
           }
-          this.resumeTaskPresentation();
+          this.resumeTaskPresentation(requiresScreen);
         }
       } catch (error) {
         if (!controller.signal.aborted) {
-          if (error instanceof GeoRequestError && (error.status === 404 || error.status === 401)) this.clearTask();
-          this.setStatus("Couldn’t continue guidance on this page.");
+          if (offer && error instanceof GeoRequestError && error.code === "screen_unavailable" && this.screen.state === "off") {
+            this.promptScreenAccess(() => this.startTask(offer, true));
+          } else {
+            if (error instanceof GeoRequestError && (error.status === 404 || error.status === 401)) this.clearTask();
+            this.setStatus("Couldn’t continue guidance on this page.");
+          }
         }
       } finally {
         if (this.taskRequest === controller) {
@@ -1624,9 +1629,9 @@ input:focus-visible{outline-offset:-2px}
         if (reopen && this.panel.hidden) this.toggle(true, true);
       }
     }
-    resumeTaskPresentation() {
+    resumeTaskPresentation(startRoute = false) {
       var _a;
-      if (this.delivery.configuration.guidancePresentation && this.screen.state === "enabled" && ((_a = this.task) == null ? void 0 : _a.status) === "guiding" && this.task.highlight) {
+      if ((startRoute || this.delivery.configuration.guidancePresentation) && this.screen.state === "enabled" && ((_a = this.task) == null ? void 0 : _a.status) === "guiding" && this.task.highlight) {
         void this.startHighlight(this.task.highlight, this.task.instruction);
       }
     }
@@ -1638,7 +1643,7 @@ input:focus-visible{outline-offset:-2px}
         return;
       }
       if (this.screen.state !== "enabled") {
-        this.setStatus("Turn on screen access to highlight this control.");
+        this.promptScreenAccess(() => void this.startHighlight(action, instruction));
         return;
       }
       this.endHighlight();
@@ -1797,7 +1802,10 @@ input:focus-visible{outline-offset:-2px}
               if (action.type === "start_task") {
                 const guide2 = button(action.label, "guide-action");
                 guide2.disabled = !!this.task || !!this.taskRequest || guidanceLive(this.guidance.state) || action.expiresAt <= Date.now();
-                guide2.addEventListener("click", () => void this.updateTask("accept", action.actionId));
+                guide2.addEventListener("click", () => {
+                  var _a2;
+                  return this.startTask(action, ((_a2 = turn.answer) == null ? void 0 : _a2.requiresScreen) === true);
+                });
                 actions.append(guide2);
                 continue;
               }
