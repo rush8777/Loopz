@@ -35,6 +35,10 @@ test("manual modal composition persists through the dashboard, Live Editor and p
   const created = await response.json();
   const endpoint = `${experiences}/${created.id}`;
   const read = async () => (await (await request.get(endpoint, { headers })).json());
+  const composition = created.draftVersion.definition;
+  composition.design.size = { width: { mode: "fixed", value: 760 }, height: { mode: "auto" } };
+  const sized = await request.patch(endpoint, { headers, data: { revision: created.draftVersion.revision, composition } });
+  expect(sized.status(), await sized.text()).toBe(200);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/login");
@@ -47,9 +51,28 @@ test("manual modal composition persists through the dashboard, Live Editor and p
   await flow(page).getByRole("button", { name: "Edit design", exact: true }).click();
   await expect(flow(page).locator('[data-editor-ready="true"]')).toHaveCount(1);
   const frame = active(page);
+  const geo = page.getByRole("complementary", { name: "Geo", exact: true });
+  const right = page.getByRole("complementary", { name: "Step settings" });
+  const stage = flow(page).locator(".flow-manual-canvas");
+  const wideCard = frame.locator(".card");
+  await expect(geo).toBeVisible();
+  await expect(right).toBeVisible();
+  await expect(flow(page).locator(".flow-overview")).toBeHidden();
+  const [chatBox, stageBox, inspectorBox] = await Promise.all([geo.boundingBox(), stage.boundingBox(), right.boundingBox()]);
+  expect(chatBox!.x + chatBox!.width).toBeLessThanOrEqual(stageBox!.x + 1);
+  expect(stageBox!.x + stageBox!.width).toBeLessThanOrEqual(inspectorBox!.x + 1);
+  for (const width of [1440, 1024, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(wideCard).toHaveCSS("width", "760px");
+    await expect.poll(async () => {
+      const [canvas, card] = await Promise.all([stage.boundingBox(), wideCard.boundingBox()]);
+      return !!canvas && !!card && card.x >= canvas.x && card.x + card.width <= canvas.x + canvas.width &&
+        card.y >= canvas.y && card.y + card.height <= canvas.y + canvas.height;
+    }).toBe(true);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await editHeading(frame, "Create a better workspace");
   await expect.poll(async () => (await read()).draftVersion.definition.content.heading).toBe("Create a better workspace");
-  const right = page.getByRole("complementary", { name: "Step settings" });
   await frame.getByRole("button", { name: "Split into columns" }).click();
   await frame.getByRole("button", { name: "Add block", exact: true }).click();
   await frame.getByRole("button", { name: "Text", exact: true }).click();
@@ -73,7 +96,7 @@ test("manual modal composition persists through the dashboard, Live Editor and p
   await radius.press("Tab");
   await expect(frame.getByRole("button", { name: "Start now" })).toHaveCSS("border-top-left-radius", "17px");
   const popup = page.waitForEvent("popup");
-  await flow(page).getByRole("button", { name: "Live Editor", exact: true }).click();
+  await flow(page).getByRole("region", { name: "Focused design" }).getByRole("button", { name: "Live Editor", exact: true }).click();
   const live = await popup;
   await expect(live.locator("[data-editor-dock]")).toBeVisible();
   await expect(live.locator("[data-movcues-experience] .movcues-widget > .movcues-cell")).toHaveCSS("gap", "27px");
@@ -87,6 +110,9 @@ test("manual modal composition persists through the dashboard, Live Editor and p
   await expect.poll(async () => (await read()).draftVersion.definition.content.heading).toBe("Create your workspace");
   await live.close();
   await expect(active(page).getByRole("heading", { name: "Create your workspace" })).toBeVisible();
+  await flow(page).getByRole("button", { name: "Back to flow" }).click();
+  await expect(flow(page).locator(".flow-manual-canvas")).toHaveCount(0);
+  await expect(flow(page).locator(".flow-card")).toBeVisible();
   await page.reload();
   await expect(flow(page).frameLocator("iframe").getByRole("heading", { name: "Create your workspace" })).toBeVisible();
   const draft = (await read()).draftVersion;

@@ -62,6 +62,7 @@ test("an approved Geo composition survives draft reload, Live Editor, publish, S
   await page.getByRole("button", { name: "Focus design" }).click();
   await expect(geo(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "Back to flow" })).toBeVisible();
+  await expect(canvas(page).locator('[data-editor-ready="true"]')).toHaveCount(1);
   await geo(page).getByRole("button", { name: "Hide Geo" }).click();
   await canvas(page).getByRole("button", { name: "Geo", exact: true }).click();
   await expect(page.getByRole("button", { name: "Back to flow" })).toBeVisible();
@@ -92,7 +93,6 @@ test("an approved Geo composition survives draft reload, Live Editor, publish, S
   await expect.poll(async () => (await read()).draftVersion.definition.content.heading).toBe(created.draftVersion.definition.content.heading);
   await geo(page).getByRole("button", { name: "Redo Geo edit" }).click();
   await expect.poll(async () => (await read()).draftVersion.definition.content.heading).toBe(title);
-  await canvas(page).getByRole("button", { name: "Edit design", exact: true }).click();
   const editor = canvas(page).frameLocator(".flow-manual-canvas iframe");
   await expect(canvas(page).locator('[data-editor-ready="true"]')).toHaveCount(1);
   const inlineHeading = editor.locator('[data-movcues-content="heading"]').first();
@@ -127,7 +127,7 @@ test("an approved Geo composition survives draft reload, Live Editor, publish, S
   const revised = (await read()).draftVersion.definition;
   expect(revised.builder.projectData.widgetPresentation).toEqual(manualStyle);
   await expect(editor.locator('[data-movcues-content="heading"]').first()).toHaveText(revisedTitle);
-  await canvas(page).getByRole("button", { name: "Done editing", exact: true }).click();
+  await canvas(page).getByRole("button", { name: "Back to flow", exact: true }).click();
   await ask(page, "Create a translucent glass-style card with a soft blue and purple gradient, backdrop blur, delicate borders and layered shadows.");
   await geo(page).getByRole("button", { name: "Apply", exact: true }).click();
   await expect.poll(async () => (await read()).draftVersion.definition.builder.projectData.widgetPresentation.css).toContain("blur(18px)");

@@ -81,7 +81,7 @@ test("guide steps share one authoring session at 1, 5, 10 and 20 nodes", async (
     const resizeMs = Date.now() - resizeAt;
     const editing = await sample();
     const navigationAt = Date.now();
-    await first.getByRole("button", { name: "Done editing", exact: true }).click();
+    await flow.getByRole("button", { name: "Back to flow", exact: true }).click();
     await expect(flow.locator(".flow-manual-canvas")).toHaveCount(0);
     const navigateMs = Date.now() - navigationAt;
     await expect.poll(async () => (await read()).steps[0].content.heading).toBe(`Measured step ${count}`);
@@ -95,11 +95,11 @@ test("guide steps share one authoring session at 1, 5, 10 and 20 nodes", async (
       await heading.pressSequentially("Second independently edited step");
       await heading.press("Escape");
       const popup = page.waitForEvent("popup");
-      await second.getByRole("button", { name: "Live Editor", exact: true }).click();
+      await flow.getByRole("region", { name: "Focused design" }).getByRole("button", { name: "Live Editor", exact: true }).click();
       const live = await popup;
       await expect(live.locator("[data-movcues-experience]").getByText("Second independently edited step")).toBeVisible();
       await live.close();
-      await second.getByRole("button", { name: "Done editing", exact: true }).click();
+      await flow.getByRole("button", { name: "Back to flow", exact: true }).click();
       const draft = await read();
       expect(draft.steps[0].content.heading).toBe("Measured step 5");
       expect(draft.steps[1].content.heading).toBe("Second independently edited step");
