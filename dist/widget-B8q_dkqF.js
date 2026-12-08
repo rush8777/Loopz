@@ -1,4 +1,4 @@
-import { l as loadSdkBundle, s as sdkBundleUrl, a as localEntry, i as isGuideDefinition, c as canRestoreGuidance, b as applyThemeStyles, m as mountThemePresentation } from "./module-BGDfGyIm.js";
+import { l as loadSdkBundle, s as sdkBundleUrl, a as localEntry, i as isGuideDefinition, c as canRestoreGuidance, b as applyThemeStyles, m as mountThemePresentation } from "./module-DBhGRod1.js";
 const revoked = () => new DOMException("Screen access ended", "AbortError");
 class ScreenAccess {
   constructor(base, onChange, loadReader) {
@@ -658,6 +658,8 @@ class GeoAgentWidget {
     this.screenButton = button("", "icon-button screen-access");
     this.screenNotice = create("div", void 0, "guidance");
     this.screenBusy = false;
+    this.screenDefaultOn = true;
+    this.screenAutoAttempt = "";
     this.conversationOpening = null;
     this.newButton = button("", "icon-button");
     this.lifecycle = new AbortController();
@@ -675,7 +677,10 @@ class GeoAgentWidget {
     this.storageKey = !options.preview && persistence === "tab" ? "movcues:geo-agent:" + scope : null;
     this.taskKey = !options.preview ? "movcues:geo-task:" + scope : null;
     this.base = `${options.apiBase.replace(/\/$/, "")}/public/sites/${encodeURIComponent(options.siteId)}/geo-agent/${encodeURIComponent(delivery.id)}`;
-    this.screen = new ScreenAccess(this.base, () => this.renderScreen(), options.loadInterfaceReader);
+    this.screen = new ScreenAccess(this.base, () => {
+      this.renderScreen();
+      this.autoEnableScreen();
+    }, options.loadInterfaceReader);
     try {
       if (this.storageKey) {
         const data = JSON.parse(sessionStorage.getItem(this.storageKey) ?? "null");
@@ -761,8 +766,10 @@ class GeoAgentWidget {
       this.screenButton.focus();
     });
     this.screenButton.addEventListener("click", () => {
-      if (this.screen.state === "enabled") this.screen.clear();
-      else if (this.screenNotice.hidden) this.promptScreenAccess();
+      if (this.screen.state === "enabled") {
+        this.screenDefaultOn = false;
+        this.screen.clear();
+      } else if (this.screenNotice.hidden) this.promptScreenAccess();
       else this.dismissScreenPrompt();
     });
     this.renderScreen();
@@ -862,6 +869,7 @@ class GeoAgentWidget {
   }
   async enableScreen() {
     if (this.screenBusy || this.screenNotice.hidden) return;
+    this.screenDefaultOn = true;
     const url = location.href;
     this.screenBusy = true;
     this.renderScreen();
@@ -885,6 +893,24 @@ class GeoAgentWidget {
       this.renderScreen();
       if (!this.panel.hidden && !this.destroyed) this.screenButton.focus();
     }
+  }
+  autoEnableScreen() {
+    const url = location.href;
+    if (this.options.preview || this.destroyed || this.panel.hidden || this.opening || !this.restored || !this.screenDefaultOn || this.screenBusy || this.screen.state !== "off" || this.screenAutoAttempt === url) return;
+    this.screenAutoAttempt = url;
+    this.screenBusy = true;
+    this.renderScreen();
+    void (async () => {
+      try {
+        const conversationId = await this.conversation();
+        if (!this.destroyed && this.screenDefaultOn && url === location.href)
+          await this.screen.enable({ conversationId, token: this.session.token }, url);
+      } catch {
+      } finally {
+        this.screenBusy = false;
+        if (!this.destroyed) this.renderScreen();
+      }
+    })();
   }
   hasAdaptiveTask() {
     return Boolean(this.task);
@@ -1054,6 +1080,7 @@ class GeoAgentWidget {
     } finally {
       this.opening = false;
       this.updateControls();
+      this.autoEnableScreen();
       if (!this.destroyed && !this.panel.hidden && this.restored && url !== location.href) void this.refreshScreenContext();
     }
   }
@@ -1659,4 +1686,4 @@ export {
   createGeoGuidance,
   mountGeoAgent
 };
-//# sourceMappingURL=widget-DBUPBkJH.js.map
+//# sourceMappingURL=widget-B8q_dkqF.js.map
