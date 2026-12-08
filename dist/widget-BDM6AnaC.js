@@ -1,4 +1,4 @@
-import { l as loadSdkBundle, s as sdkBundleUrl, a as localEntry, i as isGuideDefinition, c as canRestoreGuidance, b as applyThemeStyles, m as mountThemePresentation } from "./module-DxZ4UwvV.js";
+import { l as loadSdkBundle, s as sdkBundleUrl, a as localEntry, i as isGuideDefinition, c as canRestoreGuidance, b as applyThemeStyles, m as mountThemePresentation } from "./module-CGGuYa-Q.js";
 const revoked = () => new DOMException("Screen access ended", "AbortError");
 class ScreenAccess {
   constructor(base, onChange, loadReader) {
@@ -467,12 +467,16 @@ svg{display:block;flex:none}
 .launcher,section{grid-area:1/1;align-self:end;pointer-events:auto}
 .launcher{display:flex;align-items:center;justify-content:center;gap:8px;min-width:52px;min-height:52px;max-width:min(344px,calc(100vw - 32px));padding:10px 14px;border-radius:12px;background:var(--brand);color:var(--on-brand);border:none;box-shadow:0 4px 14px #11182730;font-weight:600;text-align:start}
 .launcher[aria-expanded="true"]{opacity:0;visibility:hidden;transform:translateY(6px) scale(.96);pointer-events:none}
-section{width:min(344px,calc(100vw - 32px));height:min(432px,calc(100vh - 32px));height:min(432px,calc(100dvh - 16px - max(16px,env(safe-area-inset-bottom))));display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;overflow:hidden;background:var(--bg);border:1px solid var(--border);border-radius:var(--movcues-theme-radius,12px);box-shadow:var(--movcues-theme-shadow,0 12px 34px #11182724);transform-origin:bottom right}
+section{position:relative;width:min(344px,calc(100vw - 32px));height:min(432px,calc(100vh - 32px));height:min(432px,calc(100dvh - 16px - max(16px,env(safe-area-inset-bottom))));display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;overflow:visible;background:var(--bg);border:1px solid var(--border);border-radius:var(--movcues-theme-radius,12px);box-shadow:var(--movcues-theme-shadow,0 12px 34px #11182724);transform-origin:bottom right}
 :host([data-side="bottom-left"]) section{transform-origin:bottom left}
 section[hidden]{display:none;opacity:0;transform:translateY(8px) scale(.98);pointer-events:none}
 section[hidden]:not(.preview){transition:none}
 header{display:flex;align-items:center;gap:6px;padding:12px 12px 12px 16px}
 h2{margin:0;min-width:0;flex:1;font-size:18px;font-weight:600;overflow-wrap:anywhere}
+.header-controls{position:absolute;top:-12px;right:-8px;display:flex;align-items:center;padding:2px;border:1px solid var(--border);border-radius:999px;background:var(--bg);box-shadow:0 2px 8px #1118270d}
+.header-controls .icon-button{width:28px;min-height:28px;border-radius:50%}
+.header-controls .screen-access[aria-pressed="true"]{color:var(--movcues-primary-bg,var(--brand));box-shadow:none}
+@media(hover:hover){.header-controls{opacity:0;pointer-events:none}section:hover .header-controls,.header-controls:focus-within{opacity:1;pointer-events:auto}}
 .icon-button{display:grid;place-items:center;flex:none;width:36px;min-height:36px;padding:0;border:0;border-radius:10px;background:transparent;color:var(--muted)}
 .icon-button:enabled:hover,.suggestions button:enabled:hover{background:var(--surface)}
 .messages{overflow:auto;overscroll-behavior:contain;scrollbar-width:none;padding:var(--movcues-theme-spacing,16px);display:flex;flex-direction:column;gap:14px}
@@ -498,7 +502,7 @@ input::placeholder{color:var(--muted);opacity:1}
 input:focus-visible{outline-offset:-2px}
 .status{margin:0;font-size:12px;color:var(--muted)}
 .status:not(:empty){margin-top:6px}
-.attribution{margin:8px 0 0;text-align:center;font-size:11px;color:var(--muted)}
+.attribution{margin:10px 0 0;text-align:center;font-size:11px;line-height:1.5;color:var(--muted)}
 .attribution a{display:inline-block;padding:3px 1px;color:var(--ink);font-weight:600;text-underline-offset:2px}
 .guidance{padding:8px 12px;border-top:1px solid var(--border);font-size:.82em}
 .guidance p{margin:0 0 5px}.guidance button{margin:2px 4px 2px 0}
@@ -531,7 +535,8 @@ function button(text, className) {
 const iconPaths = {
   chat: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2zM12 11h.01M16 11h.01M8 11h.01",
   newChat: "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z",
-  eye: "M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0",
+  pointer: "m4 4 7.07 17a.5.5 0 0 0 .92 0l2.05-5.02a2 2 0 0 1 1.09-1.09l5.02-2.05a.5.5 0 0 0 0-.92L4 4z",
+  pointerOff: "M3 3l18 18M4 4l7.07 17a.5.5 0 0 0 .92 0l2.05-5.02a2 2 0 0 1 1.09-1.09M17.5 14l2.65-1.08a.5.5 0 0 0 0-.92L4 4",
   collapse: "M5 12h14",
   send: "M3.714 3.048a.498.498 0 0 0-.683.627l2.843 7.627a2 2 0 0 1 0 1.396l-2.842 7.627a.498.498 0 0 0 .682.627l18-8.5a.5.5 0 0 0 0-.904zM6 12h16",
   helpful: "M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88ZM7 10v12",
@@ -541,7 +546,7 @@ function setButtonIcon(control, label, icon) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   const path = document.createElementNS(svg.namespaceURI, "path");
   svg.setAttribute("viewBox", "0 0 24 24");
-  const size = icon === "chat" ? "24" : icon === "newChat" || icon === "collapse" ? "16" : "20";
+  const size = icon === "chat" ? "24" : icon === "newChat" || icon === "collapse" || icon === "pointer" || icon === "pointerOff" ? "16" : "20";
   svg.setAttribute("width", size);
   svg.setAttribute("height", size);
   svg.setAttribute("fill", "none");
@@ -650,9 +655,12 @@ class GeoAgentWidget {
     this.input = create("input");
     this.submitButton = button("", "icon-button");
     this.cancelButton = button("Stop");
-    this.screenButton = button("", "icon-button");
+    this.screenButton = button("", "icon-button screen-access");
     this.screenNotice = create("div", void 0, "guidance");
     this.screenBusy = false;
+    this.screenDefaultOn = true;
+    this.screenAutoAttempt = "";
+    this.conversationOpening = null;
     this.newButton = button("", "icon-button");
     this.lifecycle = new AbortController();
     this.pending = null;
@@ -669,7 +677,10 @@ class GeoAgentWidget {
     this.storageKey = !options.preview && persistence === "tab" ? "movcues:geo-agent:" + scope : null;
     this.taskKey = !options.preview ? "movcues:geo-task:" + scope : null;
     this.base = `${options.apiBase.replace(/\/$/, "")}/public/sites/${encodeURIComponent(options.siteId)}/geo-agent/${encodeURIComponent(delivery.id)}`;
-    this.screen = new ScreenAccess(this.base, () => this.renderScreen(), options.loadInterfaceReader);
+    this.screen = new ScreenAccess(this.base, () => {
+      this.renderScreen();
+      this.autoEnableScreen();
+    }, options.loadInterfaceReader);
     try {
       if (this.storageKey) {
         const data = JSON.parse(sessionStorage.getItem(this.storageKey) ?? "null");
@@ -737,7 +748,6 @@ class GeoAgentWidget {
     const close = button("", "icon-button");
     setButtonIcon(close, "Close", "collapse");
     close.addEventListener("click", () => this.toggle(false));
-    setButtonIcon(this.screenButton, "Screen access", "eye");
     this.screenButton.hidden = Boolean(options.preview);
     this.screenNotice.id = "geo-screen-consent";
     this.screenNotice.hidden = true;
@@ -754,14 +764,18 @@ class GeoAgentWidget {
       this.screenButton.focus();
     });
     this.screenButton.addEventListener("click", () => {
-      if (this.screen.state === "enabled") this.screen.clear();
-      else {
+      if (this.screen.state === "enabled") {
+        this.screenDefaultOn = false;
+        this.screen.clear();
+      } else {
         this.screenNotice.hidden = !this.screenNotice.hidden;
         if (!this.screenNotice.hidden) allow.focus();
       }
     });
     this.renderScreen();
-    header.append(title, this.screenButton, this.newButton, close);
+    const controls = create("div", void 0, "header-controls");
+    controls.append(this.screenButton, this.newButton, close);
+    header.append(title, controls);
     this.messages.setAttribute("role", "log");
     this.messages.setAttribute("aria-label", "Chat messages");
     this.messages.setAttribute("aria-live", "off");
@@ -787,12 +801,13 @@ class GeoAgentWidget {
     });
     form.append(this.input, this.submitButton, this.cancelButton);
     const footer = create("footer");
-    const attribution = create("p", "Powered by ", "attribution");
+    const attribution = create("p", "AI assistance powered by ", "attribution");
     const movcues = create("a", "Movcues");
     movcues.href = "https://movcues.com/";
     movcues.target = "_blank";
     movcues.rel = "noopener noreferrer";
     attribution.append(movcues);
+    attribution.append(". Screen access may read approved page controls when you ask. Responses may be inaccurate.");
     this.announcement.setAttribute("role", "status");
     this.announcement.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
     footer.append(form, this.status, attribution, this.announcement);
@@ -832,13 +847,13 @@ class GeoAgentWidget {
     if (state !== "enabled") this.endHighlight();
     const label = state === "unavailable" ? "Screen access unavailable" : state === "enabled" ? "Turn off screen access" : "Turn on screen access";
     this.screenButton.disabled = this.screenBusy || state === "unavailable";
-    this.screenButton.setAttribute("aria-label", label);
+    setButtonIcon(this.screenButton, label, state === "enabled" ? "pointer" : "pointerOff");
     this.screenButton.setAttribute("aria-pressed", String(state === "enabled"));
-    this.screenButton.title = label;
     if (state === "enabled" || state === "unavailable") this.screenNotice.hidden = true;
   }
   async enableScreen() {
     if (this.screenBusy || this.screenNotice.hidden) return;
+    this.screenDefaultOn = true;
     const url = location.href;
     this.screenBusy = true;
     this.renderScreen();
@@ -857,6 +872,27 @@ class GeoAgentWidget {
       this.renderScreen();
       this.screenButton.focus();
     }
+  }
+  autoEnableScreen() {
+    const url = location.href;
+    if (this.options.preview || this.destroyed || this.panel.hidden || this.opening || !this.restored || !this.screenDefaultOn || this.screenBusy || this.screen.state !== "off" || this.screenAutoAttempt === url) return;
+    this.screenAutoAttempt = url;
+    this.screenBusy = true;
+    this.renderScreen();
+    void (async () => {
+      try {
+        const conversationId = await this.conversation();
+        if (!this.destroyed && this.screenDefaultOn && url === location.href)
+          await this.screen.enable({ conversationId, token: this.session.token }, url);
+      } catch {
+      } finally {
+        this.screenBusy = false;
+        if (!this.destroyed) {
+          this.renderScreen();
+          this.autoEnableScreen();
+        }
+      }
+    })();
   }
   hasAdaptiveTask() {
     return Boolean(this.task);
@@ -1026,6 +1062,7 @@ class GeoAgentWidget {
     } finally {
       this.opening = false;
       this.updateControls();
+      this.autoEnableScreen();
       if (!this.destroyed && !this.panel.hidden && this.restored && url !== location.href) void this.refreshScreenContext();
     }
   }
@@ -1093,7 +1130,15 @@ class GeoAgentWidget {
     }
     return response;
   }
-  async conversation() {
+  conversation() {
+    if (!this.conversationOpening) {
+      this.conversationOpening = this.openConversation().finally(() => {
+        this.conversationOpening = null;
+      });
+    }
+    return this.conversationOpening;
+  }
+  async openConversation() {
     const session = await this.authenticate();
     if (session.conversationId) return session.conversationId;
     const url = location.href;
@@ -1167,15 +1212,18 @@ class GeoAgentWidget {
     });
   }
   newConversation() {
-    if (this.pending || this.opening || guidanceLive(this.guidance.state) || this.task) return;
+    if (this.pending || this.opening || this.screenBusy || guidanceLive(this.guidance.state) || this.task) return;
+    this.screenAutoAttempt = location.href;
     this.screen.clear();
     if (this.session) delete this.session.conversationId;
+    this.screenAutoAttempt = "";
     this.persist();
     this.turns = [];
     this.render();
     this.setStatus("New conversation.");
     this.input.focus();
     void this.event("conversation_reset");
+    this.autoEnableScreen();
   }
   async event(type) {
     if (!this.session || this.destroyed) return;
@@ -1603,4 +1651,4 @@ export {
   createGeoGuidance,
   mountGeoAgent
 };
-//# sourceMappingURL=widget-Bijb22Ex.js.map
+//# sourceMappingURL=widget-BDM6AnaC.js.map

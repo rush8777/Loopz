@@ -35,7 +35,7 @@ export class CursorFollowRenderer {
   render(root: ShadowRoot, content: ExperienceContent, design: ExperienceDesign, behavior: ExperienceBehavior, callbacks: RenderCallbacks,
     builder?: WidgetBuilderState, guidance?: { target: DOMRectReadOnly; trackPointer: boolean }): HTMLElement {
     this.destroy();
-    const card = buildCard(root, content, design, behavior, callbacks, builder, "cursor_follow");
+    const card = buildCard(root, content, design, { ...behavior, showCloseButton: false }, callbacks, builder, "cursor_follow");
     card.classList.add("cursor");
     if (guidance) {
       card.inert = true;

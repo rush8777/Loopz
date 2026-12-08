@@ -1790,6 +1790,8 @@ export class EditorModeController {
     const placementSection = this.root.querySelector<HTMLElement>("[data-placement-section]"); if (placementSection) placementSection.hidden = this.mode !== "design" || Boolean(this.guide && guidePattern === "modal");
     const closeButtonSection = this.root.querySelector<HTMLElement>("[data-close-button-section]");
     if (closeButtonSection) closeButtonSection.hidden = Boolean(this.guide || !widgetType || !behavior.dismissible || (this.mode !== "design" && this.mode !== "preview"));
+    const closeButtonLabel = this.root.querySelector<HTMLElement>("[data-show-close-button]")?.closest("label");
+    if (closeButtonLabel) closeButtonLabel.hidden = widgetType === "cursor_follow";
     this.root.querySelector<HTMLElement>("[data-step-summary]")!.hidden = !this.guide;
     this.root.querySelectorAll<HTMLButtonElement>("[data-placement]").forEach(button => button.classList.toggle("active", button.dataset.placement === (behavior.placement ?? "auto")));
 

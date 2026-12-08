@@ -1,8 +1,8 @@
-import { a as dockTrigger, g as geoDockMark, d as dockIcon, b as dockPopup, E as EditorDock, c as dockPanelStyles } from "./EditorDockPanelStyles-CWIGVhON.js";
-import { C as ChecklistRenderer, b as applyThemeStyles, h as setChecklistProgress, l as loadSdkBundle, j as surveyBundleUrl, k as defaultThemeLayoutKey, d as computeElementRole, n as computeElementLabel, S as SensitiveElementDetector, o as findTarget, R as RouteObserver, E as ExperienceRenderer, q as builderLinkUrlIsSafe, r as builderImageUrlIsSafe, t as sanitizeBuilderHtml, u as builderPreviewCss, v as exchangeEditorSession, w as clearEditorContinuation, x as isChecklistDefinition, i as isGuideDefinition, y as ordinaryButtonActionsFor, z as EXPERIENCE_PRESETS, A as resolvedTheme, B as authoringThemeSnapshot, D as guideStepRequiresTarget, F as guideInteractionTarget, G as matchesGuideTargetPage, H as readEditorContinuation, I as getBuilderWidgetPresentation, J as getGuideStepPattern, K as guideStepConfigurationErrors, L as resolveBuilderPresentation, M as matchesGuideRoute, N as storeEditorContinuation } from "./module-DxZ4UwvV.js";
-import { i as isSourceAuthored, o as onsiteDocumentFromBuilder, c as cloneOnsite, s as sourceContext, l as listBlocks, a as sanitizeRichText, v as validateOnsiteDocument, b as applyOnsiteDocument, p as postcss, d as validateSourceMarkup, e as applySourceMarkup, f as checklistCopy, g as parentCell, h as sourceComponentKind, j as sourceElement, k as findCell, S as SourceStyles, m as onsiteId, n as compileOnsiteDocument, q as emptyCell, r as createBlock, t as remapSourceSelector, O as ONSITE_LIMITS, u as onsiteImageSourceIsSafe, w as findBlock, x as resizeSiblings, y as migrateV1Builder, Q as QUESTION_TYPES, z as validateOnsiteSurveyDocument, A as validateOnsiteChecklistDocument, B as cellForBlock, C as insertAdjacentCell, D as duplicateCell, E as splitCell, F as insertEdgeCell, G as duplicateChecklistCell, H as duplicateSurveyCell, I as removeCell, J as moveCell, K as newSurveyQuestion, L as surveyQuestionErrors, M as aiDocumentContext, N as duplicateDocument, P as remapWidgetStyle, R as createOnsiteDocument } from "./SurveyEditing-CaTbRSRS.js";
-import { b as surveyBranchErrors } from "./SurveyLogic-tBHPXudV.js";
-import { a as applyEditorAiProposal, g as guideAiContext, e as editorAiContext, b as applyGuideAiProposal } from "./AiEditing-t_pcMnk_.js";
+import { a as dockTrigger, g as geoDockMark, d as dockIcon, b as dockPopup, E as EditorDock, c as dockPanelStyles } from "./EditorDockPanelStyles-kTbiJHSs.js";
+import { C as ChecklistRenderer, b as applyThemeStyles, h as setChecklistProgress, l as loadSdkBundle, j as surveyBundleUrl, k as defaultThemeLayoutKey, d as computeElementRole, n as computeElementLabel, S as SensitiveElementDetector, o as findTarget, R as RouteObserver, E as ExperienceRenderer, q as builderLinkUrlIsSafe, r as builderImageUrlIsSafe, t as sanitizeBuilderHtml, u as builderPreviewCss, v as exchangeEditorSession, w as clearEditorContinuation, x as isChecklistDefinition, i as isGuideDefinition, y as ordinaryButtonActionsFor, z as EXPERIENCE_PRESETS, A as resolvedTheme, B as authoringThemeSnapshot, D as guideStepRequiresTarget, F as guideInteractionTarget, G as matchesGuideTargetPage, H as readEditorContinuation, I as getBuilderWidgetPresentation, J as getGuideStepPattern, K as guideStepConfigurationErrors, L as resolveBuilderPresentation, M as matchesGuideRoute, N as storeEditorContinuation } from "./module-CGGuYa-Q.js";
+import { i as isSourceAuthored, o as onsiteDocumentFromBuilder, c as cloneOnsite, s as sourceContext, l as listBlocks, a as sanitizeRichText, v as validateOnsiteDocument, b as applyOnsiteDocument, p as postcss, d as validateSourceMarkup, e as applySourceMarkup, f as checklistCopy, g as parentCell, h as sourceComponentKind, j as sourceElement, k as findCell, S as SourceStyles, m as onsiteId, n as compileOnsiteDocument, q as emptyCell, r as createBlock, t as remapSourceSelector, O as ONSITE_LIMITS, u as onsiteImageSourceIsSafe, w as findBlock, x as resizeSiblings, y as migrateV1Builder, Q as QUESTION_TYPES, z as validateOnsiteSurveyDocument, A as validateOnsiteChecklistDocument, B as cellForBlock, C as insertAdjacentCell, D as duplicateCell, E as splitCell, F as insertEdgeCell, G as duplicateChecklistCell, H as duplicateSurveyCell, I as removeCell, J as moveCell, K as newSurveyQuestion, L as surveyQuestionErrors, M as aiDocumentContext, N as duplicateDocument, P as remapWidgetStyle, R as createOnsiteDocument } from "./SurveyEditing-T8O7gG9B.js";
+import { b as surveyBranchErrors } from "./SurveyLogic-DS_yDjv7.js";
+import { a as applyEditorAiProposal, g as guideAiContext, e as editorAiContext, b as applyGuideAiProposal } from "./AiEditing-D4xd65QJ.js";
 function panelIcon(name) {
   const paths = {
     properties: '<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
@@ -3645,7 +3645,7 @@ class OnsiteCompositionEditor {
     ];
     this.toolbar.innerHTML = tools.map(([command, label, icon]) => `<button type="button" data-command="${command}" title="${label}" aria-label="${label}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></button>`).join("");
     this.toolbar.querySelector('[data-command="move"]').draggable = true;
-    this.palette.innerHTML = Object.keys(BLOCK_LABEL).filter((type) => type !== "question" && type !== "survey_controls" && !type.startsWith("checklist_") && !(this.checklist && type === "button")).map((type) => `<button type="button" data-insert-block="${type}">${BLOCK_LABEL[type]}</button>`).join("");
+    this.palette.innerHTML = Object.keys(BLOCK_LABEL).filter((type) => type !== "question" && type !== "survey_controls" && !type.startsWith("checklist_") && !((this.checklist || this.widgetType === "cursor_follow") && type === "button")).map((type) => `<button type="button" data-insert-block="${type}">${BLOCK_LABEL[type]}</button>`).join("");
     if (this.survey && !this.source) this.palette.insertAdjacentHTML("beforeend", QUESTION_TYPES.map((type) => `<button type="button" data-insert-question="${type}">${{ single_choice: "Single choice", multiple_choice: "Multiple choice", short_text: "Short text", long_text: "Long text", rating: "Rating", nps: "NPS" }[type]}</button>`).join(""));
     this.root.append(this.toolbar, this.palette, this.imageInput);
     const edgeLabels = { top: "Add above", right: "Add to the right", bottom: "Add below", left: "Add to the left" };
@@ -3848,6 +3848,7 @@ class OnsiteCompositionEditor {
     }
   }
   insertBlock(type, insertion) {
+    if (this.widgetType === "cursor_follow" && type === "button") return false;
     const cell = this.getSelectedCell();
     if (!cell || this.composing) return false;
     if (!this.beforeTransaction()) return false;
@@ -7794,7 +7795,7 @@ class EditorModeController {
     this.showSaveState();
   }
   syncPanel() {
-    var _a, _b;
+    var _a, _b, _c;
     if (!this.root || !this.definition || !this.draft) return;
     this.syncGuideBehavior();
     this.syncDock();
@@ -7812,6 +7813,8 @@ class EditorModeController {
     if (placementSection) placementSection.hidden = this.mode !== "design" || Boolean(this.guide && guidePattern === "modal");
     const closeButtonSection = this.root.querySelector("[data-close-button-section]");
     if (closeButtonSection) closeButtonSection.hidden = Boolean(this.guide || !widgetType || !behavior.dismissible || this.mode !== "design" && this.mode !== "preview");
+    const closeButtonLabel = (_a = this.root.querySelector("[data-show-close-button]")) == null ? void 0 : _a.closest("label");
+    if (closeButtonLabel) closeButtonLabel.hidden = widgetType === "cursor_follow";
     this.root.querySelector("[data-step-summary]").hidden = !this.guide;
     this.root.querySelectorAll("[data-placement]").forEach((button) => button.classList.toggle("active", button.dataset.placement === (behavior.placement ?? "auto")));
     const layer = this.currentLayer();
@@ -7839,8 +7842,8 @@ class EditorModeController {
     this.setValue("[data-slideout-position]", behavior.slideoutPosition ?? "bottom-right");
     this.setValue("[data-banner-display-mode]", behavior.bannerDisplayMode ?? "overlay");
     this.setValue("[data-banner-position]", behavior.bannerPosition ?? "top");
-    this.setValue("[data-cursor-x]", String(((_a = behavior.cursorOffset) == null ? void 0 : _a.x) ?? 16));
-    this.setValue("[data-cursor-y]", String(((_b = behavior.cursorOffset) == null ? void 0 : _b.y) ?? 16));
+    this.setValue("[data-cursor-x]", String(((_b = behavior.cursorOffset) == null ? void 0 : _b.x) ?? 16));
+    this.setValue("[data-cursor-y]", String(((_c = behavior.cursorOffset) == null ? void 0 : _c.y) ?? 16));
     this.setValue("[data-hotspot-style]", behavior.hotspotStyle ?? "pulse");
     this.setValue("[data-hotspot-color]", behavior.hotspotColor ?? this.definition.design.theme.primary);
     if (this.guide) {
@@ -8243,4 +8246,4 @@ function checklistEditorAdapter(value) {
 export {
   EditorModeController
 };
-//# sourceMappingURL=EditorModeController-Du7PNWEL.js.map
+//# sourceMappingURL=EditorModeController-Cc7nqRsA.js.map

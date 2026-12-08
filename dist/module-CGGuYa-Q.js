@@ -2462,7 +2462,6 @@ const THEME_RUNTIME_CSS = `
     box-shadow:var(--movcues-theme-shadow);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
   }
   .card[data-movcues-surface-finish="glass"]:not(.builder-card),
-  .card[data-movcues-surface-finish="glass"] .builder-content > .movcues-widget,
   .movcues-widget[data-movcues-surface-finish="glass"] {
     background-image:var(--movcues-surface-finish);
   }
@@ -3292,7 +3291,7 @@ class CursorFollowRenderer {
   render(root, content, design, behavior, callbacks, builder, guidance) {
     var _a, _b;
     this.destroy();
-    const card = buildCard(root, content, design, behavior, callbacks, builder, "cursor_follow");
+    const card = buildCard(root, content, design, { ...behavior, showCloseButton: false }, callbacks, builder, "cursor_follow");
     card.classList.add("cursor");
     if (guidance) {
       card.inert = true;
@@ -5449,24 +5448,24 @@ class ExperienceLoader {
 function currentPagePath() {
   return `${location.pathname}${location.search}${location.hash}`;
 }
-const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-CX1yxMEC.js")).surveyRuntime;
+const loadSurveyRenderer = async () => (await import("./SurveyRuntimeProvider-BWoMPxNb.js")).surveyRuntime;
 const bundledRuntimeProviders = {
-  loadInterfaceScan: async () => (await import("./scan-BXoEOv13.js")).scanner,
+  loadInterfaceScan: async () => (await import("./scan-0B_f0Jxk.js")).scanner,
   experiences: {
     createLoader: (apiBase, siteId, session, trackEvent, geoAgent) => new ExperienceLoader(apiBase, siteId, session, trackEvent, geoAgent, async () => {
-      const { createGeoGuidance, mountGeoAgent } = await import("./widget-Bijb22Ex.js");
+      const { createGeoGuidance, mountGeoAgent } = await import("./widget-BDM6AnaC.js");
       return { mount: (delivery, options) => mountGeoAgent(delivery, {
         ...options,
-        loadInterfaceReader: async () => (await import("./reader-BZRC2z59.js").then((n) => n.g)).reader
+        loadInterfaceReader: async () => (await import("./reader-DXfGYDps.js").then((n) => n.g)).reader
       }), createGuidance: createGeoGuidance };
     }, loadSurveyRenderer)
   },
   loadEditor: async () => {
-    const { EditorModeController } = await import("./EditorModeController-Du7PNWEL.js");
+    const { EditorModeController } = await import("./EditorModeController-Cc7nqRsA.js");
     return { createController: (apiBase) => new EditorModeController(apiBase, loadSurveyRenderer, async () => {
       const [{ SurveyEditor }, { applySurveyAiProposal, surveyAiContext }] = await Promise.all([
-        import("./SurveyEditor-Ca-VXss6.js"),
-        import("./SurveyAiEditing-BljdFGJQ.js")
+        import("./SurveyEditor-CNh-OHYZ.js"),
+        import("./SurveyAiEditing-CNLuSUyz.js")
       ]);
       return { SurveyEditor, applySurveyAiProposal, surveyAiContext };
     }) };
@@ -5545,4 +5544,4 @@ export {
   ordinaryButtonActionsFor as y,
   EXPERIENCE_PRESETS as z
 };
-//# sourceMappingURL=module-DxZ4UwvV.js.map
+//# sourceMappingURL=module-CGGuYa-Q.js.map

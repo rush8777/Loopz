@@ -93,7 +93,6 @@ export const THEME_RUNTIME_CSS = `
     box-shadow:var(--movcues-theme-shadow);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
   }
   .card[data-movcues-surface-finish="glass"]:not(.builder-card),
-  .card[data-movcues-surface-finish="glass"] .builder-content > .movcues-widget,
   .movcues-widget[data-movcues-surface-finish="glass"] {
     background-image:var(--movcues-surface-finish);
   }

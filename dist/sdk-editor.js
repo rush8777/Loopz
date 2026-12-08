@@ -106,11 +106,9 @@
         if (number === this.line) {
           if (line.length > 160) {
             let padding = 20;
+            let endColumn = typeof this.endColumn === "number" ? this.endColumn : this.column;
             let subLineStart = Math.max(0, this.column - padding);
-            let subLineEnd = Math.max(
-              this.column + padding,
-              this.endColumn + padding
-            );
+            let subLineEnd = Math.max(this.column + padding, endColumn + padding);
             let subLine = line.slice(subLineStart, subLineEnd);
             let spacing2 = aside(gutter.replace(/\d/g, " ")) + line.slice(0, Math.min(this.column - 1, padding - 1)).replace(/[^\t]/g, " ");
             return mark(">") + aside(gutter) + highlight(subLine) + "\n " + spacing2 + mark("^");
@@ -2136,8 +2134,10 @@
         while ((startIndex = this.css.indexOf(annotation, cursor)) !== -1) {
           let endIndex = this.css.indexOf("*/", startIndex + annotation.length);
           if (endIndex === -1) break;
-          while (startIndex > cursor && this.css[startIndex - 1] === "\n") {
-            startIndex--;
+          if (endIndex + 2 === this.css.length || /[\t\n\f\r ]/.test(this.css[endIndex + 2])) {
+            while (startIndex > cursor && (this.css[startIndex - 1] === "\n" || this.css[startIndex - 1] === "\r")) {
+              startIndex--;
+            }
           }
           css += this.css.slice(cursor, startIndex);
           cursor = endIndex + 2;
@@ -2413,14 +2413,15 @@
   const RE_WORD_END = /[\t\n\f\r !"#'():;@[\\\]{}]|\/(?=\*)/g;
   const RE_BAD_BRACKET = /.[\r\n"'(/\\]/;
   const RE_HEX_ESCAPE = /[\da-f]/i;
+  const RE_URL_NAME = /(^|[\t\n\f\r "'(),/:;[\]{}])url$/i;
+  const RE_QUOTED = /[\t\n\f\r ]*["']/y;
   var tokenize = function tokenizer2(input2, options = {}) {
     let css = input2.css.valueOf();
     let ignore = options.ignoreErrors;
     let code, content, escape2, next, quote;
-    let currentToken, escaped, escapePos, n, prev;
+    let currentToken, escaped, escapePos;
     let length = css.length;
     let pos = 0;
-    let buffer = [];
     let returned = [];
     let lastBadParen = -1;
     function position() {
@@ -2464,9 +2465,8 @@
           break;
         }
         case OPEN_PARENTHESES: {
-          prev = buffer.length ? buffer.pop()[1] : "";
-          n = css.charCodeAt(pos + 1);
-          if (prev === "url" && n !== SINGLE_QUOTE && n !== DOUBLE_QUOTE && n !== SPACE && n !== NEWLINE && n !== TAB && n !== FEED && n !== CR) {
+          RE_QUOTED.lastIndex = pos + 1;
+          if (RE_URL_NAME.test(css.substring(pos - 4, pos)) && !RE_QUOTED.test(css)) {
             next = pos;
             do {
               escaped = false;
@@ -2583,7 +2583,6 @@
               next = RE_WORD_END.lastIndex - 2;
             }
             currentToken = ["word", css.slice(pos, next + 1), pos, next];
-            buffer.push(currentToken);
             pos = next;
           }
           break;
@@ -3874,7 +3873,7 @@
   let Root$1 = root;
   let Processor$1 = class Processor {
     constructor(plugins = []) {
-      this.version = "8.5.32";
+      this.version = "8.5.33";
       this.plugins = this.normalize(plugins);
     }
     normalize(plugins) {
@@ -6050,7 +6049,6 @@
     box-shadow:var(--movcues-theme-shadow);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
   }
   .card[data-movcues-surface-finish="glass"]:not(.builder-card),
-  .card[data-movcues-surface-finish="glass"] .builder-content > .movcues-widget,
   .movcues-widget[data-movcues-surface-finish="glass"] {
     background-image:var(--movcues-surface-finish);
   }
@@ -7815,7 +7813,7 @@ ${ISOLATION_CSS}`;
     render(root2, content, design, behavior, callbacks, builder, guidance) {
       var _a, _b;
       this.destroy();
-      const card = buildCard(root2, content, design, behavior, callbacks, builder, "cursor_follow");
+      const card = buildCard(root2, content, design, { ...behavior, showCloseButton: false }, callbacks, builder, "cursor_follow");
       card.classList.add("cursor");
       if (guidance) {
         card.inert = true;
@@ -11921,7 +11919,7 @@ ${themeCss}`;
       ];
       this.toolbar.innerHTML = tools.map(([command, label, icon]) => `<button type="button" data-command="${command}" title="${label}" aria-label="${label}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></button>`).join("");
       this.toolbar.querySelector('[data-command="move"]').draggable = true;
-      this.palette.innerHTML = Object.keys(BLOCK_LABEL).filter((type) => type !== "question" && type !== "survey_controls" && !type.startsWith("checklist_") && !(this.checklist && type === "button")).map((type) => `<button type="button" data-insert-block="${type}">${BLOCK_LABEL[type]}</button>`).join("");
+      this.palette.innerHTML = Object.keys(BLOCK_LABEL).filter((type) => type !== "question" && type !== "survey_controls" && !type.startsWith("checklist_") && !((this.checklist || this.widgetType === "cursor_follow") && type === "button")).map((type) => `<button type="button" data-insert-block="${type}">${BLOCK_LABEL[type]}</button>`).join("");
       if (this.survey && !this.source) this.palette.insertAdjacentHTML("beforeend", QUESTION_TYPES.map((type) => `<button type="button" data-insert-question="${type}">${{ single_choice: "Single choice", multiple_choice: "Multiple choice", short_text: "Short text", long_text: "Long text", rating: "Rating", nps: "NPS" }[type]}</button>`).join(""));
       this.root.append(this.toolbar, this.palette, this.imageInput);
       const edgeLabels = { top: "Add above", right: "Add to the right", bottom: "Add below", left: "Add to the left" };
@@ -12124,6 +12122,7 @@ ${themeCss}`;
       }
     }
     insertBlock(type, insertion) {
+      if (this.widgetType === "cursor_follow" && type === "button") return false;
       const cell = this.getSelectedCell();
       if (!cell || this.composing) return false;
       if (!this.beforeTransaction()) return false;
@@ -16070,7 +16069,7 @@ ${themeCss}`;
       this.showSaveState();
     }
     syncPanel() {
-      var _a, _b;
+      var _a, _b, _c;
       if (!this.root || !this.definition || !this.draft) return;
       this.syncGuideBehavior();
       this.syncDock();
@@ -16088,6 +16087,8 @@ ${themeCss}`;
       if (placementSection) placementSection.hidden = this.mode !== "design" || Boolean(this.guide && guidePattern === "modal");
       const closeButtonSection = this.root.querySelector("[data-close-button-section]");
       if (closeButtonSection) closeButtonSection.hidden = Boolean(this.guide || !widgetType || !behavior.dismissible || this.mode !== "design" && this.mode !== "preview");
+      const closeButtonLabel = (_a = this.root.querySelector("[data-show-close-button]")) == null ? void 0 : _a.closest("label");
+      if (closeButtonLabel) closeButtonLabel.hidden = widgetType === "cursor_follow";
       this.root.querySelector("[data-step-summary]").hidden = !this.guide;
       this.root.querySelectorAll("[data-placement]").forEach((button) => button.classList.toggle("active", button.dataset.placement === (behavior.placement ?? "auto")));
       const layer = this.currentLayer();
@@ -16115,8 +16116,8 @@ ${themeCss}`;
       this.setValue("[data-slideout-position]", behavior.slideoutPosition ?? "bottom-right");
       this.setValue("[data-banner-display-mode]", behavior.bannerDisplayMode ?? "overlay");
       this.setValue("[data-banner-position]", behavior.bannerPosition ?? "top");
-      this.setValue("[data-cursor-x]", String(((_a = behavior.cursorOffset) == null ? void 0 : _a.x) ?? 16));
-      this.setValue("[data-cursor-y]", String(((_b = behavior.cursorOffset) == null ? void 0 : _b.y) ?? 16));
+      this.setValue("[data-cursor-x]", String(((_b = behavior.cursorOffset) == null ? void 0 : _b.x) ?? 16));
+      this.setValue("[data-cursor-y]", String(((_c = behavior.cursorOffset) == null ? void 0 : _c.y) ?? 16));
       this.setValue("[data-hotspot-style]", behavior.hotspotStyle ?? "pulse");
       this.setValue("[data-hotspot-color]", behavior.hotspotColor ?? this.definition.design.theme.primary);
       if (this.guide) {

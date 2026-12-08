@@ -137,7 +137,7 @@ export class OnsiteCompositionEditor {
     ];
     this.toolbar.innerHTML = tools.map(([command, label, icon]) => `<button type="button" data-command="${command}" title="${label}" aria-label="${label}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></button>`).join("");
     this.toolbar.querySelector<HTMLButtonElement>('[data-command="move"]')!.draggable = true;
-    this.palette.innerHTML = (Object.keys(BLOCK_LABEL) as OnsiteBlock["type"][]).filter(type => type !== "question" && type !== "survey_controls" && !type.startsWith("checklist_") && !(this.checklist && type === "button")).map(type => `<button type="button" data-insert-block="${type}">${BLOCK_LABEL[type]}</button>`).join("");
+    this.palette.innerHTML = (Object.keys(BLOCK_LABEL) as OnsiteBlock["type"][]).filter(type => type !== "question" && type !== "survey_controls" && !type.startsWith("checklist_") && !((this.checklist || this.widgetType === "cursor_follow") && type === "button")).map(type => `<button type="button" data-insert-block="${type}">${BLOCK_LABEL[type]}</button>`).join("");
     if (this.survey && !this.source) this.palette.insertAdjacentHTML("beforeend", QUESTION_TYPES.map(type => `<button type="button" data-insert-question="${type}">${({ single_choice: "Single choice", multiple_choice: "Multiple choice", short_text: "Short text", long_text: "Long text", rating: "Rating", nps: "NPS" })[type]}</button>`).join(""));
     this.root.append(this.toolbar, this.palette, this.imageInput);
     const edgeLabels = { top: "Add above", right: "Add to the right", bottom: "Add below", left: "Add to the left" };
@@ -240,6 +240,7 @@ export class OnsiteCompositionEditor {
   }
 
   insertBlock(type: OnsiteBlock["type"], insertion?: { cellId: string; edge: CellEdge }): boolean {
+    if (this.widgetType === "cursor_follow" && type === "button") return false;
     const cell = this.getSelectedCell(); if (!cell || this.composing) return false;
     if (!this.beforeTransaction()) return false; const block = createBlock(type, this.guide);
     if (insertion) {

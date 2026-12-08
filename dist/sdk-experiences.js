@@ -398,7 +398,6 @@
     box-shadow:var(--movcues-theme-shadow);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body);
   }
   .card[data-movcues-surface-finish="glass"]:not(.builder-card),
-  .card[data-movcues-surface-finish="glass"] .builder-content > .movcues-widget,
   .movcues-widget[data-movcues-surface-finish="glass"] {
     background-image:var(--movcues-surface-finish);
   }
@@ -1225,7 +1224,7 @@ ${ISOLATION_CSS}`;
     render(root, content, design, behavior, callbacks, builder, guidance) {
       var _a, _b;
       this.destroy();
-      const card = buildCard(root, content, design, behavior, callbacks, builder, "cursor_follow");
+      const card = buildCard(root, content, design, { ...behavior, showCloseButton: false }, callbacks, builder, "cursor_follow");
       card.classList.add("cursor");
       if (guidance) {
         card.inert = true;
