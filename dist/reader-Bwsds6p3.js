@@ -1,4 +1,4 @@
-import { d as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, e as clampPosition, p as positionFrame, f as setRect, g as positionSpotlight } from "./module-B3lMiC6f.js";
+import { d as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, e as clampPosition, p as positionFrame, f as setRect, g as positionSpotlight } from "./module-BGDfGyIm.js";
 const sensitive = new SensitiveElementDetector();
 const excluded = [
   "[data-movcues-private]",
@@ -30,6 +30,7 @@ function composedParent(element) {
   return "host" in root ? root.host : null;
 }
 const visibilityRules = 'dialog:not([open]),[hidden],[inert],[aria-hidden="true"],';
+const decorativeExclusions = excluded.replace(',[aria-hidden="true"]', "");
 const dataTable = 'table,[role="table"],[role="grid"],[role="treegrid"]';
 const structuralInputTypes = /* @__PURE__ */ new Set([...permittedInputs, "text", "search", "date", "time", "number", "url"]);
 function excludedHere(element, structure, own, includeHidden) {
@@ -82,7 +83,7 @@ function staticText(element) {
       continue;
     }
     if (!(node instanceof Element)) continue;
-    if (node.matches("svg") && !node.matches(excluded.replace(',[aria-hidden="true"]', "")) && !sensitive.hasPrivacyMarker(node)) continue;
+    if ((node.matches("svg") || node !== element && node.matches('[aria-hidden="true"],img[alt=""]')) && !node.matches(decorativeExclusions) && !sensitive.hasPrivacyMarker(node)) continue;
     if (isStrictlyExcluded(node, true) || node.shadowRoot || node.matches("slot,input,textarea,select,option")) return void 0;
     for (let child = node.lastChild; child; child = child.previousSibling) {
       if (pending.length >= 32) return void 0;
@@ -602,4 +603,4 @@ export {
   readStrictSemantics as r,
   strictSemanticRoute as s
 };
-//# sourceMappingURL=reader-BbK6byuG.js.map
+//# sourceMappingURL=reader-Bwsds6p3.js.map

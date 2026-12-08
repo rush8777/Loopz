@@ -1,5 +1,5 @@
 import { g as geoDockMark, d as dockIcon, a as dockTrigger, b as dockPopup, E as EditorDock, c as dockPanelStyles } from "./EditorDockPanelStyles-CWIGVhON.js";
-import { i as isApprovedSemanticAttribute, c as composedParent, s as strictSemanticRoute, m as matchesScreenPage, a as interfaceNodes, b as isStrictlyExcluded, n as normalizeStaticSemanticLabel, r as readStrictSemantics, d as isInterfaceCandidate, e as suggestInterfaceLabel, f as coarsePosition } from "./reader-BbK6byuG.js";
+import { i as isApprovedSemanticAttribute, c as composedParent, s as strictSemanticRoute, m as matchesScreenPage, a as interfaceNodes, b as isStrictlyExcluded, n as normalizeStaticSemanticLabel, r as readStrictSemantics, d as isInterfaceCandidate, e as suggestInterfaceLabel, f as coarsePosition } from "./reader-Bwsds6p3.js";
 const MAX_CANDIDATES = 160;
 const attributes = ["data-movcues-target", "data-testid", "data-qa"];
 function safeTargets(element) {
@@ -190,8 +190,9 @@ const scanner = {
     function refresh() {
       const observed = new Set(candidates.keys());
       const byName = /* @__PURE__ */ new Map();
-      for (const { facts, name } of candidates.values()) {
-        const key = facts.role + "\n" + name;
+      const nameKey = ({ facts, name }) => facts.role + "\n" + (name == null ? void 0 : name.toLowerCase());
+      for (const record of candidates.values()) {
+        const key = nameKey(record);
         byName.set(key, (byName.get(key) ?? 0) + 1);
       }
       let attention = 0;
@@ -201,7 +202,7 @@ const scanner = {
           record.selectors = safeTargets(element);
           record.parent = semanticParent(element, observed);
         }
-        const ambiguous = (byName.get(facts.role + "\n" + name) ?? 0) > 1 && !record.selectors.length;
+        const ambiguous = (byName.get(nameKey(record)) ?? 0) > 1 && !record.selectors.length;
         reviewed.disabled = ambiguous || !name || isStrictlyExcluded(element, true, false);
         if (reviewed.disabled) {
           reviewed.checked = false;
@@ -385,4 +386,4 @@ const scanner = {
 export {
   scanner
 };
-//# sourceMappingURL=scan-BA521N7Y.js.map
+//# sourceMappingURL=scan-NS_wP7Z0.js.map

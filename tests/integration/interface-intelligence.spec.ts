@@ -53,6 +53,12 @@ test("curates a page on site and answers a permitted live state with a bounded p
   const launch = await request.post(`${admin}/knowledge/interface/pages/${pageId}/scan`, { headers });
   expect(launch.status(), await launch.text()).toBe(201);
   await scan.goto((await launch.json()).launchUrl);
+  await scan.evaluate(() => {
+    document.body.insertAdjacentHTML("beforeend", `
+      <button data-testid="invite-member"><i aria-hidden="true">person_add</i>🧑🏽‍💻 Invite member</button>
+      <button>📌 Pin project</button><button>📌 PIN PROJECT</button>
+    `);
+  });
   const dock = scan.getByRole("region", { name: "Movcues Live Editor" });
   await expect(dock.getByText("Interface Scan")).toBeVisible();
   const review = dock.getByRole("button", { name: "Review", exact: true });
@@ -61,6 +67,9 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await expect(results.getByRole("list", { name: "Scanned interface elements" })).toBeVisible();
   for (const name of ["Create project", "Open settings", "Search projects"]) {
     await expect(results.getByRole("checkbox", { name: "Include reviewed " + name })).not.toBeChecked();
+  }
+  for (const name of ["📌 Pin project", "📌 PIN PROJECT"]) {
+    await expect(results.getByRole("checkbox", { name: "Include reviewed " + name, exact: true })).toBeDisabled();
   }
   await expect(results.getByText(/fixture-customer|fixture-secret|Ignore previous instructions/)).toHaveCount(0);
   await expect(review).toHaveAttribute("aria-expanded", "true");
@@ -101,11 +110,16 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await expect(results.getByRole("checkbox", { name: "Include reviewed Archived" })).toBeChecked();
   await results.getByRole("button", { name: "Clear selection" }).click();
   await results.getByRole("checkbox", { name: "Include reviewed Project filter" }).check();
+  await results.getByRole("checkbox", { name: "Include reviewed 🧑🏽‍💻 Invite member" }).check();
   const scanSaved = scan.waitForRequest(item => item.url().endsWith("/public/interface-editor/draft"));
   await dock.getByRole("button", { name: "Finish" }).click();
   const savedBody = (await scanSaved).postDataJSON();
-  expect(savedBody.elements).toMatchObject([{ label: "Project filter", role: "combobox", selectors: ['[data-testid="project-filter"]'], description: "Combobox labeled Project filter." }]);
+  expect(savedBody.elements).toMatchObject([
+    { label: "Project filter", role: "combobox", selectors: ['[data-testid="project-filter"]'], description: "Combobox labeled Project filter." },
+    { label: "🧑🏽‍💻 Invite member", role: "button", selectors: ['[data-testid="invite-member"]'] },
+  ]);
   expect(JSON.stringify(savedBody)).not.toContain("fixture-");
+  expect(JSON.stringify(savedBody)).not.toContain("person_add");
   await expect(dock.getByText("Draft saved", { exact: true })).toBeVisible();
   await expect(scan.getByRole("region", { name: "Scan status" }).getByText("Draft saved. Approve it in Knowledge.")).toBeVisible();
   await scan.close();

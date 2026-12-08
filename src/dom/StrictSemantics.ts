@@ -30,6 +30,7 @@ export function composedParent(element: Element): Element | null {
 }
 
 const visibilityRules = 'dialog:not([open]),[hidden],[inert],[aria-hidden="true"],';
+const decorativeExclusions = excluded.replace(',[aria-hidden="true"]', "");
 const dataTable = 'table,[role="table"],[role="grid"],[role="treegrid"]';
 const structuralInputTypes = new Set([...permittedInputs, "text", "search", "date", "time", "number", "url"]);
 
@@ -89,8 +90,10 @@ function staticText(element: Element): string | undefined {
       continue;
     }
     if (!(node instanceof Element)) continue;
-    if (node.matches("svg") && !node.matches(excluded.replace(',[aria-hidden="true"]', ''))
-      && !sensitive.hasPrivacyMarker(node)) continue;
+    // An icon marked as decorative contributes no name. A hidden element
+    // that was explicitly referenced as a label still needs to pass the checks below.
+    if ((node.matches("svg") || node !== element && node.matches('[aria-hidden="true"],img[alt=""]'))
+      && !node.matches(decorativeExclusions) && !sensitive.hasPrivacyMarker(node)) continue;
     if (isStrictlyExcluded(node, true) || node.shadowRoot || node.matches("slot,input,textarea,select,option")) return undefined;
     for (let child = node.lastChild; child; child = child.previousSibling) {
       if (pending.length >= 32) return undefined;

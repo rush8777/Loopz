@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { approvedSemanticText, isApprovedSemanticAttribute, readStrictSemantics, strictSemanticRoute } from "../src/dom/StrictSemantics";
+import { approvedSemanticText, isApprovedSemanticAttribute, readStrictSemantics, strictSemanticRoute, suggestInterfaceLabel } from "../src/dom/StrictSemantics";
 
 const approved = new Set(["Save preferences", "Download report", "Your statement", "Customer history", "Acme Ltd", "jane@example.test"]);
 const add = (html: string) => {
@@ -62,6 +62,17 @@ describe("strict semantic capture", () => {
     expect(read(add('<button aria-label="customer-n2x8"></button>'))?.label).toBeUndefined();
     expect(read(add('<input type="submit" value="Save preferences">'))?.label).toBeUndefined();
     expect(approvedSemanticText("Bearer secret", new Set(["Bearer secret"]))).toBeUndefined();
+  });
+
+  it("reads labels with decorative icons and preserves visible emoji", () => {
+    const label = "🧑🏽‍💻 Save preferences";
+    const button = add(`<button><i aria-hidden="true">settings</i><svg aria-hidden="true"></svg><img alt="" src="/settings.svg"><span>${label}</span></button>`);
+    expect(suggestInterfaceLabel(button)).toBe(label);
+    expect(readStrictSemantics(button, new Set([label]), true)?.label).toBe(label);
+    expect(suggestInterfaceLabel(add('<button aria-label="📌 Pin project"><i aria-hidden="true">push_pin</i></button>'))).toBe("📌 Pin project");
+    expect(suggestInterfaceLabel(add('<button><span aria-hidden="true" data-movcues-private>Private</span>Save preferences</button>'))).toBeUndefined();
+    add('<span aria-hidden="true" id="decorative-name">Hidden name</span>');
+    expect(suggestInterfaceLabel(add('<button aria-labelledby="decorative-name"></button>'))).toBeUndefined();
   });
 
   it("excludes customer records and follows Shadow DOM and slots across privacy boundaries", () => {

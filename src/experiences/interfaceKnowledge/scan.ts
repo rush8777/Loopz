@@ -145,8 +145,9 @@ export const scanner: ScanRuntime = {
     function refresh() {
       const observed = new Set(candidates.keys());
       const byName = new Map<string, number>();
-      for (const { facts, name } of candidates.values()) {
-        const key = facts.role + "\n" + name;
+      const nameKey = ({ facts, name }: Candidate) => facts.role + "\n" + name?.toLowerCase();
+      for (const record of candidates.values()) {
+        const key = nameKey(record);
         byName.set(key, (byName.get(key) ?? 0) + 1);
       }
       let attention = 0;
@@ -156,7 +157,7 @@ export const scanner: ScanRuntime = {
           record.selectors = safeTargets(element);
           record.parent = semanticParent(element, observed);
         }
-        const ambiguous = (byName.get(facts.role + "\n" + name) ?? 0) > 1 && !record.selectors.length;
+        const ambiguous = (byName.get(nameKey(record)) ?? 0) > 1 && !record.selectors.length;
         reviewed.disabled = ambiguous || !name || isStrictlyExcluded(element, true, false);
         if (reviewed.disabled) { reviewed.checked = false; attention++; }
         detail.textContent = [
