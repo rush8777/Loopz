@@ -16,8 +16,12 @@ export const scanControls = `
   </div>`;
 
 export const scanReview = `
-  <section class="scan-review" aria-label="Review interface elements">
-    <strong>Scanned elements <span data-count>0</span></strong>
+  <section class="dock-popup scan-review" aria-label="Review interface elements">
+    <div class="dock-popup-heading">
+      <strong>${geoDockMark} Scanned elements <span data-count>0</span></strong>
+      <button type="button" data-move-panel aria-label="Move review panel" title="Drag or use arrow keys to move">⠿</button>
+    </div>
+    <div class="dock-pop-body">
     <label>Search elements<input type="search" data-search></label>
     <div class="row"><button type="button" data-generate data-primary>Generate AI descriptions</button><button type="button" data-cancel-generation hidden>Cancel generation</button></div>
     <p class="muted" data-generation-progress role="status" hidden></p>
@@ -25,6 +29,7 @@ export const scanReview = `
     <ol data-list aria-label="Scanned interface elements"></ol>
     <p class="muted" role="status"><strong data-status>Ready</strong> <span data-scan-message>Scan to find controls.</span></p>
     <button type="button" data-save>Save draft</button>
+    </div>
   </section>`;
 
 export const scanDescriptionPanel = `
@@ -51,12 +56,13 @@ export const scanDescriptionPanel = `
   </dialog>`;
 
 export const scanDescriptionStyles = `
-  :host{--scan-width:min(320px,46vw)}
-  :host .dock-frame{left:calc((100% - var(--scan-width))/2);max-width:calc(100% - var(--scan-width) - 8px)}
-  .scan-review{position:fixed;inset:0 0 0 auto;width:var(--scan-width);display:flex;flex-direction:column;gap:8px;background:#fff;box-shadow:-2px 0 12px #13295124;padding:10px;pointer-events:auto;overflow:auto}
-  .scan-review ol{overflow:auto;min-height:0;flex:1;align-content:start}
+  .dock-popup.scan-review{position:fixed;inset:8px 8px auto auto;width:min(320px,calc(100vw - 16px));height:min(530px,calc(100dvh - 72px));max-height:none;transform:none;opacity:1;visibility:visible;pointer-events:auto;transition:none;--dock-line:#e3eaf5}
+  .scan-review .dock-pop-body{display:flex;flex-direction:column;gap:8px;flex:1}
+  .scan-review [data-move-panel]{cursor:grab;touch-action:none;font-size:18px;color:#526480}
+  .scan-review [data-move-panel]:active{cursor:grabbing}
+  .scan-review ol{overflow:auto;min-height:min(72px,20dvh);flex:1;align-content:start}
   .scan-review li:has([aria-current=true]){border-color:#7898f2}
-  .scan-marks{position:fixed;inset:0;width:calc(100% - var(--scan-width));height:100%;pointer-events:none}
+  .scan-marks{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
   .scan-outline{position:fixed;pointer-events:none;z-index:1;outline:2px solid #7898f2;outline-offset:2px;border-radius:5px}
   .scan-outline span{position:absolute;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(280px,90vw);padding:3px 7px;border-radius:4px;background:#262b3c;color:#fff;font:500 11px/16px system-ui}
   .dock-popup.scan-description{position:fixed;inset:0;margin:auto;width:min(420px,calc(100% - 28px));max-height:calc(100% - 28px);transform:none;opacity:1;visibility:visible;overflow:auto;pointer-events:auto}

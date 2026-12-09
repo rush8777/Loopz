@@ -6,6 +6,7 @@ import { coarsePosition } from "./geometry";
 import { describeControl, MAX_CANDIDATES, navigationTarget, safeTargets, semanticParent } from "./discovery";
 import { scanControls, scanDescriptionPanel, scanDescriptionStyles, scanReview } from "./scanDock";
 import { resolveHighlightTarget } from "./highlight";
+import { moveReviewPanel } from "./scanPanel";
 import { scanHighlight } from "./scanHighlight";
 import { scanDescriptionClient, type ScanDescription, type ScanExchange, type ScanSuggestion } from "./scanDescriptions";
 import type { ScanRuntime } from "./types";
@@ -43,7 +44,6 @@ export const scanner: ScanRuntime = {
       window.clearInterval(expiry);
       controller.abort();
       generation?.abort();
-      pageStyle.marginRight = previousMargin;
       candidates.clear();
       dock.destroy(animate);
     }
@@ -60,15 +60,13 @@ export const scanner: ScanRuntime = {
     const cancelGeneration = find<HTMLButtonElement>("[data-cancel-generation]");
     const progress = find("[data-generation-progress]");
     const panel = find(".scan-review");
-    root.append(panel, find(".scan-marks"), find("[data-scan-outline]"), dialog);
-    const pageStyle = document.documentElement.style;
-    const previousMargin = pageStyle.marginRight;
-    pageStyle.marginRight = "min(320px, 46vw)";
+    root.append(find(".scan-marks"), find("[data-scan-outline]"), panel, dialog);
+    const reveal = moveReviewPanel(panel, find("[data-move-panel]"), controller.signal);
     let editing: { element: Element; record: Candidate; preview?: ScanSuggestion; task?: AbortController } | undefined;
     let hovered: Candidate | undefined;
     let interacting = false;
     const live = new Map<Element, Candidate>();
-    const highlight = scanHighlight(find("[data-scan-outline]"), root.querySelector("[data-scan-marks]")!, panel, visibleTargets, controller.signal);
+    const highlight = scanHighlight(find("[data-scan-outline]"), root.querySelector("[data-scan-marks]")!, visibleTargets, controller.signal);
     const geometry = new MutationObserver(highlight.update);
     geometry.observe(document.body, { subtree: true, childList: true, attributes: true });
     controller.signal.addEventListener("abort", () => geometry.disconnect());
@@ -258,6 +256,7 @@ export const scanner: ScanRuntime = {
       highlight.show(target, record?.name, scroll, record && (() => {
         for (const [node, candidate] of live) if (candidate === record) return node;
       }));
+      if (scroll && target) reveal(target.getBoundingClientRect());
     }
 
     function progressMessage(message: string) {

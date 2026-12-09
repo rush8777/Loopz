@@ -505,6 +505,7 @@
       }
     };
   }
+  const clampPosition = (value, min, max) => Math.max(min, Math.min(value, max));
   function setRect(element, left, top, width, height) {
     element.style.left = `${left}px`;
     element.style.top = `${top}px`;
@@ -626,8 +627,12 @@
     <button type="button" data-cancel aria-label="Close Interface Scan" title="Close Interface Scan">${dockIcon("close")}</button>
   </div>`;
   const scanReview = `
-  <section class="scan-review" aria-label="Review interface elements">
-    <strong>Scanned elements <span data-count>0</span></strong>
+  <section class="dock-popup scan-review" aria-label="Review interface elements">
+    <div class="dock-popup-heading">
+      <strong>${geoDockMark} Scanned elements <span data-count>0</span></strong>
+      <button type="button" data-move-panel aria-label="Move review panel" title="Drag or use arrow keys to move">⠿</button>
+    </div>
+    <div class="dock-pop-body">
     <label>Search elements<input type="search" data-search></label>
     <div class="row"><button type="button" data-generate data-primary>Generate AI descriptions</button><button type="button" data-cancel-generation hidden>Cancel generation</button></div>
     <p class="muted" data-generation-progress role="status" hidden></p>
@@ -635,6 +640,7 @@
     <ol data-list aria-label="Scanned interface elements"></ol>
     <p class="muted" role="status"><strong data-status>Ready</strong> <span data-scan-message>Scan to find controls.</span></p>
     <button type="button" data-save>Save draft</button>
+    </div>
   </section>`;
   const scanDescriptionPanel = `
   <svg class="scan-marks" aria-hidden="true"><path data-scan-marks fill="none" stroke="#7898f2" stroke-opacity=".65"/></svg>
@@ -659,12 +665,13 @@
     </div>
   </dialog>`;
   const scanDescriptionStyles = `
-  :host{--scan-width:min(320px,46vw)}
-  :host .dock-frame{left:calc((100% - var(--scan-width))/2);max-width:calc(100% - var(--scan-width) - 8px)}
-  .scan-review{position:fixed;inset:0 0 0 auto;width:var(--scan-width);display:flex;flex-direction:column;gap:8px;background:#fff;box-shadow:-2px 0 12px #13295124;padding:10px;pointer-events:auto;overflow:auto}
-  .scan-review ol{overflow:auto;min-height:0;flex:1;align-content:start}
+  .dock-popup.scan-review{position:fixed;inset:8px 8px auto auto;width:min(320px,calc(100vw - 16px));height:min(530px,calc(100dvh - 72px));max-height:none;transform:none;opacity:1;visibility:visible;pointer-events:auto;transition:none;--dock-line:#e3eaf5}
+  .scan-review .dock-pop-body{display:flex;flex-direction:column;gap:8px;flex:1}
+  .scan-review [data-move-panel]{cursor:grab;touch-action:none;font-size:18px;color:#526480}
+  .scan-review [data-move-panel]:active{cursor:grabbing}
+  .scan-review ol{overflow:auto;min-height:min(72px,20dvh);flex:1;align-content:start}
   .scan-review li:has([aria-current=true]){border-color:#7898f2}
-  .scan-marks{position:fixed;inset:0;width:calc(100% - var(--scan-width));height:100%;pointer-events:none}
+  .scan-marks{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
   .scan-outline{position:fixed;pointer-events:none;z-index:1;outline:2px solid #7898f2;outline-offset:2px;border-radius:5px}
   .scan-outline span{position:absolute;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(280px,90vw);padding:3px 7px;border-radius:4px;background:#262b3c;color:#fff;font:500 11px/16px system-ui}
   .dock-popup.scan-description{position:fixed;inset:0;margin:auto;width:min(420px,calc(100% - 28px));max-height:calc(100% - 28px);transform:none;opacity:1;visibility:visible;overflow:auto;pointer-events:auto}
@@ -680,20 +687,80 @@
   .scan-description [hidden],.scan-outline[hidden],[data-cancel-generation][hidden]{display:none}
   [data-edit-description]{text-align:start}
 `;
-  function scanHighlight(outline, marks, panel, targets, signal) {
+  const gap = 8;
+  const dockSpace = 64;
+  const directions = {
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0]
+  };
+  function moveReviewPanel(panel, handle, signal) {
+    let drag;
+    let position;
+    function limits() {
+      return [
+        Math.max(gap, innerWidth - panel.offsetWidth - gap),
+        Math.max(gap, innerHeight - panel.offsetHeight - dockSpace)
+      ];
+    }
+    function fit(left, top) {
+      const [right, bottom] = limits();
+      panel.style.inset = `${clampPosition(top, gap, bottom)}px auto auto ${clampPosition(left, gap, right)}px`;
+    }
+    function move(left, top) {
+      const [right, bottom] = limits();
+      position = [clampPosition(left, gap, right), clampPosition(top, gap, bottom)];
+      fit(...position);
+    }
+    handle.addEventListener("pointerdown", (event) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      const box = panel.getBoundingClientRect();
+      drag = { id: event.pointerId, x: event.clientX - box.left, y: event.clientY - box.top };
+      handle.setPointerCapture(event.pointerId);
+    }, { signal });
+    handle.addEventListener("pointermove", (event) => {
+      if ((drag == null ? void 0 : drag.id) === event.pointerId) move(event.clientX - drag.x, event.clientY - drag.y);
+    }, { signal });
+    handle.addEventListener("lostpointercapture", () => {
+      drag = void 0;
+    }, { signal });
+    handle.addEventListener("keydown", (event) => {
+      const delta = directions[event.key];
+      if (!delta) return;
+      event.preventDefault();
+      const box = panel.getBoundingClientRect();
+      move(box.left + delta[0] * 24, box.top + delta[1] * 24);
+    }, { signal });
+    window.addEventListener("resize", () => {
+      if (position) fit(...position);
+    }, { signal });
+    return (target) => {
+      const box = panel.getBoundingClientRect();
+      const covers = (x, y) => x < target.right && x + box.width > target.left && y < target.bottom && y + box.height > target.top;
+      if (!covers(box.left, box.top)) return;
+      const [right, bottom] = limits();
+      for (const [x, y] of [[gap, box.top], [right, box.top], [box.left, gap], [box.left, bottom]]) {
+        if (!covers(x, y)) {
+          move(x, y);
+          return;
+        }
+      }
+    };
+  }
+  function scanHighlight(outline, marks, targets, signal) {
     let current;
     const caption = outline.firstElementChild;
     const frame = positionFrame(() => {
-      const edge = panel.getBoundingClientRect().left;
       const visible = targets();
       const selected = current == null ? void 0 : current();
       let path = "";
       outline.hidden = true;
       for (const target of visible) {
         const { left, top, width, height, right, bottom } = target.getBoundingClientRect();
-        if (width < 1 || height < 1 || right <= 0 || bottom <= 0 || left >= edge || top >= innerHeight) continue;
+        if (width < 1 || height < 1 || right <= 0 || bottom <= 0 || left >= innerWidth || top >= innerHeight) continue;
         if (target === selected) {
-          setRect(outline, left, top, Math.min(right, edge) - left, height);
+          setRect(outline, left, top, width, height);
           outline.hidden = false;
         } else {
           path += `M${left} ${top}h${width}v${height}h${-width}Z`;
@@ -820,7 +887,6 @@
         window.clearInterval(expiry);
         controller.abort();
         generation == null ? void 0 : generation.abort();
-        pageStyle.marginRight = previousMargin;
         candidates.clear();
         dock.destroy(animate);
       }
@@ -837,15 +903,13 @@
       const cancelGeneration = find("[data-cancel-generation]");
       const progress = find("[data-generation-progress]");
       const panel = find(".scan-review");
-      root.append(panel, find(".scan-marks"), find("[data-scan-outline]"), dialog);
-      const pageStyle = document.documentElement.style;
-      const previousMargin = pageStyle.marginRight;
-      pageStyle.marginRight = "min(320px, 46vw)";
+      root.append(find(".scan-marks"), find("[data-scan-outline]"), panel, dialog);
+      const reveal = moveReviewPanel(panel, find("[data-move-panel]"), controller.signal);
       let editing;
       let hovered;
       let interacting = false;
       const live = /* @__PURE__ */ new Map();
-      const highlight = scanHighlight(find("[data-scan-outline]"), root.querySelector("[data-scan-marks]"), panel, visibleTargets, controller.signal);
+      const highlight = scanHighlight(find("[data-scan-outline]"), root.querySelector("[data-scan-marks]"), visibleTargets, controller.signal);
       const geometry = new MutationObserver(highlight.update);
       geometry.observe(document.body, { subtree: true, childList: true, attributes: true });
       controller.signal.addEventListener("abort", () => geometry.disconnect());
@@ -1026,6 +1090,7 @@
         highlight.show(target, record == null ? void 0 : record.name, scroll, record && (() => {
           for (const [node, candidate2] of live) if (candidate2 === record) return node;
         }));
+        if (scroll && target) reveal(target.getBoundingClientRect());
       }
       function progressMessage(message) {
         progress.hidden = false;

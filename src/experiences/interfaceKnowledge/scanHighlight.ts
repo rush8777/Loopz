@@ -1,21 +1,20 @@
 import { positionFrame } from "../runtime/FloatingPosition";
 import { setRect } from "../runtime/SpotlightGeometry";
 
-export function scanHighlight(outline: HTMLElement, marks: SVGPathElement, panel: HTMLElement,
+export function scanHighlight(outline: HTMLElement, marks: SVGPathElement,
   targets: () => Iterable<Element>, signal: AbortSignal) {
   let current: (() => Element | undefined) | undefined;
   const caption = outline.firstElementChild!;
   const frame = positionFrame(() => {
-    const edge = panel.getBoundingClientRect().left;
     const visible = targets();
     const selected = current?.();
     let path = "";
     outline.hidden = true;
     for (const target of visible) {
       const { left, top, width, height, right, bottom } = target.getBoundingClientRect();
-      if (width < 1 || height < 1 || right <= 0 || bottom <= 0 || left >= edge || top >= innerHeight) continue;
+      if (width < 1 || height < 1 || right <= 0 || bottom <= 0 || left >= innerWidth || top >= innerHeight) continue;
       if (target === selected) {
-        setRect(outline, left, top, Math.min(right, edge) - left, height);
+        setRect(outline, left, top, width, height);
         outline.hidden = false;
       } else {
         path += `M${left} ${top}h${width}v${height}h${-width}Z`;

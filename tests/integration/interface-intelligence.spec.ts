@@ -81,6 +81,18 @@ test("curates a page on site and answers a permitted live state with a bounded p
     await expect(results.getByRole("checkbox", { name: "Include reviewed " + name, exact: true })).toBeDisabled();
   }
   await expect(results.getByText(/fixture-customer|fixture-secret|Ignore previous instructions/)).toHaveCount(0);
+  const handle = results.getByRole("button", { name: "Move review panel" });
+  const beforeDrag = (await results.boundingBox())!;
+  const grip = (await handle.boundingBox())!;
+  await scan.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await scan.mouse.down();
+  await scan.mouse.move(grip.x + grip.width / 2 - 180, grip.y + grip.height / 2 + 80, { steps: 8 });
+  await scan.mouse.up();
+  await expect.poll(async () => (await results.boundingBox())!.x).toBeLessThan(beforeDrag.x - 100);
+  await handle.press("ArrowRight");
+  await expect.poll(async () => Math.round((await results.boundingBox())!.x - beforeDrag.x)).toBe(-156);
+  for (let i = 0; i < 7; i++) await handle.press("ArrowRight");
+  for (let i = 0; i < 4; i++) await handle.press("ArrowUp");
   const marks = scan.locator("[data-scan-marks]");
   await expect(marks).toHaveAttribute("d", /M.+M/);
   const search = results.getByRole("searchbox", { name: "Search elements" });
@@ -131,6 +143,17 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await expect(marks).toHaveAttribute("d", /M.+M/);
   await expect(results.getByText("Description saved to draft. Approve changes in Knowledge.")).toBeVisible();
   await expect(results.getByRole("checkbox", { name: "Include reviewed Project filter" })).not.toBeChecked();
+  const panelPosition = (await results.boundingBox())!;
+  await filter.evaluate((element, position) => {
+    (element as HTMLElement).style.cssText = `position:fixed;left:${position.x + 8}px;top:${position.y + 60}px`;
+  }, panelPosition);
+  await results.getByRole("button", { name: "Edit description for Project filter" }).click();
+  await expect(card).toBeVisible();
+  const movedPanel = (await results.boundingBox())!;
+  expect(movedPanel.x + movedPanel.width).toBeLessThanOrEqual((await filter.boundingBox())!.x);
+  await card.getByRole("button", { name: "Cancel", exact: true }).click();
+  await filter.evaluate(element => element.removeAttribute("style"));
+  for (let i = 0; i < 55; i++) await handle.press("ArrowRight");
   await results.getByRole("button", { name: "Include all named controls" }).click();
   await expect(results.getByRole("checkbox", { name: "Include reviewed Archived" })).toBeChecked();
   await results.getByRole("button", { name: "Clear selection" }).click();
