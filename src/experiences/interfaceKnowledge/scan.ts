@@ -4,7 +4,7 @@ import { isStrictlyExcluded, normalizeStaticSemanticLabel, readStrictSemantics, 
 import { interfaceNodes, isInterfaceCandidate, matchesScreenPage } from "./reader";
 import { coarsePosition } from "./geometry";
 import { describeControl, MAX_CANDIDATES, navigationTarget, safeTargets, semanticParent } from "./discovery";
-import { scanControls, scanDescriptionPanel, scanDescriptionStyles, scanPopups } from "./scanDock";
+import { scanControls, scanDescriptionPanel, scanDescriptionStyles, scanReview } from "./scanDock";
 import { resolveHighlightTarget } from "./highlight";
 import { scanHighlight } from "./scanHighlight";
 import { scanDescriptionClient, type ScanDescription, type ScanExchange, type ScanSuggestion } from "./scanDescriptions";
@@ -30,16 +30,10 @@ export const scanner: ScanRuntime = {
     const path = location.pathname;
     const dock = new EditorDock();
     const candidates = new Map<Element, Candidate>();
-    let observer: MutationObserver | undefined;
     let scheduled: number | undefined;
     let traversal: number | undefined;
-    let excluded = 0;
-    const excludedNodes = new WeakSet<Element>();
-    let limited = false;
     const valid = () => !controller.signal.aborted && path === location.pathname && Date.parse(access.expiresAt) > Date.now();
     function stopDiscovery() {
-      observer?.disconnect();
-      observer = undefined;
       window.clearTimeout(scheduled);
       window.clearTimeout(traversal);
       scheduled = traversal = undefined;
@@ -49,11 +43,11 @@ export const scanner: ScanRuntime = {
       window.clearInterval(expiry);
       controller.abort();
       generation?.abort();
-      highlight.hide();
+      pageStyle.marginRight = previousMargin;
       candidates.clear();
       dock.destroy(animate);
     }
-    dock.mount(dockPanelStyles + scanDescriptionStyles, scanControls, scanPopups + scanDescriptionPanel);
+    dock.mount(dockPanelStyles + scanDescriptionStyles, scanControls, scanReview + scanDescriptionPanel);
     dock.setMode("scan");
     const root = dock.root;
     const find = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
@@ -65,16 +59,26 @@ export const scanner: ScanRuntime = {
     const generateButton = find<HTMLButtonElement>("[data-generate]");
     const cancelGeneration = find<HTMLButtonElement>("[data-cancel-generation]");
     const progress = find("[data-generation-progress]");
-    const highlight = scanHighlight(find("[data-scan-outline]"), find("[data-scan-outline] span"));
-    // Keep fixed geometry independent of the dock's translated frame.
-    root.append(find("[data-scan-outline]"), dialog);
+    const panel = find(".scan-review");
+    root.append(panel, find(".scan-marks"), find("[data-scan-outline]"), dialog);
+    const pageStyle = document.documentElement.style;
+    const previousMargin = pageStyle.marginRight;
+    pageStyle.marginRight = "min(320px, 46vw)";
     let editing: { element: Element; record: Candidate; preview?: ScanSuggestion; task?: AbortController } | undefined;
+    let hovered: Candidate | undefined;
+    let interacting = false;
+    const live = new Map<Element, Candidate>();
+    const highlight = scanHighlight(find("[data-scan-outline]"), root.querySelector("[data-scan-marks]")!, panel, visibleTargets, controller.signal);
+    const geometry = new MutationObserver(highlight.update);
+    geometry.observe(document.body, { subtree: true, childList: true, attributes: true });
+    controller.signal.addEventListener("abort", () => geometry.disconnect());
     let generation: AbortController | undefined;
     const expiry = window.setInterval(() => { if (!valid()) destroy(); }, 500);
     type Candidate = {
       facts: NonNullable<ReturnType<typeof readStrictSemantics>>;
       name?: string;
-      input: HTMLInputElement;
+      item: HTMLLIElement;
+      identifiable?: boolean;
       reviewed: HTMLInputElement;
       edit: HTMLButtonElement;
       description: string;
@@ -86,28 +90,31 @@ export const scanner: ScanRuntime = {
       parent?: Element;
       detail: HTMLElement;
     };
-    const pickButton = find<HTMLButtonElement>("[data-pick]");
     const interactButton = find<HTMLButtonElement>("[data-interact]");
     const saveButton = find<HTMLButtonElement>("[data-save]");
     const finishButton = find<HTMLButtonElement>("[data-finish]");
     let picking = false;
     let saving = false;
+    const search = find<HTMLInputElement>("[data-search]");
+    function filter() {
+      const query = search.value.trim().toLowerCase();
+      for (const record of candidates.values()) record.item.hidden =
+        ![record.name, record.description, record.facts.role].join(" ").toLowerCase().includes(query);
+    }
+    search.addEventListener("input", filter, { signal: controller.signal });
 
-    function setMode(mode: "scan" | "select" | "interact" | "review" | "finish") {
+    function setMode(mode: "scan" | "interact" | "review") {
       stopDiscovery();
-      if (!editing) highlight.hide();
-      picking = mode === "select";
-      pickButton.setAttribute("aria-pressed", String(picking));
+      picking = mode === "review";
+      interacting = mode === "interact";
       interactButton.setAttribute("aria-pressed", String(mode === "interact"));
       dock.setMode(mode);
+      highlight.show();
     }
 
     function status(label: string, message: string) {
       find("[data-status]").textContent = label;
-      for (const detail of root.querySelectorAll<HTMLElement>("[data-scan-message]")) {
-        detail.textContent = message;
-        detail.hidden = !message;
-      }
+      find("[data-scan-message]").textContent = message;
     }
 
     function inspect(element: Element) {
@@ -120,17 +127,11 @@ export const scanner: ScanRuntime = {
 
     function add(element: Element) {
       const observed = inspect(element);
-      if (!observed) {
-        if (isStrictlyExcluded(element, true) && !excludedNodes.has(element)) {
-          excludedNodes.add(element);
-          excluded++;
-        }
-        return;
-      }
+      if (!observed) return;
       const previous = candidates.get(element);
       if (previous && previous.name === observed.name && previous.facts.role === observed.facts.role) return;
       if (previous) {
-        previous.input.closest("li")?.remove();
+        previous.item.remove();
         candidates.delete(element);
       }
       const { facts, name } = observed;
@@ -138,10 +139,10 @@ export const scanner: ScanRuntime = {
       const replaced = selectors.length ? [...candidates].find(([node, record]) => !node.isConnected &&
         record.name === name && record.facts.role === facts.role && record.selectors.some(selector => selectors.includes(selector))) : undefined;
       if (replaced) {
-        replaced[1].input.closest("li")?.remove();
+        replaced[1].item.remove();
         candidates.delete(replaced[0]);
       }
-      if (candidates.size >= MAX_CANDIDATES) { limited = true; return; }
+      if (candidates.size >= MAX_CANDIDATES) return;
       const item = document.createElement("li");
       const include = document.createElement("label");
       include.className = "row";
@@ -150,17 +151,10 @@ export const scanner: ScanRuntime = {
       reviewed.checked = replaced?.[1].reviewed.checked ?? false;
       include.append(reviewed, document.createTextNode("Include reviewed " + (name ?? facts.role)));
       reviewed.style.width = "auto";
-      const label = document.createElement("label");
-      label.textContent = "Name";
-      const input = document.createElement("input");
-      input.readOnly = true;
-      input.value = name ?? "";
-      input.placeholder = "No safe name found";
-      label.append(input);
       const edit = document.createElement("button");
       edit.type = "button";
       edit.dataset.editDescription = "";
-      edit.textContent = "Edit description";
+      edit.textContent = name ?? facts.role;
       edit.setAttribute("aria-label", "Edit description for " + (name ?? facts.role));
       const detailStatus = document.createElement("small");
       const detail = document.createElement("small");
@@ -172,17 +166,10 @@ export const scanner: ScanRuntime = {
         && saved.label.toLowerCase() === name?.toLowerCase() && saved.container === facts.container);
       const matches = sameLocator.length ? sameLocator : sameLabel;
       const saved = matches.length === 1 && matches[0].label === name ? matches[0] : undefined;
-      const record: Candidate = { facts, name, input, reviewed, edit, saved, description: saved?.description ?? "",
+      const record: Candidate = { facts, name, item, reviewed, edit, saved, description: saved?.description ?? "",
         selectors, region, destination, detail, detailStatus };
       candidates.set(element, record);
-      item.append(include, detail, label, edit, detailStatus);
-      item.addEventListener("pointerenter", () => { if (!editing && !saving) showHighlight(element, record, false); });
-      item.addEventListener("pointerleave", () => { if (!editing) highlight.hide(); });
-      item.addEventListener("focusin", () => { if (!editing && !saving) showHighlight(element, record, false); });
-      item.addEventListener("focusout", event => {
-        if (!editing && !(event.relatedTarget instanceof Node && item.contains(event.relatedTarget))) highlight.hide();
-      });
-      edit.addEventListener("click", () => openDescription(element, record));
+      item.append(edit, detailStatus, include, detail);
       updateDescriptionRow(record);
       list.append(item);
     }
@@ -195,7 +182,6 @@ export const scanner: ScanRuntime = {
         const key = nameKey(record);
         byName.set(key, (byName.get(key) ?? 0) + 1);
       }
-      let attention = 0;
       for (const [element, record] of candidates) {
         const { facts, name, detail, reviewed } = record;
         if (element.isConnected && !isStrictlyExcluded(element, true)) {
@@ -203,19 +189,16 @@ export const scanner: ScanRuntime = {
           record.parent = semanticParent(element, observed);
         }
         const ambiguous = (byName.get(nameKey(record)) ?? 0) > 1 && !record.selectors.length;
-        reviewed.disabled = ambiguous || !name || isStrictlyExcluded(element, true, false);
-        if (reviewed.disabled) { reviewed.checked = false; attention++; }
-        record.edit.disabled = reviewed.disabled;
-        detail.textContent = [
-          category(facts.role), facts.role, facts.container,
-          ambiguous ? "Ambiguous target" : record.selectors.length ? "Reliable · " + record.selectors.join(" · ") : "Moderate · label and role",
-          !element.isConnected || isStrictlyExcluded(element, true) ? "Previously observed" : undefined,
-          record.destination,
-        ].filter(Boolean).join(" · ");
+        record.identifiable = !!name && !ambiguous && !isStrictlyExcluded(element, true, false);
+        reviewed.disabled = !record.identifiable;
+        if (reviewed.disabled) reviewed.checked = false;
+        record.edit.disabled = !record.identifiable;
+        detail.textContent = ambiguous ? "Duplicate label · add a unique target and rescan"
+          : !name ? "Add an accessible label and rescan" : facts.role;
       }
       find("[data-count]").textContent = String(candidates.size);
-      find("[data-discovery-summary]").textContent =
-        `${candidates.size} discovered · ${attention} need attention · ${excluded} excluded${limited ? " · Scan limit reached" : ""}`;
+      filter();
+      highlight.update();
     }
 
     function discover(done: () => void) {
@@ -233,7 +216,6 @@ export const scanner: ScanRuntime = {
           if (isInterfaceCandidate(next.value)) add(next.value);
         }
         if (count >= 12_000 || candidates.size >= MAX_CANDIDATES) {
-          limited = true;
           refresh();
           done();
         } else traversal = window.setTimeout(step, 0);
@@ -255,16 +237,27 @@ export const scanner: ScanRuntime = {
       updateDescriptionRow(record);
     }
 
-    function showHighlight(element: Element, record: Candidate, scroll: boolean) {
-      const label = record.name;
-      if (!label) return;
-      highlight.show(element, label, current => {
-        const observed = inspect(current);
-        if (observed?.name === label && observed.facts.role === record.facts.role) return current;
-        if (!record.selectors.length) return null;
-        return resolveHighlightTarget({ label, role: record.facts.role, selectors: record.selectors,
-          container: record.facts.container, destination: record.destination }, controller.signal, () => false);
-      }, scroll);
+    function visibleTargets() {
+      live.clear();
+      if (!picking) return live.keys();
+      for (const [element, record] of candidates) {
+        if (!record.identifiable || !record.name) continue;
+        const current = inspect(element);
+        const target = current?.name === record.name && current?.facts.role === record.facts.role ? element
+          : !element.isConnected && record.selectors.length ? resolveHighlightTarget({
+            label: record.name, role: record.facts.role, selectors: record.selectors, container: record.facts.container,
+            destination: record.destination,
+          }, controller.signal, () => false) : null;
+        if (target) live.set(target, record);
+      }
+      return live.keys();
+    }
+
+    function emphasize(target?: Element, record?: Candidate, scroll = false) {
+      hovered = record;
+      highlight.show(target, record?.name, scroll, record && (() => {
+        for (const [node, candidate] of live) if (candidate === record) return node;
+      }));
     }
 
     function progressMessage(message: string) {
@@ -292,14 +285,15 @@ export const scanner: ScanRuntime = {
     }
 
     function openDescription(element: Element, record: Candidate) {
-      if (saving || generation || record.reviewed.disabled || dialog.open) return;
+      if (saving || generation || !record.identifiable || dialog.open) return;
       setMode("review");
-      dock.show(null);
+
       editing = { element, record };
       find("[data-description-title]").textContent = record.name ?? record.facts.role;
       renderEditor(record);
       editorMessage("");
-      showHighlight(element, record, true);
+      record.edit.setAttribute("aria-current", "true");
+      emphasize(element, record, true);
       dialog.showModal();
     }
 
@@ -310,11 +304,9 @@ export const scanner: ScanRuntime = {
       const closed = editing;
       closed?.task?.abort();
       editing = undefined;
-      highlight.hide();
-      if (!valid()) return;
-      dock.show("review");
-      closed?.record.edit.focus({ preventScroll: true });
-      highlight.hide();
+      closed?.record.edit.removeAttribute("aria-current");
+      if (valid()) closed?.record.edit.focus({ preventScroll: true });
+      emphasize();
     });
 
     function busy(active: boolean) {
@@ -327,8 +319,8 @@ export const scanner: ScanRuntime = {
     async function stage(selection: Selection, signal?: AbortSignal) {
       const entries = [...selection];
       const elements = entries.map(([element, record]) => {
-        const { facts, name, input, selectors, region, destination, parent } = record;
-        const label = normalizeStaticSemanticLabel(input.value);
+        const { facts, name, selectors, region, destination, parent } = record;
+        const label = normalizeStaticSemanticLabel(name);
         const current = inspect(element);
         // Collapsed controls retain the facts collected while they were visible.
         if (!label || label !== name || (current && current.name !== name)
@@ -374,22 +366,19 @@ export const scanner: ScanRuntime = {
       const selection = new Map([...candidates].filter(([, record]) => record.reviewed.checked));
       if (!selection.size) {
         setMode("review");
-        dock.show("review");
         status("Review labels", "Select reviewed controls with stable names before saving.");
         return;
       }
       busy(true);
-      setMode("finish");
+      emphasize();
       status("Saving…", "Saving the reviewed elements to the draft.");
       try {
         const { differences } = await stage(selection);
         status("Draft saved", differences?.overflow || differences?.ambiguous
           ? `Draft saved. ${differences.overflow} exceeded the catalog limit and ${differences.ambiguous} had ambiguous identities. Review in Knowledge.`
           : "Draft saved. Approve it in Knowledge.");
-        dock.show("status");
       } catch (error) {
         status("Save failed", error instanceof Error ? error.message : "Reopen the scanner to try again.");
-        dock.show("status");
       } finally { busy(false); }
     }
 
@@ -400,7 +389,7 @@ export const scanner: ScanRuntime = {
       const selection = new Map([...candidates].filter(([, record]) => !record.reviewed.disabled &&
         (!checked || record.reviewed.checked) && (!record.saved || record.saved.needsDescription)));
       if (!selection.size) { progressMessage("No eligible controls in this selection."); return; }
-      highlight.hide();
+      emphasize();
       busy(true);
       const task = generation = new AbortController();
       cancelGeneration.hidden = false;
@@ -448,6 +437,7 @@ export const scanner: ScanRuntime = {
       const selected = editing;
       if (saving || !selected) return;
       const { element, record } = selected;
+      if (!record.identifiable || isStrictlyExcluded(element, true, false)) return;
       const description = editText.value.normalize("NFKC").replace(/\s+/g, " ").trim();
       const activePreview = selected.preview?.description === description ? selected.preview : undefined;
       if (!regenerate && record.saved && description === record.description && !activePreview) { dialog.close(); return; }
@@ -473,7 +463,7 @@ export const scanner: ScanRuntime = {
           const [saved] = await client.save([{ id: record.saved.id, description,
             ai: activePreview && { semantic: activePreview.semantic, proof: activePreview.proof } }]);
           remember(record, saved);
-          record.reviewed.checked = true;
+          filter();
           progressMessage("Description saved to draft. Approve changes in Knowledge.");
           dialog.close();
         }
@@ -491,7 +481,6 @@ export const scanner: ScanRuntime = {
       const action = event.target.closest("button");
       if (!action) return;
       if (action.matches("[data-cancel]")) {
-        if (saving) { generation?.abort(); return; }
         destroy(true); return;
       }
       if (action.matches("[data-cancel-generation]")) {
@@ -500,9 +489,16 @@ export const scanner: ScanRuntime = {
         return;
       }
       if (action.matches("[data-close-description]")) { editing?.task?.abort(); dialog.close(); return; }
-      if (saving && !action.matches("[data-open-popup],[data-dismiss-popup]")) return;
-      if (!valid()) { status("Scan expired", "This scan expired or the route changed."); dock.show("status"); return; }
-      if (action.matches("[data-generate]")) {
+      if (saving) return;
+      if (!valid()) { status("Scan expired", "This scan expired or the route changed."); return; }
+      if (action.matches("[data-edit-description]")) {
+        visibleTargets();
+        for (const [original, record] of candidates) if (record.edit === action) {
+          const target = [...live].find(([, candidate]) => candidate === record)?.[0] ?? original;
+          openDescription(target, record);
+          break;
+        }
+      } else if (action.matches("[data-generate]")) {
         void generate();
       } else if (action.matches("[data-regenerate],[data-save-description]")) {
         void changeDescription(action.matches("[data-regenerate]"));
@@ -511,28 +507,13 @@ export const scanner: ScanRuntime = {
         status("Scanning…", "Finding controls on this page.");
         discover(() => {
           setMode("review");
-          dock.show("review", action);
           status(`${candidates.size} found`, `${candidates.size} elements found.`);
         });
-      } else if (action.matches("[data-pick]")) {
-        setMode("select");
-        dock.show(null);
-        status("Selecting", "Select a control on this page.");
       } else if (action.matches("[data-interact]")) {
+        if (interactButton.getAttribute("aria-pressed") === "true") { setMode("review"); return; }
         setMode("interact");
-        dock.show(null);
         status("Interacting", "Open a menu or dialog to discover more controls.");
-        const scanVisible = () => discover(() => status("Interacting", `${candidates.size} elements observed. Open Review when ready.`));
-        observer = new MutationObserver(() => {
-          if (scheduled !== undefined) return;
-          scheduled = window.setTimeout(() => { scheduled = undefined; scanVisible(); }, 80);
-        });
-        observer.observe(document.body, { childList: true, subtree: true, attributes: true,
-          attributeFilter: ["hidden", "open", "inert", "aria-hidden", "aria-expanded", "class", "style"] });
-        scanVisible();
-      } else if (action.matches('[data-open-popup="review"]') && dock.activePopup === "review") {
-        setMode("review");
-        refresh();
+        discover(() => {});
       } else if (action.matches("[data-review-all],[data-clear-review]")) {
         const include = action.matches("[data-review-all]");
         for (const record of candidates.values()) record.reviewed.checked = include && !record.reviewed.disabled;
@@ -540,31 +521,43 @@ export const scanner: ScanRuntime = {
         void saveDraft();
       }
     }, { signal: controller.signal });
-    const select = (event: Event) => {
-      if (!picking || !valid() || event.composedPath().includes(dock.host)) return;
-      if (event instanceof KeyboardEvent && event.key === "Escape") {
-        setMode("review");
-        dock.show("review");
+    function panelHover(event: PointerEvent) {
+      if (editing || !picking) return;
+      const row = (event.target as Element).closest("li");
+      for (const [target, record] of live) if (record.item === row) {
+        if (hovered !== record) emphasize(target, record);
         return;
       }
+      emphasize();
+    }
+    list.addEventListener("pointerover", panelHover);
+    list.addEventListener("pointerleave", () => { if (!editing) emphasize(); });
+
+    function websiteTarget(event: Event) {
+      return event.composedPath().find(node => node instanceof Element && live.has(node)) as Element | undefined;
+    }
+    const select = (event: Event) => {
+      if (editing || !valid() || event.composedPath().includes(dock.host)) return;
+      if (interacting && (event.type === "click" || event.type === "keydown")) {
+        window.clearTimeout(scheduled);
+        scheduled = window.setTimeout(() => discover(() => {}), 120);
+      }
+      if (!picking) return;
       if (event instanceof KeyboardEvent && !["Enter", " "].includes(event.key)) return;
+      const target = websiteTarget(event);
+      if (!target) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (event.type !== "click" && event.type !== "keydown") return;
-      const target = event.composedPath().find(node => node instanceof Element && !!readStrictSemantics(node, noLabels, true));
-      if (!(target instanceof Element)) return;
-      setMode("review");
-      add(target);
-      dock.show("review");
-      refresh();
-      const record = candidates.get(target);
-      if (record) openDescription(target, record);
+      if (event.type === "click" || event.type === "keydown") {
+        const record = live.get(target)!;
+        if (inspect(target)?.name === record.name) openDescription(target, record);
+      }
     };
     window.addEventListener("pointerover", event => {
-      if (!picking || event.composedPath().includes(dock.host)) return;
-      const target = event.composedPath().find(node => node instanceof Element && candidates.has(node));
-      if (target instanceof Element) showHighlight(target, candidates.get(target)!, false);
-      else highlight.hide();
+      if (!picking || editing || event.composedPath().includes(dock.host)) return;
+      const target = websiteTarget(event);
+      const record = target && live.get(target);
+      if (hovered !== record) emphasize(target, record);
     }, { capture: true, passive: true, signal: controller.signal });
     for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "keydown", "auxclick", "contextmenu"]) {
       window.addEventListener(type, select, { capture: true, signal: controller.signal });

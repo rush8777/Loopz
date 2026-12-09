@@ -142,15 +142,6 @@
       } else this.host.remove();
     }
   }
-  function dockPopup(id, label, body, mark = "", role = "region") {
-    return `<section class="dock-popup" id="movcues-dock-${id}" data-dock-popup="${id}" role="${role}" aria-label="${label}" aria-hidden="true" inert>
-    <div class="dock-popup-heading"><strong>${mark}${label}</strong><button type="button" class="dock-button dock-icon" data-dismiss-popup aria-label="Close ${label}" title="Close">${dockIcon("close")}</button></div>
-    ${body}
-  </section>`;
-  }
-  function dockTrigger(id, label, content, attrs = "") {
-    return `<button type="button" class="dock-button" data-open-popup="${id}" aria-controls="movcues-dock-${id}" aria-expanded="false" aria-label="${label}" title="${label}" ${attrs}>${content}</button>`;
-  }
   const glyphs = {
     close: '<path d="m6 6 8 8m0-8-8 8"/>',
     more: '<circle cx="4" cy="10" r=".9"/><circle cx="10" cy="10" r=".9"/><circle cx="16" cy="10" r=".9"/>',
@@ -514,7 +505,6 @@
       }
     };
   }
-  const clampPosition = (value, min, max) => Math.max(min, Math.min(value, max));
   function setRect(element, left, top, width, height) {
     element.style.left = `${left}px`;
     element.style.top = `${top}px`;
@@ -628,29 +618,26 @@
   <div class="dock-group dock-modes" role="group" aria-label="Interface scan controls">
     <button type="button" data-scan aria-label="Scan" title="Scan this page">${dockIcon("layers")} Scan</button>
     <button type="button" data-interact aria-pressed="false" aria-label="Interact" title="Interact with the page">${dockIcon("navigate")}<span class="dock-wide-label">Interact</span></button>
-    <button type="button" data-pick aria-pressed="false" aria-label="Select element" title="Select an element">${dockIcon("select")}</button>
   </div>
   <div class="dock-group">
-    ${dockTrigger("review", "Review", dockIcon("target") + '<span class="dock-wide-label">Review</span><span class="dock-chip" data-count>0</span>')}
     <button type="button" data-finish data-primary title="Finish and save draft">${dockIcon("check")} Finish</button>
   </div>
   <div class="dock-group">
-    ${dockTrigger("status", "Scan status", '<span class="dock-status-text" data-status role="status" aria-live="polite">Ready</span>')}
     <button type="button" data-cancel aria-label="Close Interface Scan" title="Close Interface Scan">${dockIcon("close")}</button>
   </div>`;
-  const scanPopups = dockPopup("review", "Review interface elements", `<div class="dock-pop-body">
-    <p class="muted">Select controls to generate descriptions for, or leave the selection empty to generate for all eligible controls.</p>
-    <p class="muted" data-discovery-summary></p>
-    <div class="row"><button type="button" data-review-all>Include all named controls</button><button type="button" data-clear-review>Clear selection</button></div>
+  const scanReview = `
+  <section class="scan-review" aria-label="Review interface elements">
+    <strong>Scanned elements <span data-count>0</span></strong>
+    <label>Search elements<input type="search" data-search></label>
     <div class="row"><button type="button" data-generate data-primary>Generate AI descriptions</button><button type="button" data-cancel-generation hidden>Cancel generation</button></div>
     <p class="muted" data-generation-progress role="status" hidden></p>
+    <div class="row"><button type="button" data-review-all>Include all named controls</button><button type="button" data-clear-review>Clear selection</button></div>
     <ol data-list aria-label="Scanned interface elements"></ol>
-    <p class="muted" data-scan-message hidden></p>
-    <div class="row"><button type="button" data-save data-primary>Save draft</button></div>
-  </div>`, geoDockMark) + dockPopup("status", "Scan status", `<div class="dock-pop-body">
-    <p class="muted" data-scan-message>Scan the page or select an element to get started.</p>
-  </div>`);
+    <p class="muted" role="status"><strong data-status>Ready</strong> <span data-scan-message>Scan to find controls.</span></p>
+    <button type="button" data-save>Save draft</button>
+  </section>`;
   const scanDescriptionPanel = `
+  <svg class="scan-marks" aria-hidden="true"><path data-scan-marks fill="none" stroke="#7898f2" stroke-opacity=".65"/></svg>
   <div class="scan-outline" data-scan-outline hidden><span aria-hidden="true"></span></div>
   <dialog class="dock-popup scan-description" aria-labelledby="scan-description-title" aria-describedby="scan-description-state">
     <div class="dock-popup-heading">
@@ -672,6 +659,12 @@
     </div>
   </dialog>`;
   const scanDescriptionStyles = `
+  :host{--scan-width:min(320px,46vw)}
+  :host .dock-frame{left:calc((100% - var(--scan-width))/2);max-width:calc(100% - var(--scan-width) - 8px)}
+  .scan-review{position:fixed;inset:0 0 0 auto;width:var(--scan-width);display:flex;flex-direction:column;gap:8px;background:#fff;box-shadow:-2px 0 12px #13295124;padding:10px;pointer-events:auto;overflow:auto}
+  .scan-review ol{overflow:auto;min-height:0;flex:1;align-content:start}
+  .scan-review li:has([aria-current=true]){border-color:#7898f2}
+  .scan-marks{position:fixed;inset:0;width:calc(100% - var(--scan-width));height:100%;pointer-events:none}
   .scan-outline{position:fixed;pointer-events:none;z-index:1;outline:2px solid #7898f2;outline-offset:2px;border-radius:5px}
   .scan-outline span{position:absolute;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(280px,90vw);padding:3px 7px;border-radius:4px;background:#262b3c;color:#fff;font:500 11px/16px system-ui}
   .dock-popup.scan-description{position:fixed;inset:0;margin:auto;width:min(420px,calc(100% - 28px));max-height:calc(100% - 28px);transform:none;opacity:1;visibility:visible;overflow:auto;pointer-events:auto}
@@ -687,51 +680,40 @@
   .scan-description [hidden],.scan-outline[hidden],[data-cancel-generation][hidden]{display:none}
   [data-edit-description]{text-align:start}
 `;
-  function scanHighlight(outline, caption) {
-    let clear = () => {
-    };
-    return {
-      hide() {
-        clear();
-      },
-      show(initial, label, resolve, scroll) {
-        clear();
-        let target = initial;
-        caption.textContent = label;
-        const events = new AbortController();
-        const frame = positionFrame(render);
-        const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(frame.request) : void 0;
-        observer == null ? void 0 : observer.observe(initial);
-        function render() {
-          const next = resolve(target ?? initial);
-          if (next !== target) {
-            observer == null ? void 0 : observer.disconnect();
-            if (next) observer == null ? void 0 : observer.observe(next);
-            target = next;
-          }
-          const rect = target == null ? void 0 : target.getBoundingClientRect();
-          outline.hidden = !rect || rect.width < 1 || rect.height < 1 || rect.bottom <= 0 || rect.right <= 0 || rect.top >= innerHeight || rect.left >= innerWidth;
-          if (!rect || outline.hidden) return;
-          setRect(outline, rect.left, rect.top, rect.width, rect.height);
-          const left = clampPosition(rect.left, 4, Math.max(4, innerWidth - caption.offsetWidth - 4));
-          caption.style.left = `${left - rect.left}px`;
-          caption.style.top = rect.top >= 26 ? "-26px" : "2px";
+  function scanHighlight(outline, marks, panel, targets, signal) {
+    let current;
+    const caption = outline.firstElementChild;
+    const frame = positionFrame(() => {
+      const edge = panel.getBoundingClientRect().left;
+      const visible = targets();
+      const selected = current == null ? void 0 : current();
+      let path = "";
+      outline.hidden = true;
+      for (const target of visible) {
+        const { left, top, width, height, right, bottom } = target.getBoundingClientRect();
+        if (width < 1 || height < 1 || right <= 0 || bottom <= 0 || left >= edge || top >= innerHeight) continue;
+        if (target === selected) {
+          setRect(outline, left, top, Math.min(right, edge) - left, height);
+          outline.hidden = false;
+        } else {
+          path += `M${left} ${top}h${width}v${height}h${-width}Z`;
         }
-        for (const name of ["resize", "scroll"]) window.addEventListener(
-          name,
-          frame.request,
-          { capture: true, passive: true, signal: events.signal }
-        );
-        const check = window.setInterval(frame.request, 500);
-        clear = () => {
-          events.abort();
-          window.clearInterval(check);
-          observer == null ? void 0 : observer.disconnect();
-          frame.cancel();
-          outline.hidden = true;
-        };
-        if (scroll) initial.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
-        render();
+      }
+      marks.setAttribute("d", path);
+    });
+    for (const event of ["scroll", "resize"]) window.addEventListener(
+      event,
+      frame.request,
+      { capture: true, passive: true, signal }
+    );
+    signal.addEventListener("abort", frame.cancel);
+    return {
+      update: frame.request,
+      show(target, label = "", scroll = false, resolve) {
+        current = resolve ?? (target && (() => target));
+        caption.textContent = label;
+        if (scroll) target == null ? void 0 : target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+        frame.request();
       }
     };
   }
@@ -825,16 +807,10 @@
       const path = location.pathname;
       const dock = new EditorDock();
       const candidates = /* @__PURE__ */ new Map();
-      let observer;
       let scheduled;
       let traversal;
-      let excluded2 = 0;
-      const excludedNodes = /* @__PURE__ */ new WeakSet();
-      let limited = false;
       const valid = () => !controller.signal.aborted && path === location.pathname && Date.parse(access.expiresAt) > Date.now();
       function stopDiscovery() {
-        observer == null ? void 0 : observer.disconnect();
-        observer = void 0;
         window.clearTimeout(scheduled);
         window.clearTimeout(traversal);
         scheduled = traversal = void 0;
@@ -844,11 +820,11 @@
         window.clearInterval(expiry);
         controller.abort();
         generation == null ? void 0 : generation.abort();
-        highlight.hide();
+        pageStyle.marginRight = previousMargin;
         candidates.clear();
         dock.destroy(animate);
       }
-      dock.mount(dockPanelStyles + scanDescriptionStyles, scanControls, scanPopups + scanDescriptionPanel);
+      dock.mount(dockPanelStyles + scanDescriptionStyles, scanControls, scanReview + scanDescriptionPanel);
       dock.setMode("scan");
       const root = dock.root;
       const find = (selector) => root.querySelector(selector);
@@ -860,33 +836,45 @@
       const generateButton = find("[data-generate]");
       const cancelGeneration = find("[data-cancel-generation]");
       const progress = find("[data-generation-progress]");
-      const highlight = scanHighlight(find("[data-scan-outline]"), find("[data-scan-outline] span"));
-      root.append(find("[data-scan-outline]"), dialog);
+      const panel = find(".scan-review");
+      root.append(panel, find(".scan-marks"), find("[data-scan-outline]"), dialog);
+      const pageStyle = document.documentElement.style;
+      const previousMargin = pageStyle.marginRight;
+      pageStyle.marginRight = "min(320px, 46vw)";
       let editing;
+      let hovered;
+      let interacting = false;
+      const live = /* @__PURE__ */ new Map();
+      const highlight = scanHighlight(find("[data-scan-outline]"), root.querySelector("[data-scan-marks]"), panel, visibleTargets, controller.signal);
+      const geometry = new MutationObserver(highlight.update);
+      geometry.observe(document.body, { subtree: true, childList: true, attributes: true });
+      controller.signal.addEventListener("abort", () => geometry.disconnect());
       let generation;
       const expiry = window.setInterval(() => {
         if (!valid()) destroy();
       }, 500);
-      const pickButton = find("[data-pick]");
       const interactButton = find("[data-interact]");
       const saveButton = find("[data-save]");
       const finishButton = find("[data-finish]");
       let picking = false;
       let saving = false;
+      const search = find("[data-search]");
+      function filter() {
+        const query = search.value.trim().toLowerCase();
+        for (const record of candidates.values()) record.item.hidden = ![record.name, record.description, record.facts.role].join(" ").toLowerCase().includes(query);
+      }
+      search.addEventListener("input", filter, { signal: controller.signal });
       function setMode(mode) {
         stopDiscovery();
-        if (!editing) highlight.hide();
-        picking = mode === "select";
-        pickButton.setAttribute("aria-pressed", String(picking));
+        picking = mode === "review";
+        interacting = mode === "interact";
         interactButton.setAttribute("aria-pressed", String(mode === "interact"));
         dock.setMode(mode);
+        highlight.show();
       }
       function status(label, message) {
         find("[data-status]").textContent = label;
-        for (const detail of root.querySelectorAll("[data-scan-message]")) {
-          detail.textContent = message;
-          detail.hidden = !message;
-        }
+        find("[data-scan-message]").textContent = message;
       }
       function inspect(element) {
         const facts = readStrictSemantics(element, noLabels, true);
@@ -896,32 +884,22 @@
         return { facts, name };
       }
       function add(element) {
-        var _a, _b;
         const observed = inspect(element);
-        if (!observed) {
-          if (isStrictlyExcluded(element, true) && !excludedNodes.has(element)) {
-            excludedNodes.add(element);
-            excluded2++;
-          }
-          return;
-        }
+        if (!observed) return;
         const previous = candidates.get(element);
         if (previous && previous.name === observed.name && previous.facts.role === observed.facts.role) return;
         if (previous) {
-          (_a = previous.input.closest("li")) == null ? void 0 : _a.remove();
+          previous.item.remove();
           candidates.delete(element);
         }
         const { facts, name } = observed;
         const selectors = safeTargets(element);
         const replaced = selectors.length ? [...candidates].find(([node, record2]) => !node.isConnected && record2.name === name && record2.facts.role === facts.role && record2.selectors.some((selector) => selectors.includes(selector))) : void 0;
         if (replaced) {
-          (_b = replaced[1].input.closest("li")) == null ? void 0 : _b.remove();
+          replaced[1].item.remove();
           candidates.delete(replaced[0]);
         }
-        if (candidates.size >= MAX_CANDIDATES) {
-          limited = true;
-          return;
-        }
+        if (candidates.size >= MAX_CANDIDATES) return;
         const item = document.createElement("li");
         const include = document.createElement("label");
         include.className = "row";
@@ -930,17 +908,10 @@
         reviewed.checked = (replaced == null ? void 0 : replaced[1].reviewed.checked) ?? false;
         include.append(reviewed, document.createTextNode("Include reviewed " + (name ?? facts.role)));
         reviewed.style.width = "auto";
-        const label = document.createElement("label");
-        label.textContent = "Name";
-        const input = document.createElement("input");
-        input.readOnly = true;
-        input.value = name ?? "";
-        input.placeholder = "No safe name found";
-        label.append(input);
         const edit = document.createElement("button");
         edit.type = "button";
         edit.dataset.editDescription = "";
-        edit.textContent = "Edit description";
+        edit.textContent = name ?? facts.role;
         edit.setAttribute("aria-label", "Edit description for " + (name ?? facts.role));
         const detailStatus = document.createElement("small");
         const detail = document.createElement("small");
@@ -954,7 +925,7 @@
         const record = {
           facts,
           name,
-          input,
+          item,
           reviewed,
           edit,
           saved,
@@ -966,20 +937,7 @@
           detailStatus
         };
         candidates.set(element, record);
-        item.append(include, detail, label, edit, detailStatus);
-        item.addEventListener("pointerenter", () => {
-          if (!editing && !saving) showHighlight(element, record, false);
-        });
-        item.addEventListener("pointerleave", () => {
-          if (!editing) highlight.hide();
-        });
-        item.addEventListener("focusin", () => {
-          if (!editing && !saving) showHighlight(element, record, false);
-        });
-        item.addEventListener("focusout", (event) => {
-          if (!editing && !(event.relatedTarget instanceof Node && item.contains(event.relatedTarget))) highlight.hide();
-        });
-        edit.addEventListener("click", () => openDescription(element, record));
+        item.append(edit, detailStatus, include, detail);
         updateDescriptionRow(record);
         list.append(item);
       }
@@ -991,7 +949,6 @@
           const key = nameKey(record);
           byName.set(key, (byName.get(key) ?? 0) + 1);
         }
-        let attention = 0;
         for (const [element, record] of candidates) {
           const { facts, name, detail, reviewed } = record;
           if (element.isConnected && !isStrictlyExcluded(element, true)) {
@@ -999,23 +956,15 @@
             record.parent = semanticParent(element, observed);
           }
           const ambiguous = (byName.get(nameKey(record)) ?? 0) > 1 && !record.selectors.length;
-          reviewed.disabled = ambiguous || !name || isStrictlyExcluded(element, true, false);
-          if (reviewed.disabled) {
-            reviewed.checked = false;
-            attention++;
-          }
-          record.edit.disabled = reviewed.disabled;
-          detail.textContent = [
-            category(facts.role),
-            facts.role,
-            facts.container,
-            ambiguous ? "Ambiguous target" : record.selectors.length ? "Reliable · " + record.selectors.join(" · ") : "Moderate · label and role",
-            !element.isConnected || isStrictlyExcluded(element, true) ? "Previously observed" : void 0,
-            record.destination
-          ].filter(Boolean).join(" · ");
+          record.identifiable = !!name && !ambiguous && !isStrictlyExcluded(element, true, false);
+          reviewed.disabled = !record.identifiable;
+          if (reviewed.disabled) reviewed.checked = false;
+          record.edit.disabled = !record.identifiable;
+          detail.textContent = ambiguous ? "Duplicate label · add a unique target and rescan" : !name ? "Add an accessible label and rescan" : facts.role;
         }
         find("[data-count]").textContent = String(candidates.size);
-        find("[data-discovery-summary]").textContent = `${candidates.size} discovered · ${attention} need attention · ${excluded2} excluded${limited ? " · Scan limit reached" : ""}`;
+        filter();
+        highlight.update();
       }
       function discover(done) {
         window.clearTimeout(traversal);
@@ -1036,7 +985,6 @@
             if (isInterfaceCandidate(next.value)) add(next.value);
           }
           if (count >= 12e3 || candidates.size >= MAX_CANDIDATES) {
-            limited = true;
             refresh();
             done();
           } else traversal = window.setTimeout(step, 0);
@@ -1056,21 +1004,28 @@
         record.description = saved.description;
         updateDescriptionRow(record);
       }
-      function showHighlight(element, record, scroll) {
-        const label = record.name;
-        if (!label) return;
-        highlight.show(element, label, (current) => {
-          const observed = inspect(current);
-          if ((observed == null ? void 0 : observed.name) === label && observed.facts.role === record.facts.role) return current;
-          if (!record.selectors.length) return null;
-          return resolveHighlightTarget({
-            label,
+      function visibleTargets() {
+        live.clear();
+        if (!picking) return live.keys();
+        for (const [element, record] of candidates) {
+          if (!record.identifiable || !record.name) continue;
+          const current = inspect(element);
+          const target = (current == null ? void 0 : current.name) === record.name && (current == null ? void 0 : current.facts.role) === record.facts.role ? element : !element.isConnected && record.selectors.length ? resolveHighlightTarget({
+            label: record.name,
             role: record.facts.role,
             selectors: record.selectors,
             container: record.facts.container,
             destination: record.destination
-          }, controller.signal, () => false);
-        }, scroll);
+          }, controller.signal, () => false) : null;
+          if (target) live.set(target, record);
+        }
+        return live.keys();
+      }
+      function emphasize(target, record, scroll = false) {
+        hovered = record;
+        highlight.show(target, record == null ? void 0 : record.name, scroll, record && (() => {
+          for (const [node, candidate2] of live) if (candidate2 === record) return node;
+        }));
       }
       function progressMessage(message) {
         progress.hidden = false;
@@ -1095,14 +1050,14 @@
         }));
       }
       function openDescription(element, record) {
-        if (saving || generation || record.reviewed.disabled || dialog.open) return;
+        if (saving || generation || !record.identifiable || dialog.open) return;
         setMode("review");
-        dock.show(null);
         editing = { element, record };
         find("[data-description-title]").textContent = record.name ?? record.facts.role;
         renderEditor(record);
         editorMessage("");
-        showHighlight(element, record, true);
+        record.edit.setAttribute("aria-current", "true");
+        emphasize(element, record, true);
         dialog.showModal();
       }
       dialog.addEventListener("cancel", (event) => {
@@ -1113,11 +1068,9 @@
         const closed = editing;
         (_a = closed == null ? void 0 : closed.task) == null ? void 0 : _a.abort();
         editing = void 0;
-        highlight.hide();
-        if (!valid()) return;
-        dock.show("review");
-        closed == null ? void 0 : closed.record.edit.focus({ preventScroll: true });
-        highlight.hide();
+        closed == null ? void 0 : closed.record.edit.removeAttribute("aria-current");
+        if (valid()) closed == null ? void 0 : closed.record.edit.focus({ preventScroll: true });
+        emphasize();
       });
       function busy(active) {
         saving = active;
@@ -1129,8 +1082,8 @@
         const entries = [...selection];
         const elements = entries.map(([element, record]) => {
           var _a2, _b2, _c;
-          const { facts, name, input, selectors, region, destination, parent } = record;
-          const label = normalizeStaticSemanticLabel(input.value);
+          const { facts, name, selectors, region, destination, parent } = record;
+          const label = normalizeStaticSemanticLabel(name);
           const current = inspect(element);
           if (!label || label !== name || current && current.name !== name || isStrictlyExcluded(element, true, false) || element.isConnected && !current && !isStrictlyExcluded(element, true)) {
             throw new Error("Scan again to review controls with changed or unsafe names.");
@@ -1181,20 +1134,17 @@
         const selection = new Map([...candidates].filter(([, record]) => record.reviewed.checked));
         if (!selection.size) {
           setMode("review");
-          dock.show("review");
           status("Review labels", "Select reviewed controls with stable names before saving.");
           return;
         }
         busy(true);
-        setMode("finish");
+        emphasize();
         status("Saving…", "Saving the reviewed elements to the draft.");
         try {
           const { differences } = await stage(selection);
           status("Draft saved", (differences == null ? void 0 : differences.overflow) || (differences == null ? void 0 : differences.ambiguous) ? `Draft saved. ${differences.overflow} exceeded the catalog limit and ${differences.ambiguous} had ambiguous identities. Review in Knowledge.` : "Draft saved. Approve it in Knowledge.");
-          dock.show("status");
         } catch (error) {
           status("Save failed", error instanceof Error ? error.message : "Reopen the scanner to try again.");
-          dock.show("status");
         } finally {
           busy(false);
         }
@@ -1209,7 +1159,7 @@
           progressMessage("No eligible controls in this selection.");
           return;
         }
-        highlight.hide();
+        emphasize();
         busy(true);
         const task = generation = new AbortController();
         cancelGeneration.hidden = false;
@@ -1253,6 +1203,7 @@
         const selected = editing;
         if (saving || !selected) return;
         const { element, record } = selected;
+        if (!record.identifiable || isStrictlyExcluded(element, true, false)) return;
         const description = editText.value.normalize("NFKC").replace(/\s+/g, " ").trim();
         const activePreview = ((_a = selected.preview) == null ? void 0 : _a.description) === description ? selected.preview : void 0;
         if (!regenerate && record.saved && description === record.description && !activePreview) {
@@ -1282,7 +1233,7 @@
               ai: activePreview && { semantic: activePreview.semantic, proof: activePreview.proof }
             }]);
             remember(record, saved);
-            record.reviewed.checked = true;
+            filter();
             progressMessage("Description saved to draft. Approve changes in Knowledge.");
             dialog.close();
           }
@@ -1295,15 +1246,11 @@
         }
       }
       root.addEventListener("click", (event) => {
-        var _a;
+        var _a, _b;
         if (!(event.target instanceof Element)) return;
         const action = event.target.closest("button");
         if (!action) return;
         if (action.matches("[data-cancel]")) {
-          if (saving) {
-            generation == null ? void 0 : generation.abort();
-            return;
-          }
           destroy(true);
           return;
         }
@@ -1317,13 +1264,19 @@
           dialog.close();
           return;
         }
-        if (saving && !action.matches("[data-open-popup],[data-dismiss-popup]")) return;
+        if (saving) return;
         if (!valid()) {
           status("Scan expired", "This scan expired or the route changed.");
-          dock.show("status");
           return;
         }
-        if (action.matches("[data-generate]")) {
+        if (action.matches("[data-edit-description]")) {
+          visibleTargets();
+          for (const [original, record] of candidates) if (record.edit === action) {
+            const target = ((_b = [...live].find(([, candidate2]) => candidate2 === record)) == null ? void 0 : _b[0]) ?? original;
+            openDescription(target, record);
+            break;
+          }
+        } else if (action.matches("[data-generate]")) {
           void generate();
         } else if (action.matches("[data-regenerate],[data-save-description]")) {
           void changeDescription(action.matches("[data-regenerate]"));
@@ -1332,35 +1285,17 @@
           status("Scanning…", "Finding controls on this page.");
           discover(() => {
             setMode("review");
-            dock.show("review", action);
             status(`${candidates.size} found`, `${candidates.size} elements found.`);
           });
-        } else if (action.matches("[data-pick]")) {
-          setMode("select");
-          dock.show(null);
-          status("Selecting", "Select a control on this page.");
         } else if (action.matches("[data-interact]")) {
+          if (interactButton.getAttribute("aria-pressed") === "true") {
+            setMode("review");
+            return;
+          }
           setMode("interact");
-          dock.show(null);
           status("Interacting", "Open a menu or dialog to discover more controls.");
-          const scanVisible = () => discover(() => status("Interacting", `${candidates.size} elements observed. Open Review when ready.`));
-          observer = new MutationObserver(() => {
-            if (scheduled !== void 0) return;
-            scheduled = window.setTimeout(() => {
-              scheduled = void 0;
-              scanVisible();
-            }, 80);
+          discover(() => {
           });
-          observer.observe(document.body, {
-            childList: true,
-            subtree: true,
-            attributes: true,
-            attributeFilter: ["hidden", "open", "inert", "aria-hidden", "aria-expanded", "class", "style"]
-          });
-          scanVisible();
-        } else if (action.matches('[data-open-popup="review"]') && dock.activePopup === "review") {
-          setMode("review");
-          refresh();
         } else if (action.matches("[data-review-all],[data-clear-review]")) {
           const include = action.matches("[data-review-all]");
           for (const record of candidates.values()) record.reviewed.checked = include && !record.reviewed.disabled;
@@ -1368,31 +1303,46 @@
           void saveDraft();
         }
       }, { signal: controller.signal });
-      const select = (event) => {
-        if (!picking || !valid() || event.composedPath().includes(dock.host)) return;
-        if (event instanceof KeyboardEvent && event.key === "Escape") {
-          setMode("review");
-          dock.show("review");
+      function panelHover(event) {
+        if (editing || !picking) return;
+        const row = event.target.closest("li");
+        for (const [target, record] of live) if (record.item === row) {
+          if (hovered !== record) emphasize(target, record);
           return;
         }
+        emphasize();
+      }
+      list.addEventListener("pointerover", panelHover);
+      list.addEventListener("pointerleave", () => {
+        if (!editing) emphasize();
+      });
+      function websiteTarget(event) {
+        return event.composedPath().find((node) => node instanceof Element && live.has(node));
+      }
+      const select = (event) => {
+        var _a;
+        if (editing || !valid() || event.composedPath().includes(dock.host)) return;
+        if (interacting && (event.type === "click" || event.type === "keydown")) {
+          window.clearTimeout(scheduled);
+          scheduled = window.setTimeout(() => discover(() => {
+          }), 120);
+        }
+        if (!picking) return;
         if (event instanceof KeyboardEvent && !["Enter", " "].includes(event.key)) return;
+        const target = websiteTarget(event);
+        if (!target) return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (event.type !== "click" && event.type !== "keydown") return;
-        const target = event.composedPath().find((node) => node instanceof Element && !!readStrictSemantics(node, noLabels, true));
-        if (!(target instanceof Element)) return;
-        setMode("review");
-        add(target);
-        dock.show("review");
-        refresh();
-        const record = candidates.get(target);
-        if (record) openDescription(target, record);
+        if (event.type === "click" || event.type === "keydown") {
+          const record = live.get(target);
+          if (((_a = inspect(target)) == null ? void 0 : _a.name) === record.name) openDescription(target, record);
+        }
       };
       window.addEventListener("pointerover", (event) => {
-        if (!picking || event.composedPath().includes(dock.host)) return;
-        const target = event.composedPath().find((node) => node instanceof Element && candidates.has(node));
-        if (target instanceof Element) showHighlight(target, candidates.get(target), false);
-        else highlight.hide();
+        if (!picking || editing || event.composedPath().includes(dock.host)) return;
+        const target = websiteTarget(event);
+        const record = target && live.get(target);
+        if (hovered !== record) emphasize(target, record);
       }, { capture: true, passive: true, signal: controller.signal });
       for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "keydown", "auxclick", "contextmenu"]) {
         window.addEventListener(type, select, { capture: true, signal: controller.signal });

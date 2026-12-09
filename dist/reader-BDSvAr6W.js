@@ -1,4 +1,4 @@
-import { f as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, c as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-YYLALRkX.js";
+import { e as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, f as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-BdKV7YFl.js";
 const sensitive = new SensitiveElementDetector();
 const excluded = [
   "[data-movcues-private]",
@@ -590,12 +590,12 @@ const reader$1 = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProp
   walkInterface
 }, Symbol.toStringTag, { value: "Module" }));
 export {
-  interfaceNodes as a,
-  isStrictlyExcluded as b,
+  isStrictlyExcluded as a,
+  interfaceNodes as b,
   composedParent as c,
   isInterfaceCandidate as d,
-  coarsePosition as e,
-  suggestInterfaceLabel as f,
+  suggestInterfaceLabel as e,
+  coarsePosition as f,
   resolveHighlightTarget as g,
   reader$1 as h,
   isApprovedSemanticAttribute as i,
@@ -604,4 +604,4 @@ export {
   readStrictSemantics as r,
   strictSemanticRoute as s
 };
-//# sourceMappingURL=reader-LO_1w2ag.js.map
+//# sourceMappingURL=reader-BDSvAr6W.js.map

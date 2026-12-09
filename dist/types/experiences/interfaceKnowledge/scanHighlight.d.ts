@@ -1,4 +1,4 @@
-export declare function scanHighlight(outline: HTMLElement, caption: HTMLElement): {
-    hide(): void;
-    show(initial: Element, label: string, resolve: (target: Element) => Element | null, scroll: boolean): void;
+export declare function scanHighlight(outline: HTMLElement, marks: SVGPathElement, panel: HTMLElement, targets: () => Iterable<Element>, signal: AbortSignal): {
+    update: () => void;
+    show(target?: Element, label?: string, scroll?: boolean, resolve?: () => Element | undefined): void;
 };

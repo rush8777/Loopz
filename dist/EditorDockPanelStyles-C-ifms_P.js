@@ -257,10 +257,10 @@ const dockPanelStyles = `
 `;
 export {
   EditorDock as E,
-  dockTrigger as a,
-  dockPopup as b,
-  dockPanelStyles as c,
+  dockPanelStyles as a,
+  dockTrigger as b,
+  dockPopup as c,
   dockIcon as d,
   geoDockMark as g
 };
-//# sourceMappingURL=EditorDockPanelStyles-CWIGVhON.js.map
+//# sourceMappingURL=EditorDockPanelStyles-C-ifms_P.js.map

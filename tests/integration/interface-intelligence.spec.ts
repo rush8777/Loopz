@@ -71,7 +71,6 @@ test("curates a page on site and answers a permitted live state with a bounded p
   });
   const dock = scan.getByRole("region", { name: "Movcues Live Editor" });
   await expect(dock.getByText("Interface Scan")).toBeVisible();
-  const review = dock.getByRole("button", { name: "Review", exact: true });
   const results = scan.getByRole("region", { name: "Review interface elements" });
   await dock.getByRole("button", { name: "Scan", exact: true }).click();
   await expect(results.getByRole("list", { name: "Scanned interface elements" })).toBeVisible();
@@ -82,25 +81,25 @@ test("curates a page on site and answers a permitted live state with a bounded p
     await expect(results.getByRole("checkbox", { name: "Include reviewed " + name, exact: true })).toBeDisabled();
   }
   await expect(results.getByText(/fixture-customer|fixture-secret|Ignore previous instructions/)).toHaveCount(0);
-  await expect(review).toHaveAttribute("aria-expanded", "true");
-  await results.getByRole("button", { name: "Close Review interface elements" }).press("Escape");
-  await expect(dock.getByRole("button", { name: "Scan", exact: true })).toBeFocused();
-  await expect(review).toHaveAttribute("aria-expanded", "false");
+  const marks = scan.locator("[data-scan-marks]");
+  await expect(marks).toHaveAttribute("d", /M.+M/);
+  const search = results.getByRole("searchbox", { name: "Search elements" });
+  await search.fill("project filter");
+  await expect(results.getByRole("button", { name: "Edit description for Project filter" })).toBeVisible();
+  await expect(results.getByRole("button", { name: "Edit description for Create project" })).toBeHidden();
+  await search.clear();
   const interact = dock.getByRole("button", { name: "Interact" });
   await interact.click();
   await expect(interact).toHaveAttribute("aria-pressed", "true");
   const filter = scan.locator("#filter");
-  const initialCount = await dock.locator("[data-count]").textContent();
+  const initialCount = await results.locator("[data-count]").textContent();
   await filter.click();
-  await expect(dock.locator("[data-count]")).not.toHaveText(initialCount!);
-  await review.click();
+  await expect(results.locator("[data-count]")).not.toHaveText(initialCount!);
   await expect(results.getByRole("checkbox", { name: "Include reviewed Archived" })).toBeVisible();
-  await interact.click();
   await filter.click();
   await filter.evaluate(element => element.removeAttribute("data-pressed"));
   const viewport = scan.viewportSize()!;
   await scan.setViewportSize({ width: 320, height: 640 });
-  await review.click();
   await expect(results).toBeVisible();
   await expect.poll(async () => (await results.boundingBox())?.x ?? -1).toBeGreaterThanOrEqual(0);
   await expect.poll(async () => {
@@ -110,23 +109,28 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await expect(dock.getByRole("button", { name: "Finish" })).toBeVisible();
   await scan.setViewportSize(viewport);
 
-  await dock.getByRole("button", { name: "Select element" }).click();
+  await dock.getByRole("button", { name: "Scan", exact: true }).click();
+  await expect(marks).toHaveAttribute("d", /M.+M/);
   await filter.click();
   await expect(filter).toHaveAttribute("aria-expanded", "false");
   await expect(filter).not.toHaveAttribute("data-pressed", "true");
   const card = scan.getByRole("dialog", { name: "Project filter" });
   const outline = scan.locator("[data-scan-outline]");
   await expect(card).toBeVisible();
+  await expect(card.getByText("combobox · Needs review")).toBeVisible();
   await expect(card.getByRole("textbox", { name: "Description" })).toBeFocused();
   await expect(outline).toContainText("Project filter");
   await expect(outline).toBeVisible();
   const cardBox = await card.boundingBox();
   expect(Math.abs(cardBox!.x + cardBox!.width / 2 - viewport.width / 2)).toBeLessThan(2);
   expect(Math.abs(cardBox!.y + cardBox!.height / 2 - viewport.height / 2)).toBeLessThan(2);
-  await card.getByRole("textbox", { name: "Description" }).fill("Opens the project filter options.");
+  await card.getByRole("textbox", { name: "Description" }).click();
+  await scan.keyboard.type("Opens the project filter options.");
   await card.getByRole("button", { name: "Save changes" }).click();
   await expect(card).toBeHidden();
+  await expect(marks).toHaveAttribute("d", /M.+M/);
   await expect(results.getByText("Description saved to draft. Approve changes in Knowledge.")).toBeVisible();
+  await expect(results.getByRole("checkbox", { name: "Include reviewed Project filter" })).not.toBeChecked();
   await results.getByRole("button", { name: "Include all named controls" }).click();
   await expect(results.getByRole("checkbox", { name: "Include reviewed Archived" })).toBeChecked();
   await results.getByRole("button", { name: "Clear selection" }).click();
@@ -187,8 +191,12 @@ test("curates a page on site and answers a permitted live state with a bounded p
   ]);
   expect(JSON.stringify(savedBody)).not.toContain("fixture-");
   expect(JSON.stringify(savedBody)).not.toContain("person_add");
-  await expect(dock.getByText("Draft saved", { exact: true })).toBeVisible();
-  await expect(scan.getByRole("region", { name: "Scan status" }).getByText("Draft saved. Approve it in Knowledge.")).toBeVisible();
+  await expect(results.getByText("Draft saved", { exact: true })).toBeVisible();
+  await expect(results.getByText("Draft saved. Approve it in Knowledge.")).toBeVisible();
+  await dock.getByRole("button", { name: "Close Interface Scan" }).click();
+  await expect(marks).toHaveCount(0);
+  await filter.click();
+  await expect(filter).toHaveAttribute("aria-expanded", "true");
   await scan.close();
 
   await page.reload();
