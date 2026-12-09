@@ -25,6 +25,16 @@ test("curates a page on site and answers a permitted live state with a bounded p
   const { organization, site } = await onboarding.json();
   await request.post(api + "/auth/onboarding/skip", { headers });
   const admin = `${api}/orgs/${organization.id}/sites/${site.id}`;
+  const inviteDescription = "Invite member opens the workspace invitation form.";
+  const source = await request.post(admin + "/knowledge/sources", { headers, data: { type: "manual", visibility: "public",
+    name: "Member invitations", config: { title: "Member invitations", content: inviteDescription },
+  } });
+  expect(source.status(), await source.text()).toBe(201);
+  const sourceId = (await source.json()).source.id;
+  await expect.poll(async () => {
+    const response = await request.get(admin + "/knowledge/sources", { headers });
+    return (await response.json()).sources.find((entry: { id: string }) => entry.id === sourceId)?.status;
+  }, { timeout: 20000 }).toBe("ready");
 
   await page.goto("/login");
   await page.getByLabel("Email address").fill(email);
@@ -104,13 +114,70 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await filter.click();
   await expect(filter).toHaveAttribute("aria-expanded", "false");
   await expect(filter).not.toHaveAttribute("data-pressed", "true");
-  const selected = scan.locator("input:focus");
-  await expect(selected).toHaveValue("Project filter");
+  const card = scan.getByRole("dialog", { name: "Project filter" });
+  const outline = scan.locator("[data-scan-outline]");
+  await expect(card).toBeVisible();
+  await expect(card.getByRole("textbox", { name: "Description" })).toBeFocused();
+  await expect(outline).toContainText("Project filter");
+  await expect(outline).toBeVisible();
+  const cardBox = await card.boundingBox();
+  expect(Math.abs(cardBox!.x + cardBox!.width / 2 - viewport.width / 2)).toBeLessThan(2);
+  expect(Math.abs(cardBox!.y + cardBox!.height / 2 - viewport.height / 2)).toBeLessThan(2);
+  await card.getByRole("textbox", { name: "Description" }).fill("Opens the project filter options.");
+  await card.getByRole("button", { name: "Save changes" }).click();
+  await expect(card).toBeHidden();
+  await expect(results.getByText("Description saved to draft. Approve changes in Knowledge.")).toBeVisible();
   await results.getByRole("button", { name: "Include all named controls" }).click();
   await expect(results.getByRole("checkbox", { name: "Include reviewed Archived" })).toBeChecked();
   await results.getByRole("button", { name: "Clear selection" }).click();
   await results.getByRole("checkbox", { name: "Include reviewed Project filter" }).check();
   await results.getByRole("checkbox", { name: "Include reviewed 🧑🏽‍💻 Invite member" }).check();
+  const editInvite = results.getByRole("button", { name: "Edit description for 🧑🏽‍💻 Invite member" });
+  await editInvite.hover();
+  await expect(outline).toContainText("🧑🏽‍💻 Invite member");
+  // Re-render the same control as the product would. The outline retargets its verified locator.
+  const inviteOnSite = scan.locator('[data-testid="invite-member"]');
+  await inviteOnSite.evaluate(node => {
+    const replacement = node.cloneNode(true) as HTMLElement;
+    replacement.style.transform = "translateX(24px)";
+    node.replaceWith(replacement);
+  });
+  await expect.poll(async () => Math.abs((await outline.boundingBox())!.x - (await inviteOnSite.boundingBox())!.x)).toBeLessThan(1);
+  // Re-scan before persisting from the new DOM instance.
+  await dock.getByRole("button", { name: "Scan", exact: true }).click();
+  await results.getByRole("button", { name: "Clear selection" }).click();
+  await results.getByRole("checkbox", { name: "Include reviewed 🧑🏽‍💻 Invite member" }).last().check();
+  const enrichUrl = "**/public/interface-editor/enrich";
+  let startPausedRequest!: () => void;
+  let releasePausedRequest!: () => void;
+  const pausedRequest = new Promise<void>(resolve => { startPausedRequest = resolve; });
+  const releaseRequest = new Promise<void>(resolve => { releasePausedRequest = resolve; });
+  await scan.route(enrichUrl, async route => {
+    if (route.request().method() === "OPTIONS") return route.fallback();
+    startPausedRequest();
+    await releaseRequest;
+    await route.abort().catch(() => {});
+  });
+  const generate = results.getByRole("button", { name: "Generate AI descriptions" });
+  await generate.click();
+  await pausedRequest;
+  await results.getByRole("button", { name: "Cancel generation" }).click();
+  await expect(results.getByText(/Generation cancelled. 0 AI descriptions saved/)).toBeVisible();
+  releasePausedRequest();
+  await scan.unroute(enrichUrl);
+  const enriched = scan.waitForResponse(response => response.url().endsWith("/public/interface-editor/enrich") &&
+    response.request().method() === "POST");
+  await generate.click();
+  expect((await (await enriched).json()).tokens).toBe(245);
+  await expect(results.getByText(/1 AI descriptions saved to draft/)).toBeVisible();
+  await editInvite.last().click();
+  const inviteCard = scan.getByRole("dialog", { name: "🧑🏽‍💻 Invite member" });
+  await expect(inviteCard.getByRole("textbox", { name: "Description" })).toHaveValue(inviteDescription);
+  await expect(inviteCard.getByText("Collaborate with a colleague")).toBeVisible();
+  await inviteCard.getByRole("button", { name: "Regenerate" }).click();
+  await expect(inviteCard.getByText(/Preview ready/)).toBeVisible();
+  await inviteCard.getByRole("button", { name: "Cancel", exact: true }).click();
+  await results.getByRole("checkbox", { name: "Include reviewed Project filter" }).check();
   const scanSaved = scan.waitForRequest(item => item.url().endsWith("/public/interface-editor/draft"));
   await dock.getByRole("button", { name: "Finish" }).click();
   const savedBody = (await scanSaved).postDataJSON();
@@ -129,6 +196,9 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await expect(page.getByText("Project filter · combobox · Excluded")).toBeVisible();
   await page.getByText("Project filter · combobox · Excluded").click();
   await page.getByRole("switch", { name: "Allow Geo to read" }).click();
+  await page.getByLabel("Search elements").fill("Invite member");
+  await page.getByText("🧑🏽‍💻 Invite member · button · Excluded").click();
+  await page.getByRole("switch", { name: "Allow Geo to read" }).click();
   await page.getByRole("navigation", { name: "Interface page sections" }).getByRole("button", { name: "Settings" }).click();
   await page.getByRole("switch", { name: "Offer live screen access" }).click();
   await page.getByRole("button", { name: "Page actions" }).click();
@@ -136,6 +206,12 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await expect(page.getByText("Draft saved.")).toBeVisible();
   await page.getByRole("button", { name: "Enable interface for Geo" }).click();
   await expect(page.getByText("Geo can use this page’s approved interface.")).toBeVisible();
+  const approvedPage = await request.get(`${admin}/knowledge/interface/pages/${pageId}`, { headers });
+  expect((await approvedPage.json()).page.active.elements).toEqual(expect.arrayContaining([
+    expect.objectContaining({ label: "Project filter", description: "Opens the project filter options.", descriptionEdited: true, readable: true }),
+    expect.objectContaining({ label: "🧑🏽‍💻 Invite member", description: inviteDescription, readable: true,
+      semantic: expect.objectContaining({ goals: expect.arrayContaining(["Collaborate with a colleague"]) }) }),
+  ]));
   await page.goBack();
   await expect(page.getByRole("navigation", { name: "Interface page sections" }).getByRole("button", { name: "Elements" })).toHaveAttribute("aria-current", "page");
   await page.goForward();
@@ -158,7 +234,9 @@ test("curates a page on site and answers a permitted live state with a bounded p
   });
   await visitor.goto(siteOrigin + "/interface-fixture/customer-27341?site=" + site.siteId + "&nodes=10000&email=fixture-private#fixture-secret");
   await visitor.getByRole("button", { name: "Chat with Geo Agent" }).click();
+  const screenOn = visitor.getByRole("button", { name: "Turn off screen access" });
   const eye = visitor.getByRole("button", { name: "Turn on screen access" });
+  await screenOn.click();
   await expect(eye).toBeEnabled();
   const messages = visitor.getByRole("log", { name: "Chat messages" });
   const composer = visitor.getByRole("textbox", { name: "Your message" });
@@ -206,7 +284,6 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await highlight.click();
   await expect(visitor.locator("[data-movcues-target-highlight]")).toBeAttached();
   await visitor.evaluate(() => history.pushState(null, "", "/interface-fixture/another"));
-  await expect(visitor.getByRole("button", { name: /screen access/i })).toHaveAttribute("aria-pressed", "false");
   await expect(visitor.locator("[data-movcues-target-highlight]")).toHaveCount(0);
   expect(network.filter(item => item.path.includes("/ticket"))).toHaveLength(1);
   const pages = `${admin}/knowledge/interface/pages`;
@@ -239,9 +316,7 @@ test("curates a page on site and answers a permitted live state with a bounded p
   expect(approveLinks.status(), await approveLinks.text()).toBe(200);
   await visitor.goto(siteOrigin + "/interface-fixture/example?site=" + site.siteId);
   await visitor.getByRole("button", { name: "Chat with Geo Agent" }).click();
-  await eye.click();
-  await visitor.getByRole("button", { name: "Allow for this page" }).click();
-  await expect(visitor.getByRole("button", { name: "Turn off screen access" })).toHaveAttribute("aria-pressed", "true");
+  await expect(screenOn).toHaveAttribute("aria-pressed", "true");
   const childResponse = visitor.waitForResponse(response => response.url().includes("/messages?") && response.request().method() === "POST");
   await ask("Where is Assign variant inside Smart onboarding?");
   const childFrames = (await (await childResponse).text()).trim().split("\n").map(line => JSON.parse(line));

@@ -1,4 +1,4 @@
-import { d as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, e as clampPosition, p as positionFrame, f as setRect, g as positionSpotlight } from "./module-DBhGRod1.js";
+import { f as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, c as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-YYLALRkX.js";
 const sensitive = new SensitiveElementDetector();
 const excluded = [
   "[data-movcues-private]",
@@ -594,13 +594,14 @@ export {
   isStrictlyExcluded as b,
   composedParent as c,
   isInterfaceCandidate as d,
-  suggestInterfaceLabel as e,
-  coarsePosition as f,
-  reader$1 as g,
+  coarsePosition as e,
+  suggestInterfaceLabel as f,
+  resolveHighlightTarget as g,
+  reader$1 as h,
   isApprovedSemanticAttribute as i,
   matchesScreenPage as m,
   normalizeStaticSemanticLabel as n,
   readStrictSemantics as r,
   strictSemanticRoute as s
 };
-//# sourceMappingURL=reader-PHrnW35V.js.map
+//# sourceMappingURL=reader-LO_1w2ag.js.map
