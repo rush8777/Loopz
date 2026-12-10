@@ -412,7 +412,7 @@ export class ExperienceLoader {
     this.checklist.setTransientActive(runtime.launchContext?.source === "checklist");
     if (currentStepId) this.persistGuide(runtime, "active");
     const mounted = currentStepId
-      ? (progress && progress.clickPending !== true && (!progress.routePath || progress.routePath !== currentPagePath()) && this.advanceForRoute(runtime) ? true : (this.renderActiveGuide(), true))
+      ? (progress && progress.clickPending !== true && (!progress.routePath || progress.routePath !== currentPagePath()) && this.advanceForRoute(runtime, progress.routePath) ? true : (this.renderActiveGuide(), true))
       : this.renderer.render(experience, this.callbacks(runtime), currentStepId);
     if (!mounted && this.active === runtime) { this.active = null; this.checklist.setTransientActive(false); if (currentStepId) this.state.clearGuideProgress(experience.id); }
   }
@@ -625,9 +625,25 @@ export class ExperienceLoader {
     this.pausedGuide = null; this.active = runtime; this.checklist.setTransientActive(runtime.launchContext?.source === "checklist"); this.persistGuide(runtime, "active"); this.renderActiveGuide();
   }
 
-  private advanceForRoute(runtime: ActiveExperience): boolean {
+  private advanceForRoute(runtime: ActiveExperience, previousPath?: string): boolean {
     const step = this.currentGuideStep(runtime);
-    if (runtime.clickPending || step?.advance?.type !== "route" || !matchesGuideRoute(currentPagePath(), step.advance.pageRules)) return false;
+    if (runtime.clickPending || !step) return false;
+    if (step.advance?.type === "route") {
+      if (!matchesGuideRoute(currentPagePath(), step.advance.pageRules)) return false;
+    } else {
+      if (runtime.launchContext?.source !== "geo_agent" || (step.advance?.type ?? "button") !== "button" ||
+        !runtime.seenStepIds.has(step.id) || !isGuideDefinition(runtime.experience.definition)) return false;
+      const steps = runtime.experience.definition.steps;
+      const next = steps[steps.findIndex(item => item.id === step.id) + 1];
+      const origin = new URL(runtime.stepEntryRoute);
+      const from = previousPath ?? origin.pathname + origin.search + origin.hash;
+      const to = currentPagePath();
+      // Arrival can replace Continue only for an already shown step whose
+      // immediate successor has a distinct, authored page target.
+      if (!step.target?.targetContext || !next?.target?.targetContext ||
+        !matchesGuideTargetPage(step.target, from) || matchesGuideTargetPage(step.target, to) ||
+        !matchesGuideTargetPage(next.target, to)) return false;
+    }
     if (runtime === this.active) this.advanceGuide();
     else {
       const definition = runtime.experience.definition as RuntimeGuideDefinition;

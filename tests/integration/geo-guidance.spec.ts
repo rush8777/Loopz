@@ -7,7 +7,7 @@ const metadata = { name: "Create an invoice", description: "Create and save a cu
 
 test.skip(process.env.GEO_AGENT_INTEGRATION !== "true", "Requires the isolated Geo Agent worker");
 
-async function fixture(request: APIRequestContext, missingTarget = false, homeOnly = false) {
+async function fixture(request: APIRequestContext, missingTarget = false, homeOnly = false, continueOnFirst = false) {
   const account = await (await request.post(api + "/auth/signup", { data: {
     email: `guidance-${Date.now()}@example.test`, password: "correct-horse-battery-staple",
   } })).json();
@@ -32,7 +32,7 @@ async function fixture(request: APIRequestContext, missingTarget = false, homeOn
   expect(creation.status(), await creation.text()).toBe(201);
   const { id: guideId, draftVersion: { definition, revision } } = await creation.json();
   const steps = [
-    { id: "open", selector: "#new-invoice", pagePath: "/guidance/invoices", heading: "Open a new invoice", advance: { type: "element_click" } },
+    { id: "open", selector: "#new-invoice", pagePath: "/guidance/invoices", heading: "Open a new invoice", advance: { type: continueOnFirst ? "button" : "element_click" } },
     { id: "details", selector: "#details", pagePath: "/guidance/new-invoice", heading: "Open invoice details", advance: { type: "element_click" } },
     { id: "save", selector: "#save-invoice", pagePath: "/guidance/new-invoice#/details", heading: "Enter a customer and save", advance: { type: "custom_event", eventName: "test_invoice_saved" } },
   ];
@@ -112,6 +112,25 @@ test("asks for consent, resumes the published guide across navigation, and recor
   expect(moduleRequests.length).toBeGreaterThan(0);
   const metrics = await (await request.get(`${data.root}/experiences/${data.widget.id}/geo-agent/metrics`, { headers: data.headers })).json();
   expect(metrics.guidance).toMatchObject({ accepted: 1, started: 1, completed: 1 });
+});
+
+test("leaves a seen Continue step when the next authored page is reached", async ({ page, request }) => {
+  const data = await fixture(request, false, false, true);
+  await page.goto(data.url);
+  await page.getByRole("button", { name: "Chat with Geo Agent" }).click();
+  const chat = page.getByRole("dialog", { name: "Geo Agent" });
+  await chat.getByRole("textbox", { name: "Your message" }).fill("I need to bill a customer");
+  await chat.getByRole("textbox", { name: "Your message" }).press("Enter");
+  await chat.getByRole("button", { name: "Guide me", exact: true }).click();
+  await chat.getByRole("button", { name: "Go to start page" }).click();
+  const guide = page.locator(`[data-movcues-experience="${data.guideId}"]`);
+  await expect(guide.getByText("Open a new invoice", { exact: true }).first()).toBeVisible();
+  await page.reload();
+  await expect(guide.getByText("Open a new invoice", { exact: true }).first()).toBeVisible();
+  await page.getByRole("link", { name: "New invoice", exact: true }).click();
+  await expect(guide.getByText("Open invoice details", { exact: true }).first()).toBeVisible();
+  await expect(guide.getByText("Open a new invoice", { exact: true })).toHaveCount(0);
+  await expect(chat).toBeHidden();
 });
 
 test("reports a missing target and lets visitors cancel accepted navigation", async ({ page, request }) => {

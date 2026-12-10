@@ -1,6 +1,6 @@
 import { g as geoDockMark, d as dockIcon, E as EditorDock, a as dockPanelStyles } from "./EditorDockPanelStyles-C-ifms_P.js";
-import { i as isApprovedSemanticAttribute, c as composedParent, s as strictSemanticRoute, m as matchesScreenPage, a as isStrictlyExcluded, b as interfaceNodes, n as normalizeStaticSemanticLabel, d as isInterfaceCandidate, r as readStrictSemantics, e as suggestInterfaceLabel, f as coarsePosition, g as resolveHighlightTarget } from "./reader-agG1f63Z.js";
-import { c as clampPosition, p as positionFrame, s as setRect } from "./module-CxuLIJp9.js";
+import { i as isApprovedSemanticAttribute, c as composedParent, s as strictSemanticRoute, m as matchesScreenPage, a as isStrictlyExcluded, b as interfaceNodes, n as normalizeStaticSemanticLabel, d as isInterfaceCandidate, r as readStrictSemantics, e as suggestInterfaceLabel, f as coarsePosition, g as resolveHighlightTarget } from "./reader-NAUr0qrx.js";
+import { c as clampPosition, p as positionFrame, s as setRect } from "./module-DiSaV5_Z.js";
 const MAX_CANDIDATES = 160;
 const attributes = ["data-movcues-target", "data-testid", "data-qa"];
 function safeTargets(element) {
@@ -841,4 +841,4 @@ const scanner = {
 export {
   scanner
 };
-//# sourceMappingURL=scan-DVA-Css2.js.map
+//# sourceMappingURL=scan-GteLkd1E.js.map

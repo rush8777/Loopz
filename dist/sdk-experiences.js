@@ -3016,7 +3016,7 @@ ${ISOLATION_CSS}`;
       this.active = runtime2;
       this.checklist.setTransientActive(((_c = runtime2.launchContext) == null ? void 0 : _c.source) === "checklist");
       if (currentStepId) this.persistGuide(runtime2, "active");
-      const mounted = currentStepId ? progress && progress.clickPending !== true && (!progress.routePath || progress.routePath !== currentPagePath()) && this.advanceForRoute(runtime2) ? true : (this.renderActiveGuide(), true) : this.renderer.render(experience, this.callbacks(runtime2), currentStepId);
+      const mounted = currentStepId ? progress && progress.clickPending !== true && (!progress.routePath || progress.routePath !== currentPagePath()) && this.advanceForRoute(runtime2, progress.routePath) ? true : (this.renderActiveGuide(), true) : this.renderer.render(experience, this.callbacks(runtime2), currentStepId);
       if (!mounted && this.active === runtime2) {
         this.active = null;
         this.checklist.setTransientActive(false);
@@ -3290,10 +3290,21 @@ ${ISOLATION_CSS}`;
       this.persistGuide(runtime2, "active");
       this.renderActiveGuide();
     }
-    advanceForRoute(runtime2) {
-      var _a;
+    advanceForRoute(runtime2, previousPath) {
+      var _a, _b, _c, _d, _e;
       const step = this.currentGuideStep(runtime2);
-      if (runtime2.clickPending || ((_a = step == null ? void 0 : step.advance) == null ? void 0 : _a.type) !== "route" || !matchesGuideRoute(currentPagePath(), step.advance.pageRules)) return false;
+      if (runtime2.clickPending || !step) return false;
+      if (((_a = step.advance) == null ? void 0 : _a.type) === "route") {
+        if (!matchesGuideRoute(currentPagePath(), step.advance.pageRules)) return false;
+      } else {
+        if (((_b = runtime2.launchContext) == null ? void 0 : _b.source) !== "geo_agent" || (((_c = step.advance) == null ? void 0 : _c.type) ?? "button") !== "button" || !runtime2.seenStepIds.has(step.id) || !isGuideDefinition(runtime2.experience.definition)) return false;
+        const steps = runtime2.experience.definition.steps;
+        const next = steps[steps.findIndex((item) => item.id === step.id) + 1];
+        const origin = new URL(runtime2.stepEntryRoute);
+        const from = previousPath ?? origin.pathname + origin.search + origin.hash;
+        const to = currentPagePath();
+        if (!((_d = step.target) == null ? void 0 : _d.targetContext) || !((_e = next == null ? void 0 : next.target) == null ? void 0 : _e.targetContext) || !matchesGuideTargetPage(step.target, from) || matchesGuideTargetPage(step.target, to) || !matchesGuideTargetPage(next.target, to)) return false;
+      }
       if (runtime2 === this.active) this.advanceGuide();
       else {
         const definition = runtime2.experience.definition;
