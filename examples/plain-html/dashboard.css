@@ -9,3 +9,22 @@ body{background:#f8f9fb!important;color:#18181b!important}
 @media(max-width:760px){.sidebar{overflow-y:auto}.side-bottom{margin-top:20px}.notice a{margin-left:44px}.heading-actions{flex-wrap:wrap}}
 /* Keep the shape of non-interactive copy while obscuring its contents on video. */
 .masked-copy-visual{color:transparent!important;text-decoration:none!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M-2 4 Q1 0 4 4 T10 4 T16 4 T22 4 T28 4' fill='none' stroke='%23b7b4c3' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:repeat-x;background-position:left center;background-size:24px 8px;-webkit-box-decoration-break:clone;box-decoration-break:clone;user-select:none}
+
+/* Match the dashboard to Loopz's blue gradient palette. */
+.sidebar{background:linear-gradient(180deg,#fff 0%,#f7f9ff 100%)!important;border-color:#dfe7f5!important}
+.brand-icon{background:linear-gradient(135deg,#3156c8,#6d8cf0)!important;color:#fff!important;box-shadow:0 5px 14px #3156c833}
+.workspace{background:#f4f7ff!important;border-color:#dce5f5!important}
+.workspace-icon,.avatar{background:#e5edff!important;color:#3156c8!important}
+.side-link:hover,.side-link.selected{background:linear-gradient(100deg,#eaf0ff,#f2f5ff)!important;color:#2346a9!important}
+.side-link.selected span,.activity-link,.top-link:hover{color:#3156c8!important}
+.topbar{background:#ffffffdf!important;border-color:#e0e8f5!important;backdrop-filter:blur(14px)}
+.primary-button{background:linear-gradient(110deg,#3156c8,#5479e8)!important;color:#fff!important;border-color:#3156c8!important;box-shadow:0 6px 16px #3156c82b}
+.notice{background:linear-gradient(110deg,#edf3ff,#f8faff)!important;border-color:#d8e4fb!important}
+.notice-icon{background:#dce8ff!important;color:#3156c8!important}
+.metric-card,.dash-panel{border-color:#e0e8f5!important;box-shadow:0 6px 20px #2944770a}
+.metric-card:after{position:absolute;content:"";width:115px;height:115px;right:-48px;top:-62px;border-radius:50%;background:radial-gradient(circle,#dfe8ff88,transparent 72%);pointer-events:none}
+.metric-card b,.chart-total span{color:#168451!important}.mini-line{color:#3156c8!important}
+.chart-bars i{background:linear-gradient(180deg,#6d8cf0,#3156c8)!important}
+.panel-tag{background:#f2f6ff!important;border-color:#dce5f5!important;color:#3156c8!important}
+.panel-tag i{background:#3156c8!important}
+.activity-icon.purple{background:#e7edff!important;color:#3156c8!important}
