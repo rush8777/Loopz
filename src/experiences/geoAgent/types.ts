@@ -71,6 +71,8 @@ export type AdaptiveTaskView = {
   instruction: string; reason?: string; step?: number; canConfirm?: boolean;
   highlight?: HighlightRecommendationAction;
   screen?: { page: string; revision: string };
+  screenConsent?: { consent: string; expiresAt: number } | null;
+  refreshRequired?: boolean;
 };
 
 export type GuidanceStart = {

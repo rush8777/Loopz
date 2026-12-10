@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 const api = "http://127.0.0.1:4310";
 const siteOrigin = "https://interface-fixture.example";
 
-test("restores a documented task across full navigation and reload without screen access carryover", async ({ page, context, request }) => {
+test("automatically restores guidance across navigation and reload with explicit website consent", async ({ page, context, request }) => {
   await context.route(url => !["127.0.0.1", "interface-fixture.example", "interface-api.example"].includes(url.hostname), route => route.abort());
   for (const [host, local] of [[siteOrigin, "http://127.0.0.1:4179"], ["https://interface-api.example", api]]) {
     await context.route(`${host}/**`, async route => {
@@ -84,7 +84,9 @@ test("restores a documented task across full navigation and reload without scree
 
   const taskRequests: unknown[] = [];
   const screenRequests: string[] = [];
+  const consentRequests: unknown[] = [];
   page.on("request", req => {
+    if (req.method() === "POST" && req.url().includes("/screen-access?")) consentRequests.push(req.postDataJSON());
     if (req.url().includes("/task?")) taskRequests.push(req.postDataJSON());
     if (/\/(?:screen-access|highlight)(?:\/ticket)?\?/.test(req.url())) screenRequests.push(new URL(req.url()).pathname);
   });
@@ -101,7 +103,7 @@ test("restores a documented task across full navigation and reload without scree
   await expect(page.getByRole("button", { name: "Pause guidance" })).toBeVisible();
   expect(taskRequests).toHaveLength(1);
   await page.getByRole("button", { name: "Turn on screen access" }).click();
-  await page.getByRole("button", { name: "Allow for this page" }).click();
+  await page.getByRole("button", { name: "Allow for this website" }).click();
   await expect(page.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
   await expect(page.locator("[data-movcues-target-highlight]")).toBeAttached();
   const follower = page.locator("[data-movcues-guidance-instruction]");
@@ -116,28 +118,20 @@ test("restores a documented task across full navigation and reload without scree
   await expect(page.locator("[data-movcues-guidance-instruction]")).toContainText("Open Workspace settings.");
   await page.getByRole("link", { name: "Workspace settings" }).click();
   await expect(page).toHaveURL(/\/interface-settings$/);
-  await open();
-  await expect(page.getByRole("button", { name: "Pause guidance" })).toBeVisible();
-  await expect(page.getByText("Select Billing.", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Turn on screen access" })).toBeVisible();
-  await expect(page.locator("[data-movcues-target-highlight]")).toHaveCount(0);
+  await expect(follower).toContainText("Select Billing.");
   expect(taskRequests).toHaveLength(4);
 
   await page.reload();
-  await open();
-  await expect(page.getByRole("button", { name: "Pause guidance" })).toBeVisible();
+  await expect(follower).toContainText("Select Billing.");
   await page.evaluate(() => history.pushState({}, "", "/interface-settings?view=advanced"));
   await expect.poll(() => taskRequests.length).toBe(6);
-  await expect(page.getByText("Select Billing.", { exact: true }).first()).toBeVisible();
-  await expect(page.locator("[data-movcues-guidance-instruction]")).toHaveCount(0);
-  await page.getByRole("button", { name: "Turn on screen access" }).click();
-  await page.getByRole("button", { name: "Allow for this page" }).click();
   await expect(follower).toContainText("Select Billing.");
+  expect(consentRequests).toEqual([expect.objectContaining({ scope: "site" })]);
   await expect(follower.locator(".geo-custom")).toHaveCSS("border-radius", "19px");
   await page.getByRole("link", { name: "Billing", exact: true }).click();
   await expect(page).toHaveURL(/\/interface-billing$/);
   await open();
-  await expect(page.getByRole("button", { name: "Turn on screen access" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
   await expect(page.locator("[data-movcues-guidance-instruction]")).toHaveCount(0);
   await expect(page.getByText("Find Subscription settings.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
@@ -145,27 +139,24 @@ test("restores a documented task across full navigation and reload without scree
 
   await page.goto(siteOrigin + "/interface-fixture/example");
   await open();
+  await page.getByRole("button", { name: "Turn off screen access" }).click();
   await input.fill("How do I go to Billing?");
   await input.press("Enter");
   const routeRequests = taskRequests.length;
   const screenBeforeOffer = screenRequests.length;
   await start.click();
-  await expect(page.getByRole("button", { name: "Allow for this page" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Allow for this website" })).toBeVisible();
   expect(taskRequests).toHaveLength(routeRequests);
   expect(screenRequests).toHaveLength(screenBeforeOffer);
   await page.getByRole("button", { name: "Keep off" }).click();
   await expect(page.getByText("Screen access stayed off.", { exact: false })).toBeVisible();
   expect(taskRequests).toHaveLength(routeRequests);
   await start.click();
-  await page.getByRole("button", { name: "Allow for this page" }).click();
+  await page.getByRole("button", { name: "Allow for this website" }).click();
   await expect(follower).toContainText("Workspace settings");
   await expect(page).toHaveURL(/\/interface-fixture\/example/);
   await page.getByRole("link", { name: "Workspace settings" }).click();
   await expect(page).toHaveURL(/\/interface-settings$/);
-  await open();
-  await expect(follower).toHaveCount(0);
-  await page.getByRole("button", { name: "Show me where" }).click();
-  await page.getByRole("button", { name: "Allow for this page" }).click();
   await expect(follower).toContainText("Billing");
   await page.getByRole("link", { name: "Billing", exact: true }).click();
   await expect(page).toHaveURL(/\/interface-billing$/);
@@ -174,6 +165,10 @@ test("restores a documented task across full navigation and reload without scree
 
   await page.goto(siteOrigin + "/interface-fixture/example");
   await open();
+  await page.getByRole("button", { name: "Turn off screen access" }).click();
+  await page.reload();
+  await open();
+  await expect(page.getByRole("button", { name: "Turn on screen access" })).toBeVisible();
   await input.fill("How to create project?");
   await input.press("Enter");
   await expect(page.getByRole("log", { name: "Chat messages" }).getByText("Choose Create project to open the setup form.")).toBeVisible();
@@ -181,10 +176,10 @@ test("restores a documented task across full navigation and reload without scree
   await input.fill("Show me where Create project is");
   await input.press("Enter");
   await page.getByRole("button", { name: "Show me where" }).click();
-  await expect(page.getByRole("button", { name: "Allow for this page" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Allow for this website" })).toBeVisible();
   expect(screenRequests).toHaveLength(beforeHighlight);
   await expect(follower).toHaveCount(0);
-  await page.getByRole("button", { name: "Allow for this page" }).click();
+  await page.getByRole("button", { name: "Allow for this website" }).click();
   await expect(follower).toContainText("Create project");
   await page.getByRole("button", { name: "Turn off screen access" }).click();
   await expect(follower).toHaveCount(0);

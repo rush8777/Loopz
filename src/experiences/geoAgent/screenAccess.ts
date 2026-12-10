@@ -3,11 +3,15 @@ import type { HighlightGrant, InterfaceReader, ScreenObservation, ScreenPolicy }
 
 export type ScreenAvailability = { page: string; revision: string };
 export type ScreenCredential = { token: string; conversationId: string };
+export type SiteScreenConsent = { consent: string; expiresAt: number };
+type SiteGrant = ScreenCredential & SiteScreenConsent & { anchor: string };
 const revoked = () => new DOMException("Screen access ended", "AbortError");
 
 export class ScreenAccess {
   private available?: ScreenAvailability;
-  private grant?: ScreenCredential & { consent: string; expiresAt: number; anchor: string; url: string };
+  private grant?: SiteGrant & { url: string };
+  private siteGrant?: SiteGrant;
+  private withdrawn?: string;
   private expiration?: ReturnType<typeof setTimeout>;
   private pending = new AbortController();
 
@@ -18,10 +22,56 @@ export class ScreenAccess {
     return this.available ? "off" : "unavailable";
   }
 
-  update(availability: ScreenAvailability | undefined, url: string) {
+  get siteConsent() {
+    const grant = this.siteGrant;
+    return grant && grant.expiresAt > Date.now() ? { consent: grant.consent, expiresAt: grant.expiresAt } : undefined;
+  }
+
+  get withdrawnConsent() { return this.withdrawn; }
+
+  rememberWithdrawal(consent: string) { this.withdrawn = consent; }
+
+  private invalidatePage() {
+    this.grant = undefined;
+    this.pending.abort(revoked());
+    this.pending = new AbortController();
+  }
+
+  private armExpiry() {
+    clearTimeout(this.expiration);
+    const grant = this.siteGrant ?? this.grant;
+    if (grant) this.expiration = setTimeout(() => this.clear(), Math.max(0, grant.expiresAt - Date.now()));
+  }
+
+  update(availability: ScreenAvailability | undefined, url: string,
+    consent?: SiteScreenConsent | null, credential?: ScreenCredential) {
     if (url !== location.href) return;
-    if (this.available?.revision !== availability?.revision) this.clear();
+    if (this.available?.revision !== availability?.revision || this.grant && this.grant.url !== url) this.invalidatePage();
     this.available = availability;
+    if (consent !== undefined) {
+      if (consent?.consent !== this.siteGrant?.consent) this.invalidatePage();
+      const anchor = availability
+        ? location.origin + availability.page.replace(/:[a-zA-Z]+/g, "item")
+        : this.siteGrant?.anchor ?? location.origin + location.pathname;
+      // A locally revoked grant must never be restored by an in-flight response
+      // or a reload. Retry server withdrawal if the previous DELETE did not arrive.
+      if (consent && credential && consent.consent === this.withdrawn) {
+        void this.request(credential, anchor, "DELETE", { consent: consent.consent }).catch(() => {});
+      }
+      this.siteGrant = consent && credential && consent.consent !== this.withdrawn && consent.expiresAt > Date.now()
+        ? { ...credential, ...consent, anchor } : undefined;
+    } else if (credential && this.siteGrant?.conversationId === credential.conversationId) {
+      this.siteGrant = { ...this.siteGrant, ...credential };
+    }
+    if (this.siteGrant && this.siteConsent && availability) {
+      const anchor = location.origin + availability.page.replace(/:[a-zA-Z]+/g, "item");
+      this.siteGrant.anchor = anchor;
+      if (!this.grant || this.grant.consent !== this.siteGrant.consent || this.grant.token !== this.siteGrant.token) {
+        this.invalidatePage();
+        this.grant = { ...this.siteGrant, url };
+      }
+    }
+    this.armExpiry();
     this.onChange();
   }
 
@@ -38,27 +88,35 @@ export class ScreenAccess {
     const { page, revision } = this.available;
     const anchor = location.origin + page.replace(/:[a-zA-Z]+/g, "item");
     const pending = this.pending;
-    const response = await this.request(credential, anchor, "POST", { revision }, false, AbortSignal.any([pending.signal, AbortSignal.timeout(5000)]));
+    // A late successful grant must be explicitly withdrawn if the visitor cancelled
+    // or left the page while consent was being established.
+    const response = await this.request(credential, anchor, "POST", { revision, scope: "site" }, false, AbortSignal.timeout(5000));
     if (!response.ok) throw new Error("Screen access is unavailable");
     const grant = await response.json() as { consent: string; expiresAt: number };
     if (pending.signal.aborted || url !== location.href || revision !== this.available?.revision) {
       void this.request(credential, anchor, "DELETE", { consent: grant.consent }).catch(() => {});
       return;
     }
-    this.grant = { ...credential, ...grant, url, anchor };
-    clearTimeout(this.expiration);
-    this.expiration = setTimeout(() => this.clear(), Math.max(0, grant.expiresAt - Date.now()));
+    this.siteGrant = { ...credential, ...grant, anchor };
+    this.withdrawn = undefined;
+    this.grant = { ...this.siteGrant, url };
+    this.armExpiry();
     this.onChange();
   }
 
-  clear(forget = false) {
-    const grant = this.grant;
-    this.grant = undefined;
-    clearTimeout(this.expiration);
+  clear(forget = false, preserveSiteConsent = false) {
+    const grant = this.siteGrant ?? this.grant;
+    const revoke = !preserveSiteConsent || !this.siteGrant;
+    this.invalidatePage();
     if (forget) this.available = undefined;
-    this.pending.abort(revoked());
-    this.pending = new AbortController();
-    if (grant) void this.request(grant, grant.anchor, "DELETE", { consent: grant.consent }).catch(() => {});
+    if (revoke) {
+      this.siteGrant = undefined;
+      if (grant) {
+        this.withdrawn = grant.consent;
+        void this.request(grant, grant.anchor, "DELETE", { consent: grant.consent }).catch(() => {});
+      }
+    }
+    this.armExpiry();
     this.onChange();
   }
 
@@ -77,14 +135,20 @@ export class ScreenAccess {
       : loadSdkBundle(sdkBundleUrl("interface"), () => window.__movcuesInterfaceReader__, "interface reader", { timeoutMs: 4000 });
   }
 
+  dispose(revoke: boolean) {
+    this.clear(true, !revoke);
+    clearTimeout(this.expiration);
+    this.siteGrant = undefined;
+  }
+
   async capture(requestId: string, credential: ScreenCredential, sendSignal: AbortSignal): Promise<{ snapshot: ScreenObservation & { ticket: string }; anchor: string } | undefined> {
     const grant = this.grant;
     if (!grant) return;
-    if (this.state !== "enabled" || grant.token !== credential.token || grant.conversationId !== credential.conversationId) { this.clear(); return; }
+    if (this.state !== "enabled" || grant.token !== credential.token || grant.conversationId !== credential.conversationId) { this.clear(false, true); return; }
     const signal = AbortSignal.any([this.pending.signal, sendSignal, AbortSignal.timeout(6000)]);
     try {
       const response = await this.request(grant, grant.anchor, "POST", { consent: grant.consent, requestId }, true, signal);
-      if (!response.ok) { if (this.grant === grant) this.clear(response.status !== 429); return; }
+      if (!response.ok) { if (this.grant === grant) this.clear(response.status !== 429, true); return; }
       const data = await response.json() as { ticket: string; policy: ScreenPolicy };
       const reader = await this.reader();
       if (signal.aborted || this.grant !== grant || grant.url !== location.href || !reader) return;

@@ -267,8 +267,8 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await visitor.getByRole("button", { name: "Chat with Geo Agent" }).click();
   const screenOn = visitor.getByRole("button", { name: "Turn off screen access" });
   const eye = visitor.getByRole("button", { name: "Turn on screen access" });
-  await screenOn.click();
   await expect(eye).toBeEnabled();
+  await expect(screenOn).toHaveCount(0);
   const messages = visitor.getByRole("log", { name: "Chat messages" });
   const composer = visitor.getByRole("textbox", { name: "Your message" });
   const ask = async (text: string) => { await composer.fill(text); await composer.press("Enter"); };
@@ -276,7 +276,7 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await expect(messages.getByText(/can’t verify its current state/)).toBeVisible();
   expect(readerRequests).toHaveLength(0);
   await eye.click();
-  await visitor.getByRole("button", { name: "Allow for this page" }).click();
+  await visitor.getByRole("button", { name: "Allow for this website" }).click();
   await expect(visitor.getByRole("button", { name: "Turn off screen access" })).toHaveAttribute("aria-pressed", "true");
   expect(readerRequests).toHaveLength(0);
   await visitor.locator("#filter").click();
@@ -306,7 +306,7 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await expect(highlight).toBeVisible();
   await highlight.click();
   await expect(visitor.locator("[data-movcues-target-highlight]")).toHaveCount(0);
-  await visitor.getByRole("button", { name: "Allow for this page" }).click();
+  await visitor.getByRole("button", { name: "Allow for this website" }).click();
   await expect(visitor.locator("[data-movcues-target-highlight]")).toBeAttached();
   await expect(visitor.locator("#filter")).toHaveAttribute("aria-expanded", "true");
   await expect(visitor.locator(".card.cursor[data-movcues-guidance-instruction]")).toContainText("Project filter");
