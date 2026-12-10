@@ -1,4 +1,4 @@
-import { f as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, c as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-DiSaV5_Z.js";
+import { f as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, c as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-BDbtj3yA.js";
 const sensitive = new SensitiveElementDetector();
 const excluded = [
   "[data-movcues-private]",
@@ -371,8 +371,10 @@ function presentGuidance(element, options, signal, validate, onEnd) {
       if (event.pointerType !== "touch" && (media == null ? void 0 : media.matches)) setPointerTracking(true);
     }, events);
   }
-  if (options.dismissOnTargetClick) window.addEventListener("click", (event) => {
-    if (event.isTrusted && event.composedPath().includes(element)) finish("dismissed");
+  if (options.dismissOnTargetClick || options.onTargetClick) window.addEventListener("click", (event) => {
+    if (!event.isTrusted || !event.composedPath().includes(element)) return;
+    if (options.onTargetClick && validate()) options.onTargetClick(element, event);
+    if (options.dismissOnTargetClick) finish("dismissed");
   }, { ...events, capture: true });
   const timer = window.setInterval(() => {
     if (!validate()) finish("missing");
@@ -604,4 +606,4 @@ export {
   readStrictSemantics as r,
   strictSemanticRoute as s
 };
-//# sourceMappingURL=reader-NAUr0qrx.js.map
+//# sourceMappingURL=reader-82kWVXGT.js.map

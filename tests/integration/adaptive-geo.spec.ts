@@ -22,7 +22,7 @@ test("automatically restores guidance across navigation and reload with explicit
   const admin = `${api}/orgs/${organization.id}/sites/${site.id}`;
   const source = await request.post(admin + "/knowledge/sources", { headers, data: { type: "manual", visibility: "public",
     name: "Subscription settings", config: { title: "Subscription settings",
-      content: "1. Open Workspace settings.\n2. Select Billing.\n3. Find Subscription settings.\n\nChoose Create project to open the setup form." },
+      content: "1. Open Workspace settings.\n2. Select Billing tools.\n3. Find Subscription settings.\n\nChoose Create project to open the setup form." },
   } });
   expect(source.status(), await source.text()).toBe(201);
   const sourceId = (await source.json()).source.id;
@@ -47,7 +47,9 @@ test("automatically restores guidance across navigation and reload with explicit
 
   await approve("Billing", "/interface-billing");
   await approve("Settings", "/interface-settings", [{ id: crypto.randomUUID(), label: "Billing", role: "link",
-    category: "Navigation", readable: true, destination: "/interface-billing", selectors: [], description: "" }]);
+    category: "Navigation", readable: true, destination: "/interface-billing", selectors: [], description: "" },
+    { id: crypto.randomUUID(), label: "Billing tools", role: "link", category: "Navigation", readable: true,
+      selectors: ['[data-testid="billing-tools"]'], description: "" }]);
   await approve("Dashboard", "/interface-fixture/example", [{ id: crypto.randomUUID(), label: "Workspace settings", role: "link",
     category: "Navigation", readable: true, destination: "/interface-settings", selectors: ['[data-testid="workspace-settings"]'], description: "" },
     { id: crypto.randomUUID(), label: "Create project", role: "button", category: "Controls", readable: true, selectors: [], description: "" }]);
@@ -127,7 +129,7 @@ test("automatically restores guidance across navigation and reload with explicit
   const fullNetwork = geoRequests.length;
   await page.getByRole("link", { name: "Workspace settings" }).click();
   await expect(page).toHaveURL(/\/interface-settings$/);
-  await expect(follower).toContainText("Select Billing.");
+  await expect(follower).toContainText("Select Billing tools.");
   await expect(chat).toBeHidden();
   const fullMs = await page.evaluate(() => performance.now());
   expect(await modelCalls()).toBe(fullCalls);
@@ -135,14 +137,24 @@ test("automatically restores guidance across navigation and reload with explicit
   expect(taskRequests).toHaveLength(4);
 
   await page.reload();
-  await expect(follower).toContainText("Select Billing.");
+  await expect(follower).toContainText("Select Billing tools.");
   await page.evaluate(() => history.pushState({}, "", "/interface-settings?view=advanced"));
   await expect.poll(() => taskRequests.length).toBe(6);
-  await expect(follower).toContainText("Select Billing.");
+  await expect(follower).toContainText("Select Billing tools.");
   expect(consentRequests).toEqual([expect.objectContaining({ scope: "site" })]);
   await expect(follower.locator(".geo-custom")).toHaveCSS("border-radius", "19px");
-  await page.getByRole("link", { name: "Billing", exact: true }).click();
+  const unclickedArrival = page.waitForResponse(response => response.url().includes("/task?") &&
+    response.request().method() === "POST");
+  await page.goto(siteOrigin + "/interface-billing");
+  expect(await (await unclickedArrival).json()).toMatchObject({ step: 2, instruction: "Select Billing tools." });
+  await page.goto(siteOrigin + "/interface-settings");
+  await expect(follower).toContainText("Select Billing tools.");
+  const clickedArrival = page.waitForResponse(response => response.url().includes("/task?") &&
+    response.request().postDataJSON()?.activation);
+  await page.getByRole("link", { name: "Billing tools", exact: true }).click();
   await expect(page).toHaveURL(/\/interface-billing$/);
+  expect(await (await clickedArrival).json()).toMatchObject({ step: 3, instruction: "Find Subscription settings." });
+  await expect(chat).toBeHidden();
   await open();
   await expect(page.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
   await expect(page.locator("[data-movcues-guidance-instruction]")).toHaveCount(0);

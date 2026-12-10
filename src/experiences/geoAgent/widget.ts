@@ -827,13 +827,35 @@ class GeoAgentWidget implements GeoAgentRuntime {
     }
   }
 
+  private rememberTargetClick(actionId: string, element: Element, event: MouseEvent) {
+    if (!this.taskKey || !this.task || this.taskRoute !== location.href || this.screen.state !== "enabled" ||
+      !(element instanceof HTMLAnchorElement) || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey ||
+      event.altKey || element.hasAttribute("download") || element.target && element.target !== "_self") return;
+    const destination = new URL(element.href);
+    if (destination.origin !== location.origin || destination.pathname === location.pathname) return;
+    const receipt = { actionId, source: location.origin + location.pathname, destination: destination.pathname,
+      taskId: this.task.id, revision: this.task.revision, expiresAt: Date.now() + 15_000 };
+    try { sessionStorage.setItem(this.taskKey + ":activation", JSON.stringify(receipt)); } catch { /* Optional persistence. */ }
+  }
+
+  private targetActivation() {
+    if (!this.taskKey) return;
+    try {
+      const key = this.taskKey + ":activation";
+      const receipt = JSON.parse(sessionStorage.getItem(key) ?? "null");
+      if (!receipt || receipt.expiresAt <= Date.now() || receipt.taskId !== this.task?.id ||
+        receipt.destination !== location.pathname || receipt.revision !== this.task?.revision) return;
+      return { actionId: receipt.actionId as string, source: receipt.source as string };
+    } catch { /* Optional persistence. */ }
+  }
+
   private clearTask() {
     if (this.task) this.endHighlight();
     this.taskRequest?.abort();
     window.clearTimeout(this.taskExpiry);
     this.task = undefined;
     this.taskRoute = this.taskArrival = undefined;
-    try { if (this.taskKey) sessionStorage.removeItem(this.taskKey); } catch { /* Storage may be unavailable. */ }
+    try { if (this.taskKey) { sessionStorage.removeItem(this.taskKey); sessionStorage.removeItem(this.taskKey + ":activation"); } } catch { /* Storage may be unavailable. */ }
   }
 
   private armTaskExpiry() {
@@ -869,9 +891,10 @@ class GeoAgentWidget implements GeoAgentRuntime {
       const session = await this.authenticate();
       if (!session.conversationId) return;
       const identityToken = session.verified ? await this.options.identityToken?.() : undefined;
+      const activation = event === "arrive" ? this.targetActivation() : undefined;
       const send = async (revision = this.task?.revision) => {
         const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId!)}/task`, "POST", {
-          event, taskId, ...(event !== "accept" && { revision }), ...(identityToken && { identityToken }),
+          event, taskId, ...(event !== "accept" && { revision }), ...(activation && { activation }), ...(identityToken && { identityToken }),
         }, controller.signal);
         return await response.json() as AdaptiveTaskView;
       };
@@ -1055,8 +1078,9 @@ class GeoAgentWidget implements GeoAgentRuntime {
       const show = () => Boolean(reader?.highlight?.(policy.target, themeColor, controller.signal, reason => {
         if (reason === "missing") unavailable();
         else this.endHighlight(!instruction || location.href === this.taskRoute);
-      }, guidancePresentation && { appearance, theme, preferences: guidancePresentation, label: policy.target.label, cursorDesign: guidanceCursor,
-        mountFollower: this.options.mountGuidanceFollower, instruction: instruction ?? policy.instruction, dismissOnTargetClick: !instruction }));
+      }, (guidancePresentation || policy.canFollowClick) && { appearance, theme, preferences: guidancePresentation, label: policy.target.label, cursorDesign: guidanceCursor,
+        mountFollower: this.options.mountGuidanceFollower, instruction: instruction ?? policy.instruction, dismissOnTargetClick: !instruction,
+        ...(policy.canFollowClick && { onTargetClick: (element, event) => this.rememberTargetClick(action.actionId, element, event) }) }));
       const shown = show() || Boolean(instruction && await this.waitForHighlight(show, controller.signal, policy.expiresAt));
       if (controller.signal.aborted) return;
       if (!shown) { unavailable(); return; }
@@ -1071,7 +1095,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
         try {
           const renewed = await accept();
           if (!controller.signal.aborted && (!renewed || renewed.page !== policy.page ||
-            renewed.revision !== policy.revision || renewed.instruction !== policy.instruction ||
+            renewed.revision !== policy.revision || renewed.instruction !== policy.instruction || renewed.canFollowClick !== policy.canFollowClick ||
             JSON.stringify(renewed.target) !== JSON.stringify(policy.target))) unavailable();
         }
         catch { if (!controller.signal.aborted) unavailable(); }

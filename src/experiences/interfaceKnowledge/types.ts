@@ -13,7 +13,7 @@ export type ScreenObservation = {
   }[];
 };
 export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "role" | "selectors" | "container"> & { parentLabel?: string; destination?: string };
-export type HighlightGrant = { page: string; revision: string; target: HighlightTarget; expiresAt: number; instruction?: string };
+export type HighlightGrant = { page: string; revision: string; target: HighlightTarget; expiresAt: number; instruction?: string; canFollowClick?: boolean };
 export type GuidancePreferences = {
   mode: "highlight" | "cursor_follow" | "anchored";
   autoScroll: boolean;
@@ -29,6 +29,7 @@ export type GuidancePresentationOptions = {
   mountFollower?: MountGuidanceFollower;
   instruction?: string;
   dismissOnTargetClick?: boolean;
+  onTargetClick?: (element: Element, event: MouseEvent) => void;
 };
 export type InterfaceReader = {
   capture(policy: ScreenPolicy, signal: AbortSignal): ScreenObservation | null;

@@ -1,4 +1,4 @@
-import { l as loadSdkBundle, a as sdkBundleUrl, b as localEntry, i as isGuideDefinition, d as canRestoreGuidance, e as applyThemeStyles, m as mountThemePresentation } from "./module-DiSaV5_Z.js";
+import { l as loadSdkBundle, a as sdkBundleUrl, b as localEntry, i as isGuideDefinition, d as canRestoreGuidance, e as applyThemeStyles, m as mountThemePresentation } from "./module-BDbtj3yA.js";
 const revoked = () => new DOMException("Screen access ended", "AbortError");
 class ScreenAccess {
   constructor(base, onChange, loadReader) {
@@ -1344,6 +1344,34 @@ class GeoAgentWidget {
       if (((_b = this.delivery.configuration.guidance) == null ? void 0 : _b.reopenOnEnd) && this.panel.hidden) this.toggle(true);
     }
   }
+  rememberTargetClick(actionId, element, event) {
+    if (!this.taskKey || !this.task || this.taskRoute !== location.href || this.screen.state !== "enabled" || !(element instanceof HTMLAnchorElement) || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || element.hasAttribute("download") || element.target && element.target !== "_self") return;
+    const destination = new URL(element.href);
+    if (destination.origin !== location.origin || destination.pathname === location.pathname) return;
+    const receipt = {
+      actionId,
+      source: location.origin + location.pathname,
+      destination: destination.pathname,
+      taskId: this.task.id,
+      revision: this.task.revision,
+      expiresAt: Date.now() + 15e3
+    };
+    try {
+      sessionStorage.setItem(this.taskKey + ":activation", JSON.stringify(receipt));
+    } catch {
+    }
+  }
+  targetActivation() {
+    var _a, _b;
+    if (!this.taskKey) return;
+    try {
+      const key = this.taskKey + ":activation";
+      const receipt = JSON.parse(sessionStorage.getItem(key) ?? "null");
+      if (!receipt || receipt.expiresAt <= Date.now() || receipt.taskId !== ((_a = this.task) == null ? void 0 : _a.id) || receipt.destination !== location.pathname || receipt.revision !== ((_b = this.task) == null ? void 0 : _b.revision)) return;
+      return { actionId: receipt.actionId, source: receipt.source };
+    } catch {
+    }
+  }
   clearTask() {
     var _a;
     if (this.task) this.endHighlight();
@@ -1352,7 +1380,10 @@ class GeoAgentWidget {
     this.task = void 0;
     this.taskRoute = this.taskArrival = void 0;
     try {
-      if (this.taskKey) sessionStorage.removeItem(this.taskKey);
+      if (this.taskKey) {
+        sessionStorage.removeItem(this.taskKey);
+        sessionStorage.removeItem(this.taskKey + ":activation");
+      }
     } catch {
     }
   }
@@ -1390,11 +1421,13 @@ class GeoAgentWidget {
       const session = await this.authenticate();
       if (!session.conversationId) return;
       const identityToken = session.verified ? await ((_c = (_b = this.options).identityToken) == null ? void 0 : _c.call(_b)) : void 0;
+      const activation = event === "arrive" ? this.targetActivation() : void 0;
       const send = async (revision = ((_d) => (_d = this.task) == null ? void 0 : _d.revision)()) => {
         const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId)}/task`, "POST", {
           event,
           taskId,
           ...event !== "accept" && { revision },
+          ...activation && { activation },
           ...identityToken && { identityToken }
         }, controller.signal);
         return await response.json();
@@ -1614,7 +1647,7 @@ class GeoAgentWidget {
         return Boolean((_a2 = reader == null ? void 0 : reader.highlight) == null ? void 0 : _a2.call(reader, policy.target, themeColor, controller.signal, (reason) => {
           if (reason === "missing") unavailable();
           else this.endHighlight(!instruction || location.href === this.taskRoute);
-        }, guidancePresentation && {
+        }, (guidancePresentation || policy.canFollowClick) && {
           appearance,
           theme,
           preferences: guidancePresentation,
@@ -1622,7 +1655,8 @@ class GeoAgentWidget {
           cursorDesign: guidanceCursor,
           mountFollower: this.options.mountGuidanceFollower,
           instruction: instruction ?? policy.instruction,
-          dismissOnTargetClick: !instruction
+          dismissOnTargetClick: !instruction,
+          ...policy.canFollowClick && { onTargetClick: (element, event) => this.rememberTargetClick(action.actionId, element, event) }
         }));
       };
       const shown = show() || Boolean(instruction && await this.waitForHighlight(show, controller.signal, policy.expiresAt));
@@ -1641,7 +1675,7 @@ class GeoAgentWidget {
         validating = true;
         try {
           const renewed = await accept();
-          if (!controller.signal.aborted && (!renewed || renewed.page !== policy.page || renewed.revision !== policy.revision || renewed.instruction !== policy.instruction || JSON.stringify(renewed.target) !== JSON.stringify(policy.target))) unavailable();
+          if (!controller.signal.aborted && (!renewed || renewed.page !== policy.page || renewed.revision !== policy.revision || renewed.instruction !== policy.instruction || renewed.canFollowClick !== policy.canFollowClick || JSON.stringify(renewed.target) !== JSON.stringify(policy.target))) unavailable();
         } catch {
           if (!controller.signal.aborted) unavailable();
         } finally {
@@ -1796,4 +1830,4 @@ export {
   createGeoGuidance,
   mountGeoAgent
 };
-//# sourceMappingURL=widget-u4tLDTXZ.js.map
+//# sourceMappingURL=widget-CO6poaXc.js.map

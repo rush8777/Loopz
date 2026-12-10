@@ -38,6 +38,7 @@ export type HighlightGrant = {
     target: HighlightTarget;
     expiresAt: number;
     instruction?: string;
+    canFollowClick?: boolean;
 };
 export type GuidancePreferences = {
     mode: "highlight" | "cursor_follow" | "anchored";
@@ -61,6 +62,7 @@ export type GuidancePresentationOptions = {
     mountFollower?: MountGuidanceFollower;
     instruction?: string;
     dismissOnTargetClick?: boolean;
+    onTargetClick?: (element: Element, event: MouseEvent) => void;
 };
 export type InterfaceReader = {
     capture(policy: ScreenPolicy, signal: AbortSignal): ScreenObservation | null;

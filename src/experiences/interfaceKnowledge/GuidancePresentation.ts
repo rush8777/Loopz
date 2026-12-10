@@ -170,8 +170,10 @@ export function presentGuidance(element: Element, options: GuidancePresentationO
       if (event.pointerType !== "touch" && media?.matches) setPointerTracking(true);
     }, events);
   }
-  if (options.dismissOnTargetClick) window.addEventListener("click", event => {
-    if (event.isTrusted && event.composedPath().includes(element)) finish("dismissed");
+  if (options.dismissOnTargetClick || options.onTargetClick) window.addEventListener("click", event => {
+    if (!event.isTrusted || !event.composedPath().includes(element)) return;
+    if (options.onTargetClick && validate()) options.onTargetClick(element, event);
+    if (options.dismissOnTargetClick) finish("dismissed");
   }, { ...events, capture: true });
   const timer = window.setInterval(() => { if (!validate()) finish("missing"); else markGeometry(); }, 500);
   signal.addEventListener("abort", stop, { once: true });
