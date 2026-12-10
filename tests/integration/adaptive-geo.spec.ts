@@ -82,10 +82,15 @@ test("automatically restores guidance across navigation and reload with explicit
   const published = await request.post(widgetApi + "/publish", { headers, data: { draftVersionId: draft.id, revision: (await revised.json()).draftVersion.revision } });
   expect(published.status(), await published.text()).toBe(200);
 
+  const modelCalls = async () => (await (await request.get(api + "/__test__/geo-model-calls")).json()).calls as number;
+  const geoRequests: string[] = [];
   const taskRequests: unknown[] = [];
   const screenRequests: string[] = [];
   const consentRequests: unknown[] = [];
   page.on("request", req => {
+    if (req.url().startsWith("https://interface-api.example/public/sites/") && req.url().includes("/geo-agent/") && req.method() !== "OPTIONS") {
+      geoRequests.push(req.method() + " " + new URL(req.url()).pathname.replace(/.*\/conversations\/[^/]+/, "conversation").split("/").at(-1));
+    }
     if (req.method() === "POST" && req.url().includes("/screen-access?")) consentRequests.push(req.postDataJSON());
     if (req.url().includes("/task?")) taskRequests.push(req.postDataJSON());
     if (/\/(?:screen-access|highlight)(?:\/ticket)?\?/.test(req.url())) screenRequests.push(new URL(req.url()).pathname);
@@ -116,9 +121,17 @@ test("automatically restores guidance across navigation and reload with explicit
   await expect(page.locator("[data-movcues-target-highlight]")).toHaveCount(0);
   await page.getByRole("button", { name: "Resume guidance" }).click();
   await expect(page.locator("[data-movcues-guidance-instruction]")).toContainText("Open Workspace settings.");
+  const chat = page.getByRole("dialog", { name: "Geo Agent" });
+  await chat.getByRole("button", { name: "Close", exact: true }).click();
+  const fullCalls = await modelCalls();
+  const fullNetwork = geoRequests.length;
   await page.getByRole("link", { name: "Workspace settings" }).click();
   await expect(page).toHaveURL(/\/interface-settings$/);
   await expect(follower).toContainText("Select Billing.");
+  await expect(chat).toBeHidden();
+  const fullMs = await page.evaluate(() => performance.now());
+  expect(await modelCalls()).toBe(fullCalls);
+  console.info("Geo full navigation", { arrivalToObservedHighlightMs: Math.round(fullMs), requests: geoRequests.slice(fullNetwork), additionalModelCalls: 0 });
   expect(taskRequests).toHaveLength(4);
 
   await page.reload();
@@ -142,36 +155,85 @@ test("automatically restores guidance across navigation and reload with explicit
   await page.getByRole("button", { name: "Turn off screen access" }).click();
   await input.fill("How do I go to Billing?");
   await input.press("Enter");
+  await expect(start).toHaveCount(2);
+  const routeOffer = start.last();
   const routeRequests = taskRequests.length;
   const screenBeforeOffer = screenRequests.length;
-  await start.click();
+  await routeOffer.click();
   await expect(page.getByRole("button", { name: "Allow for this website" })).toBeVisible();
   expect(taskRequests).toHaveLength(routeRequests);
   expect(screenRequests).toHaveLength(screenBeforeOffer);
   await page.getByRole("button", { name: "Keep off" }).click();
   await expect(page.getByText("Screen access stayed off.", { exact: false })).toBeVisible();
   expect(taskRequests).toHaveLength(routeRequests);
-  await start.click();
+  await routeOffer.click();
   await page.getByRole("button", { name: "Allow for this website" }).click();
   await expect(follower).toContainText("Workspace settings");
   await expect(page).toHaveURL(/\/interface-fixture\/example/);
+  if (await chat.isVisible()) await chat.getByRole("button", { name: "Close", exact: true }).click();
+  const spaCalls = await modelCalls();
+  await page.evaluate(() => {
+    document.addEventListener("click", event => {
+      const link = (event.target as Element).closest<HTMLAnchorElement>("a");
+      if (!link || !["/interface-settings", "/interface-billing"].includes(link.pathname)) return;
+      event.preventDefault();
+      if (link.pathname === "/interface-settings") {
+        const billing = document.querySelector('a[href="/interface-billing"]')!;
+        const parent = billing.parentNode!;
+        billing.remove();
+        window.setTimeout(() => parent.appendChild(billing), 850);
+      }
+      performance.mark("geo-spa-arrival");
+      history.pushState({}, "", link.href);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }, true);
+  });
+  let authorizationFailed = false;
+  await page.route("**/highlight?*", async route => {
+    const url = new URL(route.request().url()).searchParams.get("url");
+    if (route.request().method() !== "POST" || !url?.endsWith("/interface-settings") || authorizationFailed) return route.fallback();
+    authorizationFailed = true;
+    await route.fulfill({ status: 503, headers: { "access-control-allow-origin": siteOrigin } });
+  });
+  const spaNetwork = geoRequests.length;
   await page.getByRole("link", { name: "Workspace settings" }).click();
   await expect(page).toHaveURL(/\/interface-settings$/);
   await expect(follower).toContainText("Billing");
+  await expect(chat).toBeHidden();
+  await expect(page.locator("[data-movcues-target-highlight]")).toHaveCount(1);
+  const spaMs = await page.evaluate(() => performance.now() - performance.getEntriesByName("geo-spa-arrival").at(-1)!.startTime);
+  expect(await modelCalls()).toBe(spaCalls);
+  expect(authorizationFailed).toBe(true);
+  console.info("Geo SPA navigation", { arrivalToObservedHighlightMs: Math.round(spaMs), delayedTargetMs: 850,
+    requests: geoRequests.slice(spaNetwork), additionalModelCalls: 0 });
+  const completion = page.waitForResponse(response => response.url().includes("/task?") && response.request().method() === "POST");
+  const completionNetwork = geoRequests.length;
   await page.getByRole("link", { name: "Billing", exact: true }).click();
   await expect(page).toHaveURL(/\/interface-billing$/);
+  expect(await (await completion).json()).toMatchObject({ status: "completed" });
+  console.info("Geo verified destination", { requests: geoRequests.slice(completionNetwork), additionalModelCalls: 0 });
+  await expect(follower).toHaveCount(0);
+  await expect(chat).toBeHidden();
+  expect(await modelCalls()).toBe(spaCalls);
   await open();
   await expect(page.getByText("You reached the requested page.")).toBeVisible();
 
   await page.goto(siteOrigin + "/interface-fixture/example");
   await open();
   await page.getByRole("button", { name: "Turn off screen access" }).click();
+  const revokedTicketCount = screenRequests.filter(path => path.endsWith("/ticket")).length;
+  await page.goto(siteOrigin + "/interface-settings");
   await page.reload();
+  await open();
+  await expect(page.getByRole("button", { name: "Turn on screen access" })).toBeVisible();
+  await expect(follower).toHaveCount(0);
+  await page.goto(siteOrigin + "/interface-fixture/example");
   await open();
   await expect(page.getByRole("button", { name: "Turn on screen access" })).toBeVisible();
   await input.fill("How to create project?");
   await input.press("Enter");
   await expect(page.getByRole("log", { name: "Chat messages" }).getByText("Choose Create project to open the setup form.")).toBeVisible();
+  expect(screenRequests.filter(path => path.endsWith("/ticket"))).toHaveLength(revokedTicketCount);
   const beforeHighlight = screenRequests.length;
   await input.fill("Show me where Create project is");
   await input.press("Enter");

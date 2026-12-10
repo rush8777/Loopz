@@ -7,22 +7,37 @@ export type ScreenCredential = {
     token: string;
     conversationId: string;
 };
+export type SiteScreenConsent = {
+    consent: string;
+    expiresAt: number;
+};
 export declare class ScreenAccess {
     private base;
     private onChange;
     private loadReader?;
     private available?;
     private grant?;
+    private siteGrant?;
+    private withdrawn?;
     private expiration?;
     private pending;
     constructor(base: string, onChange: () => void, loadReader?: (() => Promise<InterfaceReader>) | undefined);
     get state(): "off" | "unavailable" | "enabled";
-    update(availability: ScreenAvailability | undefined, url: string): void;
+    get siteConsent(): {
+        consent: string;
+        expiresAt: number;
+    } | undefined;
+    get withdrawnConsent(): string | undefined;
+    rememberWithdrawal(consent: string): void;
+    private invalidatePage;
+    private armExpiry;
+    update(availability: ScreenAvailability | undefined, url: string, consent?: SiteScreenConsent | null, credential?: ScreenCredential): void;
     private request;
     enable(credential: ScreenCredential, url: string): Promise<void>;
-    clear(forget?: boolean): void;
+    clear(forget?: boolean, preserveSiteConsent?: boolean): void;
     authorizeHighlight(actionId: string, identityToken: string | null | undefined, signal: AbortSignal): Promise<HighlightGrant | undefined>;
     reader(): Promise<InterfaceReader | null>;
+    dispose(revoke: boolean): void;
     capture(requestId: string, credential: ScreenCredential, sendSignal: AbortSignal): Promise<{
         snapshot: ScreenObservation & {
             ticket: string;

@@ -123,8 +123,11 @@ export class ScreenAccess {
   async authorizeHighlight(actionId: string, identityToken: string | null | undefined, signal: AbortSignal) {
     const grant = this.grant;
     if (!grant || this.state !== "enabled") return;
-    const response = await this.request(grant, grant.anchor, "POST", { actionId, consent: grant.consent, identityToken: identityToken ?? undefined },
-      false, AbortSignal.any([signal, this.pending.signal, AbortSignal.timeout(5000)]), "/highlight");
+    const deadline = AbortSignal.any([signal, this.pending.signal, AbortSignal.timeout(5000)]);
+    const authorize = () => this.request(grant, grant.anchor, "POST", { actionId, consent: grant.consent,
+      identityToken: identityToken ?? undefined }, false, deadline, "/highlight");
+    let response = await authorize();
+    if (response.status >= 500 && !deadline.aborted && this.grant === grant) response = await authorize();
     if (!response.ok || signal.aborted || this.grant !== grant || this.state !== "enabled") return;
     const policy = await response.json() as HighlightGrant;
     if (policy.revision === this.available?.revision && policy.page === this.available.page && policy.expiresAt > Date.now()) return policy;

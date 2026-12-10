@@ -94,6 +94,11 @@ export type AdaptiveTaskView = {
         page: string;
         revision: string;
     };
+    screenConsent?: {
+        consent: string;
+        expiresAt: number;
+    } | null;
+    refreshRequired?: boolean;
 };
 export type GuidanceStart = {
     actionId: string;

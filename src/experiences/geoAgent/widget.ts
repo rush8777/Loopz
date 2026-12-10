@@ -994,6 +994,32 @@ class GeoAgentWidget implements GeoAgentRuntime {
     }
   }
 
+  private waitForHighlight(show: () => boolean, signal: AbortSignal, expiresAt: number) {
+    return new Promise<boolean>(resolve => {
+      let frame = 0;
+      const observer = new MutationObserver(() => {
+        if (!frame) frame = requestAnimationFrame(() => {
+          frame = 0;
+          if (!signal.aborted && Date.now() < expiresAt && show()) finish(true);
+        });
+      });
+      const timeout = window.setTimeout(() => finish(false), Math.min(3000, Math.max(0, expiresAt - Date.now())));
+      const abort = () => finish(false);
+      function finish(shown: boolean) {
+        observer.disconnect();
+        cancelAnimationFrame(frame);
+        window.clearTimeout(timeout);
+        signal.removeEventListener("abort", abort);
+        resolve(shown);
+      }
+      if (signal.aborted) finish(false);
+      else {
+        signal.addEventListener("abort", abort, { once: true });
+        observer.observe(document.documentElement, { childList: true, attributes: true, subtree: true });
+      }
+    });
+  }
+
   private async startHighlight(action: HighlightRecommendationAction, instruction?: string) {
     if (this.actionPending || guidanceLive(this.guidance.state) || this.destroyed) return;
     if (action.expiresAt <= Date.now()) { this.setStatus("This recommendation expired. Ask again."); return; }
@@ -1026,11 +1052,13 @@ class GeoAgentWidget implements GeoAgentRuntime {
         this.toggle(false, true);
         this.collapsedForHighlight = true;
       }
-      const shown = reader?.highlight?.(policy.target, themeColor, controller.signal, reason => {
+      const show = () => Boolean(reader?.highlight?.(policy.target, themeColor, controller.signal, reason => {
         if (reason === "missing") unavailable();
         else this.endHighlight(!instruction || location.href === this.taskRoute);
       }, guidancePresentation && { appearance, theme, preferences: guidancePresentation, label: policy.target.label, cursorDesign: guidanceCursor,
-        mountFollower: this.options.mountGuidanceFollower, instruction: instruction ?? policy.instruction, dismissOnTargetClick: !instruction });
+        mountFollower: this.options.mountGuidanceFollower, instruction: instruction ?? policy.instruction, dismissOnTargetClick: !instruction }));
+      const shown = show() || Boolean(instruction && await this.waitForHighlight(show, controller.signal, policy.expiresAt));
+      if (controller.signal.aborted) return;
       if (!shown) { unavailable(); return; }
       this.highlightVisible = true;
       this.renderGuidance();
