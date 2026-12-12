@@ -9,11 +9,12 @@ import type { coarsePosition } from "./geometry";
 
 export type ScreenObservation = {
   schemaVersion: 1; page: string; revision: string; capturedAt: number; complete?: false; discovered?: {label: string; role: string; selector: string}[]; structure?: ("navigation" | "dialog" | "menu" | "form" | "table")[]; elements: {
-    id: string; position?: ReturnType<typeof coarsePosition>; enabled?: boolean; expanded?: boolean; required?: boolean;
+    id: string; position?: ReturnType<typeof coarsePosition>; enabled?: boolean; expanded?: boolean; selected?: boolean; required?: boolean;
   }[];
 };
 export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "role" | "selectors" | "container"> & { parentLabel?: string; destination?: string; discovered?: boolean };
-export type HighlightGrant = { page: string; revision: string; target: HighlightTarget; expiresAt: number; instruction?: string; canFollowClick?: boolean; observeAfterClick?: boolean };
+export type InterfaceTransition = { target: HighlightTarget; selected?: boolean; expanded?: boolean };
+export type HighlightGrant = { page: string; revision: string; target: HighlightTarget; expiresAt: number; instruction?: string; canFollowClick?: boolean; observeAfterClick?: boolean; transition?: InterfaceTransition; transitionCandidates?: HighlightTarget[]; locationTask?: { id: string; revision: number } };
 export type GuidancePreferences = {
   mode: "highlight" | "cursor_follow" | "anchored";
   autoScroll: boolean;
@@ -32,6 +33,7 @@ export type GuidancePresentationOptions = {
   onTargetClick?: (element: Element, event: MouseEvent) => void;
 };
 export type InterfaceReader = {
+  matchesTransition?(transition: InterfaceTransition, signal: AbortSignal): boolean;
   capture(policy: ScreenPolicy, signal: AbortSignal): ScreenObservation | null;
   highlight?(target: HighlightTarget, color: string, signal: AbortSignal, onEnd: (reason: "dismissed" | "missing") => void, presentation?: GuidancePresentationOptions): boolean;
 };

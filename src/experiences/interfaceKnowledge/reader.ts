@@ -1,4 +1,4 @@
-import { showInterfaceHighlight } from "./highlight";
+import { resolveHighlightTarget, showInterfaceHighlight } from "./highlight";
 import { composedParent, readStrictSemantics, normalizeStaticSemanticLabel } from "../../dom/StrictSemantics";
 import { coarsePosition } from "./geometry";
 import type { InterfaceReader, ScreenPolicy, ScreenObservation } from "./types";
@@ -43,7 +43,19 @@ export function walkInterface(visit: (node: Element) => void, signal: AbortSigna
   return !signal.aborted;
 }
 
+function selectedState(element: Element, role: string) {
+  if (!["option", "tab"].includes(role)) return;
+  const value = element.getAttribute("aria-selected");
+  if (value === "true" || value === "false") return value === "true";
+  if (role === "option" && element instanceof HTMLOptionElement) return element.selected;
+}
+
 export const reader: InterfaceReader = {
+  matchesTransition(transition, signal) {
+    const element = resolveHighlightTarget(transition.target, signal, walkInterface);
+    return !!element && !!coarsePosition(element) && (!transition.selected || selectedState(element, transition.target.role) === true) &&
+      (!transition.expanded || element.getAttribute("aria-expanded") === "true");
+  },
   highlight(target, color, signal, onEnd, presentation) { return showInterfaceHighlight(target, color, signal, onEnd, walkInterface, presentation); },
   capture(policy: ScreenPolicy, signal: AbortSignal) {
     const startPath = location.pathname;
@@ -106,7 +118,8 @@ export const reader: InterfaceReader = {
         // Ambiguous instances do not provide state evidence.
         if (observations.has(known.id)) { observations.set(known.id, null); continue; }
         const genericState = ["navigation", "heading", "table", "form", "note", "option", "menu", "dialog"].includes(facts.role);
-        observations.set(known.id, { id: known.id, position, ...(genericState ? {} : { enabled: !facts.disabled }),
+        const selected = selectedState(element, facts.role);
+        observations.set(known.id, { id: known.id, position, ...(selected !== undefined && { selected }), ...(genericState ? {} : { enabled: !facts.disabled }),
           ...(facts.expanded !== undefined && ["menu", "menuitem", "button", "combobox", "textbox", "tab", "link"].includes(facts.role) && { expanded: facts.expanded }),
           ...(["textbox", "combobox", "checkbox", "radio"].includes(facts.role) && { required: facts.required }),
         });

@@ -1,4 +1,4 @@
-import { f as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, c as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-Ca56gvqx.js";
+import { f as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, c as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-eoJ3lbS2.js";
 const sensitive = new SensitiveElementDetector();
 const excluded = [
   "[data-movcues-private]",
@@ -498,7 +498,17 @@ function walkInterface(visit, signal, root = document, start = performance.now()
   }
   return !signal.aborted;
 }
+function selectedState(element, role) {
+  if (!["option", "tab"].includes(role)) return;
+  const value = element.getAttribute("aria-selected");
+  if (value === "true" || value === "false") return value === "true";
+  if (role === "option" && element instanceof HTMLOptionElement) return element.selected;
+}
 const reader = {
+  matchesTransition(transition, signal) {
+    const element = resolveHighlightTarget(transition.target, signal, walkInterface);
+    return !!element && !!coarsePosition(element) && (!transition.selected || selectedState(element, transition.target.role) === true) && (!transition.expanded || element.getAttribute("aria-expanded") === "true");
+  },
   highlight(target, color, signal, onEnd, presentation) {
     return showInterfaceHighlight(target, color, signal, onEnd, walkInterface, presentation);
   },
@@ -564,9 +574,11 @@ ${facts.label}`) ?? [];
           continue;
         }
         const genericState = ["navigation", "heading", "table", "form", "note", "option", "menu", "dialog"].includes(facts.role);
+        const selected = selectedState(element, facts.role);
         observations.set(known.id, {
           id: known.id,
           position,
+          ...selected !== void 0 && { selected },
           ...genericState ? {} : { enabled: !facts.disabled },
           ...facts.expanded !== void 0 && ["menu", "menuitem", "button", "combobox", "textbox", "tab", "link"].includes(facts.role) && { expanded: facts.expanded },
           ...["textbox", "combobox", "checkbox", "radio"].includes(facts.role) && { required: facts.required }
@@ -618,4 +630,4 @@ export {
   readStrictSemantics as r,
   strictSemanticRoute as s
 };
-//# sourceMappingURL=reader-B73gh5fc.js.map
+//# sourceMappingURL=reader-cBJilLpm.js.map

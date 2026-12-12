@@ -31,6 +31,7 @@ export type ScreenObservation = {
         position?: ReturnType<typeof coarsePosition>;
         enabled?: boolean;
         expanded?: boolean;
+        selected?: boolean;
         required?: boolean;
     }[];
 };
@@ -38,6 +39,11 @@ export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "
     parentLabel?: string;
     destination?: string;
     discovered?: boolean;
+};
+export type InterfaceTransition = {
+    target: HighlightTarget;
+    selected?: boolean;
+    expanded?: boolean;
 };
 export type HighlightGrant = {
     page: string;
@@ -47,6 +53,12 @@ export type HighlightGrant = {
     instruction?: string;
     canFollowClick?: boolean;
     observeAfterClick?: boolean;
+    transition?: InterfaceTransition;
+    transitionCandidates?: HighlightTarget[];
+    locationTask?: {
+        id: string;
+        revision: number;
+    };
 };
 export type GuidancePreferences = {
     mode: "highlight" | "cursor_follow" | "anchored";
@@ -73,6 +85,7 @@ export type GuidancePresentationOptions = {
     onTargetClick?: (element: Element, event: MouseEvent) => void;
 };
 export type InterfaceReader = {
+    matchesTransition?(transition: InterfaceTransition, signal: AbortSignal): boolean;
     capture(policy: ScreenPolicy, signal: AbortSignal): ScreenObservation | null;
     highlight?(target: HighlightTarget, color: string, signal: AbortSignal, onEnd: (reason: "dismissed" | "missing") => void, presentation?: GuidancePresentationOptions): boolean;
 };

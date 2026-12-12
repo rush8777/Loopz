@@ -133,6 +133,14 @@ export class ScreenAccess {
     if (policy.revision === this.available?.revision && policy.page === this.available.page && policy.expiresAt > Date.now()) return policy;
   }
 
+  async confirmLocation(task: NonNullable<HighlightGrant["locationTask"]>, actionId: string, identityToken: string | null | undefined, signal: AbortSignal) {
+    const grant = this.grant;
+    if (!grant || this.state !== "enabled" || signal.aborted) return;
+    try { await this.request(grant, grant.anchor, "POST", { event: "located", taskId: task.id, revision: task.revision,
+      actionId, identityToken: identityToken ?? undefined }, false, AbortSignal.any([signal, this.pending.signal, AbortSignal.timeout(5000)]), "/task"); }
+    catch { /* The verified highlight has already been presented. */ }
+  }
+
   reader() {
     return this.loadReader ? this.loadReader()
       : loadSdkBundle(sdkBundleUrl("interface"), () => window.__movcuesInterfaceReader__, "interface reader", { timeoutMs: 4000 });

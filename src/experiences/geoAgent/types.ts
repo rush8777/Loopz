@@ -73,6 +73,7 @@ export type AdaptiveTaskView = {
   screen?: { page: string; revision: string };
   screenConsent?: { consent: string; expiresAt: number } | null;
   refreshRequired?: boolean;
+  needsObservation?: boolean;
 };
 
 export type GuidanceStart = {

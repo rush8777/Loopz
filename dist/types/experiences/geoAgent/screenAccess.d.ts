@@ -36,6 +36,7 @@ export declare class ScreenAccess {
     enable(credential: ScreenCredential, url: string): Promise<void>;
     clear(forget?: boolean, preserveSiteConsent?: boolean): void;
     authorizeHighlight(actionId: string, identityToken: string | null | undefined, signal: AbortSignal): Promise<HighlightGrant | undefined>;
+    confirmLocation(task: NonNullable<HighlightGrant["locationTask"]>, actionId: string, identityToken: string | null | undefined, signal: AbortSignal): Promise<void>;
     reader(): Promise<InterfaceReader | null>;
     dispose(revoke: boolean): void;
     capture(requestId: string, credential: ScreenCredential, sendSignal: AbortSignal): Promise<{

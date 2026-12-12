@@ -99,6 +99,7 @@ export type AdaptiveTaskView = {
         expiresAt: number;
     } | null;
     refreshRequired?: boolean;
+    needsObservation?: boolean;
 };
 export type GuidanceStart = {
     actionId: string;

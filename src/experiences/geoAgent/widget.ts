@@ -1,3 +1,4 @@
+import { waitForTransition } from "./transition";
 import { ScreenAccess, type ScreenAvailability, type SiteScreenConsent } from "./screenAccess";
 import { completedActions } from "./actions";
 import { applyThemeStyles, mountThemePresentation } from "../runtime/ThemeStyles";
@@ -213,6 +214,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private taskKey: string | null;
   private task?: Pick<AdaptiveTaskView, "id" | "revision" | "expiresAt"> & Partial<AdaptiveTaskView>;
   private taskRequest?: AbortController;
+  private transition?: AbortController;
+  private queuedTaskEvent?: "pause" | "cancel";
   private taskExpiry?: number;
   private taskRoute?: string;
   private taskArrival?: string;
@@ -385,6 +388,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
       if (!options.preview && event.key === "Escape" && !event.defaultPrevented) {
         event.preventDefault();
         event.stopPropagation();
+        if (this.highlight) { this.transition?.abort(); this.endHighlight(); }
         this.toggle(false);
       }
     });
@@ -411,7 +415,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private renderScreen() {
     if (this.destroyed) return;
     const state = this.screen.state;
-    if (state !== "enabled" && this.highlight) this.endHighlight();
+    if (state !== "enabled") { this.transition?.abort(); if (this.highlight) this.endHighlight(); }
     const consent = state === "enabled" || !!this.screen.siteConsent;
     const label = consent ? "Turn off screen access" : state === "unavailable" ? "Screen access unavailable" : "Turn on screen access";
     this.screenButton.disabled = this.screenBusy || state === "unavailable" && !consent;
@@ -486,6 +490,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
 
   screenRouteChanged() {
     if (this.task && (this.taskRoute === location.href || this.taskArrival === location.href)) return;
+    this.transition?.abort();
     this.endHighlight(false);
     this.screen.clear(true, true);
     this.screenContextRoute = undefined;
@@ -543,6 +548,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   }
 
   destroy(clearPersistence = false) {
+    this.transition?.abort();
     this.destroyed = true;
     this.endHighlight();
     this.screen.dispose(clearPersistence);
@@ -850,6 +856,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
   }
 
   private clearTask() {
+    this.transition?.abort();
+    this.queuedTaskEvent = undefined;
     if (this.task) this.endHighlight();
     this.taskRequest?.abort();
     window.clearTimeout(this.taskExpiry);
@@ -877,38 +885,38 @@ class GeoAgentWidget implements GeoAgentRuntime {
     void this.updateTask("accept", action, requiresScreen);
   }
 
-  private async updateTask(event: "accept" | "arrive" | "pause" | "resume" | "continue" | "cancel" | "observe",
+  private async updateTask(event: "accept" | "arrive" | "pause" | "resume" | "continue" | "cancel" | "observe" | "extend",
     offer?: AdaptiveTaskAction, requiresScreen = false, observedAction?: string) {
     const taskId = offer?.actionId ?? this.task?.id;
-    if (!taskId || this.destroyed || guidanceLive(this.guidance.state) || this.taskRequest && !this.taskRequest.signal.aborted) return;
+    if (!taskId || this.destroyed || guidanceLive(this.guidance.state)) return;
+    if (this.taskRequest && !this.taskRequest.signal.aborted) {
+      if (event === "cancel" || event === "pause") { this.queuedTaskEvent = event; this.transition?.abort(); this.endHighlight(false); }
+      return;
+    }
+    this.transition?.abort();
     const controller = new AbortController();
     const url = location.href;
     this.taskRequest = controller;
     this.taskArrival = event === "arrive" ? url : undefined;
     this.dismissScreenPrompt();
-    this.endHighlight(event !== "arrive" && event !== "continue" && event !== "observe");
+    this.endHighlight(!["arrive", "continue", "observe", "extend"].includes(event));
+    let extend = false;
     try {
       const session = await this.authenticate();
       if (!session.conversationId) return;
       const identityToken = session.verified ? await this.options.identityToken?.() : undefined;
       const activation = event === "arrive" ? this.targetActivation() : undefined;
       const send = async (revision = this.task?.revision) => {
-        const requestId = observedAction ? crypto.randomUUID() : undefined;
+        const requestId = observedAction || event === "extend" ? crypto.randomUUID() : undefined;
         const capture = requestId ? await this.screen.capture(requestId, { conversationId: session.conversationId!, token: session.token }, controller.signal) : undefined;
-        if (observedAction && !capture) throw new Error("Screen observation unavailable");
+        if (requestId && !capture) throw new Error("Screen observation unavailable");
         const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId!)}/task`, "POST", {
           event, taskId, ...(event !== "accept" && { revision }), ...(activation && { activation }),
-          ...(capture && { screen: capture.snapshot, requestId, actionId: observedAction }), ...(identityToken && { identityToken }),
+          ...(capture && { screen: capture.snapshot, requestId, ...(observedAction && { actionId: observedAction }) }), ...(identityToken && { identityToken }),
         }, controller.signal, false, false, capture?.anchor);
         return await response.json() as AdaptiveTaskView;
       };
       let state = await send();
-      for (const wait of [350, 750]) {
-        if (event !== "observe" || state.status !== "guiding" || state.revision !== this.task?.revision || controller.signal.aborted) break;
-        await new Promise(resolve => setTimeout(resolve, wait));
-        if (controller.signal.aborted || url !== location.href || this.screen.state !== "enabled") return;
-        state = await send();
-      }
       if (controller.signal.aborted || url !== location.href || this.destroyed) return;
       if (event === "arrive" && state.refreshRequired) {
         if (this.task?.id === state.id) this.task = { ...this.task, revision: state.revision };
@@ -930,7 +938,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
             session, task: { id: state.id, revision: state.revision, expiresAt: state.expiresAt },
           }));
         } catch { /* Storage may be unavailable. */ }
-        this.resumeTaskPresentation();
+        extend = state.needsObservation === true && event !== "extend" && this.screen.state === "enabled";
+        if (!this.queuedTaskEvent) this.resumeTaskPresentation();
       }
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -946,7 +955,13 @@ class GeoAgentWidget implements GeoAgentRuntime {
       if (this.taskRequest === controller) {
         this.taskRequest = undefined;
         this.taskArrival = undefined;
-        if (!this.destroyed) { this.renderGuidance(); this.render(); this.updateControls(); }
+        if (!this.destroyed) {
+          this.renderGuidance(); this.render(); this.updateControls();
+          const queued = this.queuedTaskEvent;
+          this.queuedTaskEvent = undefined;
+          if (queued && this.task) void this.updateTask(queued);
+          else if (extend && this.task) void this.updateTask("extend");
+        }
       }
     }
   }
@@ -1002,7 +1017,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     }
     if (this.highlightVisible) {
       const dismiss = button(this.delivery.configuration.guidancePresentation ? "Dismiss guidance" : "Dismiss highlight");
-      dismiss.addEventListener("click", () => this.endHighlight());
+      dismiss.addEventListener("click", () => { this.transition?.abort(); this.endHighlight(); });
       this.guidancePanel.append(dismiss);
     }
     this.guidancePanel.hidden = !this.guidancePanel.childElementCount;
@@ -1068,6 +1083,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.setStatus("Finding the control…");
     this.render();
     const unavailable = () => {
+      if (this.transition && !this.transition.signal.aborted) { this.endHighlight(false); return; }
       if (instruction && location.href !== this.taskRoute) { this.endHighlight(false); return; }
       this.endHighlight();
       this.setStatus("I couldn’t locate that control on this page. It may have moved or become unavailable.");
@@ -1088,24 +1104,32 @@ class GeoAgentWidget implements GeoAgentRuntime {
       }
       const show = () => Boolean(reader?.highlight?.(policy.target, themeColor, controller.signal, reason => {
         if (reason === "missing") unavailable();
-        else this.endHighlight(!instruction || location.href === this.taskRoute);
+        else { this.transition?.abort(); this.endHighlight(!instruction || location.href === this.taskRoute); }
       }, (guidancePresentation || policy.canFollowClick || policy.observeAfterClick) ? { appearance, theme, preferences: guidancePresentation, label: policy.target.label, cursorDesign: guidanceCursor,
         mountFollower: this.options.mountGuidanceFollower, instruction: instruction ?? policy.instruction, dismissOnTargetClick: !instruction,
         ...((policy.canFollowClick || policy.observeAfterClick) && { onTargetClick: (element, event) => {
           if (policy.canFollowClick) this.rememberTargetClick(action.actionId, element, event);
-          else {
-            const revision = this.task?.revision;
-            window.setTimeout(() => {
-              if (!controller.signal.aborted && this.task?.revision === revision && this.screen.state === "enabled") {
-                void this.updateTask("observe", undefined, false, action.actionId);
-              }
-            }, 300);
+          else if (!this.transition && this.task && this.screen.state === "enabled") {
+            const revision = this.task.revision, url = location.href;
+            const watch = this.transition = new AbortController();
+            const check = reader?.matchesTransition;
+            const candidates = check && policy.transitionCandidates?.filter(target => !check({ target }, watch.signal));
+            const condition = check && (policy.transition ? () => check(policy.transition!, watch.signal)
+              : candidates?.length ? () => candidates.some(target => check({ target }, watch.signal)) : undefined);
+            void waitForTransition(watch.signal, condition).then(ready => {
+              if (this.transition === watch) this.transition = undefined;
+              if (watch.signal.aborted || this.task?.revision !== revision || this.screen.state !== "enabled" || url !== location.href) return;
+              if (ready) void this.updateTask("observe", undefined, false, action.actionId);
+              else this.setStatus("I couldn’t verify the expected interface change. Try the highlighted control again.");
+            });
           }
         } }) } : undefined));
       const shown = show() || Boolean(instruction && await this.waitForHighlight(show, controller.signal, policy.expiresAt));
       if (controller.signal.aborted) return;
       if (!shown) { unavailable(); return; }
       this.highlightVisible = true;
+      if (policy.locationTask) void Promise.resolve(this.options.identityToken?.()).then(token =>
+        this.screen.confirmLocation(policy.locationTask!, action.actionId, token, controller.signal)).catch(() => {});
       this.renderGuidance();
       this.setStatus(guidancePresentation ? "Guidance active. Press Escape to dismiss." : "Control highlighted.");
       const expires = window.setTimeout(() => this.endHighlight(), Math.max(0, policy.expiresAt - Date.now()));
@@ -1116,7 +1140,9 @@ class GeoAgentWidget implements GeoAgentRuntime {
         try {
           const renewed = await accept();
           if (!controller.signal.aborted && (!renewed || renewed.page !== policy.page ||
-            renewed.revision !== policy.revision || renewed.instruction !== policy.instruction || renewed.canFollowClick !== policy.canFollowClick ||
+            renewed.revision !== policy.revision || renewed.instruction !== policy.instruction || renewed.canFollowClick !== policy.canFollowClick || renewed.observeAfterClick !== policy.observeAfterClick ||
+            JSON.stringify(renewed.transition) !== JSON.stringify(policy.transition) ||
+            JSON.stringify(renewed.transitionCandidates) !== JSON.stringify(policy.transitionCandidates) ||
             JSON.stringify(renewed.target) !== JSON.stringify(policy.target))) unavailable();
         }
         catch { if (!controller.signal.aborted) unavailable(); }

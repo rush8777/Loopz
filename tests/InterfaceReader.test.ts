@@ -100,3 +100,19 @@ it("discovers only explicitly marked, unique static controls on authorized live 
     { label: "Export report", role: "button", selector: '[data-movcues-target="export-report"]' },
   ]);
 });
+
+it("checks only approved, visible option selection and never exports form values", () => {
+  history.replaceState(null, "", "/projects/example");
+  document.body.innerHTML = `<div role="option" aria-selected="false">Task completed</div>
+    <div role="option" aria-selected="true">Task created</div><input aria-label="Private value" value="never transfer">`;
+  const done = options({ label: "Task completed", role: "option" });
+  const created = options({ label: "Task created", role: "option" });
+  const target = { target: done, selected: true };
+  const signal = new AbortController().signal;
+  expect(reader.matchesTransition?.(target, signal)).toBe(false);
+  expect(reader.capture(policy(done, created), signal)?.elements).toMatchObject([{ id: done.id, selected: false }, { id: created.id, selected: true }]);
+  document.body.firstElementChild!.setAttribute("aria-selected", "true");
+  expect(reader.matchesTransition?.(target, signal)).toBe(true);
+  document.body.firstElementChild!.setAttribute("hidden", "");
+  expect(reader.matchesTransition?.(target, signal)).toBe(false);
+});
