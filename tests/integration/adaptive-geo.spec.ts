@@ -33,19 +33,20 @@ test("automatically restores guidance across navigation and reload with explicit
   }, { timeout: 20000 }).toBe(true);
 
   const interfaces = admin + "/knowledge/interface/pages";
-  async function approve(name: string, route: string, elements: object[] = []) {
+  async function approve(name: string, route: string, elements: object[] = [], discovery = false) {
     const registered = await request.post(interfaces, { headers, data: { name, route, url: siteOrigin + route } });
     expect(registered.status(), await registered.text()).toBe(201);
     const { page: created } = await registered.json();
     const url = `${interfaces}/${created.id}`;
     const { page: { draft } } = await (await request.get(url, { headers })).json();
-    const updated = await request.patch(url, { headers, data: { version: 1, draft: { ...draft, liveEnabled: true, elements } } });
+    const updated = await request.patch(url, { headers, data: { version: 1, draft: { ...draft, liveEnabled: true, ...(discovery && { mode: "live", discoverEnabled: true }), elements } } });
     expect(updated.status(), await updated.text()).toBe(200);
     const approved = await request.post(url + "/approve", { headers, data: { version: 2 } });
     expect(approved.status(), await approved.text()).toBe(200);
   }
 
   await approve("Billing", "/interface-billing");
+  await approve("Discovery", "/interface-fixture/discovery", [], true);
   await approve("Settings", "/interface-settings", [{ id: crypto.randomUUID(), label: "Billing", role: "link",
     category: "Navigation", readable: true, destination: "/interface-billing", selectors: [], description: "" },
     { id: crypto.randomUUID(), label: "Billing tools", role: "link", category: "Navigation", readable: true,
@@ -267,12 +268,41 @@ test("automatically restores guidance across navigation and reload with explicit
   await page.getByRole("button", { name: "Allow for this website" }).click();
   await expect(follower).toContainText("Project filter");
   const workflowCalls = await modelCalls();
+  const interactionAt = Date.now();
   await page.getByRole("combobox", { name: "Project filter" }).click();
   await expect(follower).toContainText("Archived");
   expect(await modelCalls()).toBe(workflowCalls);
+  console.info("Geo workflow transition", { observedHighlightMs: Date.now() - interactionAt, additionalModelCalls: 0 });
   await expect(page.getByRole("option", { name: "Archived" })).toBeVisible();
   if (!(await chat.isVisible())) await open();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(follower).toHaveCount(0);
+  await page.goto(siteOrigin + "/interface-fixture/discovery");
+  await open();
+  await expect(page.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
+  await input.fill("Show me Export report");
+  const discoveryAt = Date.now();
+  const discoveryCalls = await modelCalls();
+  const discoveredMessage = page.waitForRequest(req => req.url().includes("/messages?") && req.method() === "POST");
+  await input.press("Enter");
+  const discovery = (await discoveredMessage).postDataJSON().screen.discovered;
+  expect(discovery).toEqual([{ label: "Export report", role: "button", selector: '[data-movcues-target="export-report"]' }]);
+  await page.getByRole("article").filter({ hasText: "I can show you the control." }).getByRole("button", { name: "Show me where" }).click();
+  await expect(follower).toContainText("Export report");
+  console.info("Geo discovery", { observedHighlightMs: Date.now() - discoveryAt, modelCalls: (await modelCalls()) - discoveryCalls });
+  if (!(await chat.isVisible())) await open();
+  await page.goto(siteOrigin + "/interface-fixture/restricted");
+  await open();
+  await input.fill("Show me Export report");
+  const restrictedMessage = page.waitForRequest(req => req.url().includes("/messages?") && req.method() === "POST");
+  await input.press("Enter");
+  expect((await restrictedMessage).postDataJSON().screen).toBeUndefined();
+  await expect(page.getByRole("log", { name: "Chat messages" }).getByText("I couldn’t verify that control.", { exact: true })).toBeVisible();
+  await expect(follower).toHaveCount(0);
+  await page.goto(siteOrigin + "/interface-fixture/discovery");
+  await open();
+  await expect(page.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
+  await page.getByRole("button", { name: "Turn off screen access" }).click();
   await expect(follower).toHaveCount(0);
   await context.unrouteAll({ behavior: "ignoreErrors" });
 });

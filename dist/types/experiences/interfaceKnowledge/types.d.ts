@@ -4,6 +4,7 @@ export type ScreenPolicy = {
     revision: string;
     page: string;
     mode: "live" | "curated";
+    discovery?: boolean;
     elements: {
         id: string;
         label: string;
@@ -19,6 +20,11 @@ export type ScreenObservation = {
     revision: string;
     capturedAt: number;
     complete?: false;
+    discovered?: {
+        label: string;
+        role: string;
+        selector: string;
+    }[];
     structure?: ("navigation" | "dialog" | "menu" | "form" | "table")[];
     elements: {
         id: string;
@@ -31,6 +37,7 @@ export type ScreenObservation = {
 export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "role" | "selectors" | "container"> & {
     parentLabel?: string;
     destination?: string;
+    discovered?: boolean;
 };
 export type HighlightGrant = {
     page: string;

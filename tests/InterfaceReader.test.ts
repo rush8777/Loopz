@@ -81,3 +81,22 @@ it("sends only independently resolved controls when traversal is incomplete", ()
   const outcome = reader.capture(policy(found, unverified), new AbortController().signal);
   expect(outcome).toMatchObject({ complete: false, elements: [{ id: found.id, position: "top-left" }] });
 });
+
+
+it("discovers only explicitly marked, unique static controls on authorized live pages", () => {
+  history.replaceState(null, "", "/projects/example");
+  document.body.innerHTML = `
+    <button data-movcues-readable="true" data-movcues-name="Export report" data-movcues-target="export-report">Export</button>
+    <button data-movcues-target="unmarked">Unmarked</button>
+    <div data-private><button data-movcues-readable="true" data-movcues-name="Private report" data-movcues-target="private-report">Private</button></div>
+    <button data-movcues-readable="true" data-movcues-name="Duplicate" data-movcues-target="duplicate">Duplicate</button>
+    <button data-movcues-readable="true" data-movcues-name="Duplicate" data-movcues-target="duplicate">Duplicate</button>
+    <input type="password" data-movcues-readable="true" data-movcues-name="Sign in" data-movcues-target="sign-in" value="private-value">
+  `;
+  const signal = new AbortController().signal;
+  expect(reader.capture(policy(), signal)?.discovered).toBeUndefined();
+  expect(reader.capture({ ...policy(), discovery: true, mode: "curated" }, signal)?.discovered).toBeUndefined();
+  expect(reader.capture({ ...policy(), discovery: true }, signal)?.discovered).toEqual([
+    { label: "Export report", role: "button", selector: '[data-movcues-target="export-report"]' },
+  ]);
+});

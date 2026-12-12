@@ -1,18 +1,18 @@
 import type { CursorFollowerDesign, MountGuidanceFollower } from "../runtime/CursorFollowRenderer";
 import type { SiteThemeTokens } from "../../themes/types";
 export type ScreenPolicy = {
-  revision: string; page: string; mode: "live" | "curated"; elements: {
+  revision: string; page: string; mode: "live" | "curated"; discovery?: boolean; elements: {
     id: string; label: string; role: string; selectors: string[]; container?: string;
   }[];
 };
 import type { coarsePosition } from "./geometry";
 
 export type ScreenObservation = {
-  schemaVersion: 1; page: string; revision: string; capturedAt: number; complete?: false; structure?: ("navigation" | "dialog" | "menu" | "form" | "table")[]; elements: {
+  schemaVersion: 1; page: string; revision: string; capturedAt: number; complete?: false; discovered?: {label: string; role: string; selector: string}[]; structure?: ("navigation" | "dialog" | "menu" | "form" | "table")[]; elements: {
     id: string; position?: ReturnType<typeof coarsePosition>; enabled?: boolean; expanded?: boolean; required?: boolean;
   }[];
 };
-export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "role" | "selectors" | "container"> & { parentLabel?: string; destination?: string };
+export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "role" | "selectors" | "container"> & { parentLabel?: string; destination?: string; discovered?: boolean };
 export type HighlightGrant = { page: string; revision: string; target: HighlightTarget; expiresAt: number; instruction?: string; canFollowClick?: boolean; observeAfterClick?: boolean };
 export type GuidancePreferences = {
   mode: "highlight" | "cursor_follow" | "anchored";

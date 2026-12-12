@@ -1,5 +1,5 @@
 import { showInterfaceHighlight } from "./highlight";
-import { composedParent, readStrictSemantics } from "../../dom/StrictSemantics";
+import { composedParent, readStrictSemantics, normalizeStaticSemanticLabel } from "../../dom/StrictSemantics";
 import { coarsePosition } from "./geometry";
 import type { InterfaceReader, ScreenPolicy, ScreenObservation } from "./types";
 
@@ -55,6 +55,8 @@ export const reader: InterfaceReader = {
       allowed.set(key, [...(allowed.get(key) ?? []), element]);
     }
     const structure = new Set<NonNullable<ScreenObservation["structure"]>[number]>();
+    const discovered: NonNullable<ScreenObservation["discovered"]> = [];
+    const discoveryRoles = new Set(["button","link","tab","menuitem","combobox","textbox","checkbox","radio","switch","option"]);
     const observations = new Map<string, ScreenObservation["elements"][number] | null>();
     const resolved = new Map<string, Element>();
     const directlyFound = new Set<Element>();
@@ -83,6 +85,16 @@ export const reader: InterfaceReader = {
           break;
         }
       }
+      if (policy.mode === "live" && policy.discovery && discovered.length < 12 && discoveryRoles.has(facts.role) &&
+        element.getAttribute("data-movcues-readable") === "true" && !facts.disabled && !directlyFound.has(element)) {
+        const label = normalizeStaticSemanticLabel(element.getAttribute("data-movcues-name"));
+        const selector = `[data-movcues-target="${element.getAttribute("data-movcues-target")}"]`;
+        if (label && label.length <= 64 && locator.test(selector) && element.hasAttribute("data-movcues-target") &&
+          document.querySelectorAll(selector).length === 1 && document.querySelector(selector) === element &&
+          !policy.elements.some(known => known.selectors.includes(selector) || known.label === label && known.role === facts.role) && coarsePosition(element)) {
+          discovered.push({ label, selector, role: facts.role });
+        }
+      }
       if (!facts.label) return;
       const position = coarsePosition(element);
       if (!position) return;
@@ -108,8 +120,8 @@ export const reader: InterfaceReader = {
     if (signal.aborted || startPath !== location.pathname) return null;
     const elements = [...observations.values()].filter((value): value is NonNullable<typeof value> =>
       !!value && (complete || resolved.has(value.id))).slice(0, 32);
-    if (!complete && !elements.length && !structure.size) return null;
+    if (!complete && !elements.length && !structure.size && !discovered.length) return null;
     return { schemaVersion: 1, page: policy.page, revision: policy.revision, capturedAt: Date.now(), elements,
-      ...(!complete && { complete: false as const }), ...(structure.size && { structure: [...structure] }) };
+      ...(discovered.length && { discovered }), ...(!complete && { complete: false as const }), ...(structure.size && { structure: [...structure] }) };
   },
 };

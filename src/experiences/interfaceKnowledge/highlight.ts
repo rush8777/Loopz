@@ -11,6 +11,8 @@ export function resolveHighlightTarget(target: HighlightTarget, signal: AbortSig
   const names = new Set([target.label]);
   const parents = new Set(target.parentLabel ? [target.parentLabel] : []);
   function matches(element: Element) {
+    if (target.discovered && (element.getAttribute("data-movcues-readable") !== "true" ||
+      !element.hasAttribute("data-movcues-name"))) return false;
     const facts = readStrictSemantics(element, names, true);
     if (!facts || facts.disabled || facts.role !== target.role || facts.label !== target.label ||
       target.container && target.container !== facts.container) return false;
@@ -32,6 +34,7 @@ export function resolveHighlightTarget(target: HighlightTarget, signal: AbortSig
     if (elements.length === 1) exact.add(elements[0]);
   }
   if (exact.size) return exact.size === 1 ? [...exact][0] : null;
+  if (target.discovered) return null;
   const matchesByMeaning: Element[] = [];
   const complete = walkInterface(element => {
     if (matchesByMeaning.length < 2 && matches(element)) matchesByMeaning.push(element);

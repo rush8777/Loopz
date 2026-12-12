@@ -483,6 +483,7 @@
     const parents = new Set(target.parentLabel ? [target.parentLabel] : []);
     function matches(element) {
       var _a;
+      if (target.discovered && (element.getAttribute("data-movcues-readable") !== "true" || !element.hasAttribute("data-movcues-name"))) return false;
       const facts = readStrictSemantics(element, names, true);
       if (!facts || facts.disabled || facts.role !== target.role || facts.label !== target.label || target.container && target.container !== facts.container) return false;
       if (target.destination) {
@@ -503,6 +504,7 @@
       if (elements.length === 1) exact.add(elements[0]);
     }
     if (exact.size) return exact.size === 1 ? [...exact][0] : null;
+    if (target.discovered) return null;
     const matchesByMeaning = [];
     const complete = walkInterface2((element) => {
       if (matchesByMeaning.length < 2 && matches(element)) matchesByMeaning.push(element);
@@ -578,6 +580,8 @@ ${element.label}`;
         allowed.set(key, [...allowed.get(key) ?? [], element]);
       }
       const structure = /* @__PURE__ */ new Set();
+      const discovered = [];
+      const discoveryRoles = /* @__PURE__ */ new Set(["button", "link", "tab", "menuitem", "combobox", "textbox", "checkbox", "radio", "switch", "option"]);
       const observations = /* @__PURE__ */ new Map();
       const resolved = /* @__PURE__ */ new Map();
       const directlyFound = /* @__PURE__ */ new Set();
@@ -604,6 +608,13 @@ ${element.label}`;
             if (scope.getAttribute("data-movcues-readable") !== "true") continue;
             structure.add(facts.role);
             break;
+          }
+        }
+        if (policy.mode === "live" && policy.discovery && discovered.length < 12 && discoveryRoles.has(facts.role) && element.getAttribute("data-movcues-readable") === "true" && !facts.disabled && !directlyFound.has(element)) {
+          const label = normalizeStaticSemanticLabel(element.getAttribute("data-movcues-name"));
+          const selector = `[data-movcues-target="${element.getAttribute("data-movcues-target")}"]`;
+          if (label && label.length <= 64 && locator.test(selector) && element.hasAttribute("data-movcues-target") && document.querySelectorAll(selector).length === 1 && document.querySelector(selector) === element && !policy.elements.some((known) => known.selectors.includes(selector) || known.label === label && known.role === facts.role) && coarsePosition(element)) {
+            discovered.push({ label, selector, role: facts.role });
           }
         }
         if (!facts.label) return;
@@ -638,13 +649,14 @@ ${facts.label}`) ?? [];
       }, signal, document, start);
       if (signal.aborted || startPath !== location.pathname) return null;
       const elements = [...observations.values()].filter((value) => !!value && (complete || resolved.has(value.id))).slice(0, 32);
-      if (!complete && !elements.length && !structure.size) return null;
+      if (!complete && !elements.length && !structure.size && !discovered.length) return null;
       return {
         schemaVersion: 1,
         page: policy.page,
         revision: policy.revision,
         capturedAt: Date.now(),
         elements,
+        ...discovered.length && { discovered },
         ...!complete && { complete: false },
         ...structure.size && { structure: [...structure] }
       };
