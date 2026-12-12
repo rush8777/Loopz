@@ -39,6 +39,7 @@ export type HighlightGrant = {
     expiresAt: number;
     instruction?: string;
     canFollowClick?: boolean;
+    observeAfterClick?: boolean;
 };
 export type GuidancePreferences = {
     mode: "highlight" | "cursor_follow" | "anchored";

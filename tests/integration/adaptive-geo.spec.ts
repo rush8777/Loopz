@@ -52,7 +52,11 @@ test("automatically restores guidance across navigation and reload with explicit
       selectors: ['[data-testid="billing-tools"]'], description: "" }]);
   await approve("Dashboard", "/interface-fixture/example", [{ id: crypto.randomUUID(), label: "Workspace settings", role: "link",
     category: "Navigation", readable: true, destination: "/interface-settings", selectors: ['[data-testid="workspace-settings"]'], description: "" },
-    { id: crypto.randomUUID(), label: "Create project", role: "button", category: "Controls", readable: true, selectors: [], description: "" }]);
+    { id: crypto.randomUUID(), label: "Create project", role: "button", category: "Controls", readable: true, selectors: [], description: "" },
+    { id: crypto.randomUUID(), label: "Project filter", role: "combobox", category: "Forms", readable: true,
+      selectors: ['[data-testid="project-filter"]'], description: "Opens the Archived option." },
+    { id: crypto.randomUUID(), label: "Archived", role: "option", category: "Controls", readable: true,
+      selectors: [], description: "" }]);
 
   const cursor = await request.post(admin + "/experiences", { headers, data: {
     kind: "widget", widgetType: "cursor_follow", name: "Guidance widget", builderMode: "grapesjs",
@@ -256,6 +260,19 @@ test("automatically restores guidance across navigation and reload with explicit
   await page.getByRole("button", { name: "Allow for this website" }).click();
   await expect(follower).toContainText("Create project");
   await page.getByRole("button", { name: "Turn off screen access" }).click();
+  await expect(follower).toHaveCount(0);
+  await input.fill("Guide me through the project filter and Archived option");
+  await input.press("Enter");
+  await start.last().click();
+  await page.getByRole("button", { name: "Allow for this website" }).click();
+  await expect(follower).toContainText("Project filter");
+  const workflowCalls = await modelCalls();
+  await page.getByRole("combobox", { name: "Project filter" }).click();
+  await expect(follower).toContainText("Archived");
+  expect(await modelCalls()).toBe(workflowCalls);
+  await expect(page.getByRole("option", { name: "Archived" })).toBeVisible();
+  if (!(await chat.isVisible())) await open();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(follower).toHaveCount(0);
   await context.unrouteAll({ behavior: "ignoreErrors" });
 });

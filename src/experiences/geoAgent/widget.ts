@@ -877,8 +877,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
     void this.updateTask("accept", action, requiresScreen);
   }
 
-  private async updateTask(event: "accept" | "arrive" | "pause" | "resume" | "continue" | "cancel",
-    offer?: AdaptiveTaskAction, requiresScreen = false) {
+  private async updateTask(event: "accept" | "arrive" | "pause" | "resume" | "continue" | "cancel" | "observe",
+    offer?: AdaptiveTaskAction, requiresScreen = false, observedAction?: string) {
     const taskId = offer?.actionId ?? this.task?.id;
     if (!taskId || this.destroyed || guidanceLive(this.guidance.state) || this.taskRequest && !this.taskRequest.signal.aborted) return;
     const controller = new AbortController();
@@ -886,19 +886,29 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.taskRequest = controller;
     this.taskArrival = event === "arrive" ? url : undefined;
     this.dismissScreenPrompt();
-    this.endHighlight(event !== "arrive" && event !== "continue");
+    this.endHighlight(event !== "arrive" && event !== "continue" && event !== "observe");
     try {
       const session = await this.authenticate();
       if (!session.conversationId) return;
       const identityToken = session.verified ? await this.options.identityToken?.() : undefined;
       const activation = event === "arrive" ? this.targetActivation() : undefined;
       const send = async (revision = this.task?.revision) => {
+        const requestId = observedAction ? crypto.randomUUID() : undefined;
+        const capture = requestId ? await this.screen.capture(requestId, { conversationId: session.conversationId!, token: session.token }, controller.signal) : undefined;
+        if (observedAction && !capture) throw new Error("Screen observation unavailable");
         const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId!)}/task`, "POST", {
-          event, taskId, ...(event !== "accept" && { revision }), ...(activation && { activation }), ...(identityToken && { identityToken }),
-        }, controller.signal);
+          event, taskId, ...(event !== "accept" && { revision }), ...(activation && { activation }),
+          ...(capture && { screen: capture.snapshot, requestId, actionId: observedAction }), ...(identityToken && { identityToken }),
+        }, controller.signal, false, false, capture?.anchor);
         return await response.json() as AdaptiveTaskView;
       };
       let state = await send();
+      for (const wait of [350, 750]) {
+        if (event !== "observe" || state.status !== "guiding" || state.revision !== this.task?.revision || controller.signal.aborted) break;
+        await new Promise(resolve => setTimeout(resolve, wait));
+        if (controller.signal.aborted || url !== location.href || this.screen.state !== "enabled") return;
+        state = await send();
+      }
       if (controller.signal.aborted || url !== location.href || this.destroyed) return;
       if (event === "arrive" && state.refreshRequired) {
         if (this.task?.id === state.id) this.task = { ...this.task, revision: state.revision };
@@ -929,6 +939,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
         } else {
           if (error instanceof GeoRequestError && (error.status === 404 || error.status === 401)) this.clearTask();
           this.setStatus("Couldn’t continue guidance on this page.");
+          if (event === "observe") this.resumeTaskPresentation();
         }
       }
     } finally {
@@ -1078,9 +1089,19 @@ class GeoAgentWidget implements GeoAgentRuntime {
       const show = () => Boolean(reader?.highlight?.(policy.target, themeColor, controller.signal, reason => {
         if (reason === "missing") unavailable();
         else this.endHighlight(!instruction || location.href === this.taskRoute);
-      }, (guidancePresentation || policy.canFollowClick) ? { appearance, theme, preferences: guidancePresentation, label: policy.target.label, cursorDesign: guidanceCursor,
+      }, (guidancePresentation || policy.canFollowClick || policy.observeAfterClick) ? { appearance, theme, preferences: guidancePresentation, label: policy.target.label, cursorDesign: guidanceCursor,
         mountFollower: this.options.mountGuidanceFollower, instruction: instruction ?? policy.instruction, dismissOnTargetClick: !instruction,
-        ...(policy.canFollowClick && { onTargetClick: (element, event) => this.rememberTargetClick(action.actionId, element, event) }) } : undefined));
+        ...((policy.canFollowClick || policy.observeAfterClick) && { onTargetClick: (element, event) => {
+          if (policy.canFollowClick) this.rememberTargetClick(action.actionId, element, event);
+          else {
+            const revision = this.task?.revision;
+            window.setTimeout(() => {
+              if (!controller.signal.aborted && this.task?.revision === revision && this.screen.state === "enabled") {
+                void this.updateTask("observe", undefined, false, action.actionId);
+              }
+            }, 300);
+          }
+        } }) } : undefined));
       const shown = show() || Boolean(instruction && await this.waitForHighlight(show, controller.signal, policy.expiresAt));
       if (controller.signal.aborted) return;
       if (!shown) { unavailable(); return; }

@@ -1606,8 +1606,8 @@ input:focus-visible{outline-offset:-2px}
       }
       void this.updateTask("accept", action, requiresScreen);
     }
-    async updateTask(event, offer, requiresScreen = false) {
-      var _a, _b, _c, _e;
+    async updateTask(event, offer, requiresScreen = false, observedAction) {
+      var _a, _b, _c, _e, _f;
       const taskId = (offer == null ? void 0 : offer.actionId) ?? ((_a = this.task) == null ? void 0 : _a.id);
       if (!taskId || this.destroyed || guidanceLive(this.guidance.state) || this.taskRequest && !this.taskRequest.signal.aborted) return;
       const controller = new AbortController();
@@ -1615,26 +1615,36 @@ input:focus-visible{outline-offset:-2px}
       this.taskRequest = controller;
       this.taskArrival = event === "arrive" ? url : void 0;
       this.dismissScreenPrompt();
-      this.endHighlight(event !== "arrive" && event !== "continue");
+      this.endHighlight(event !== "arrive" && event !== "continue" && event !== "observe");
       try {
         const session = await this.authenticate();
         if (!session.conversationId) return;
         const identityToken = session.verified ? await ((_c = (_b = this.options).identityToken) == null ? void 0 : _c.call(_b)) : void 0;
         const activation = event === "arrive" ? this.targetActivation() : void 0;
         const send = async (revision = ((_d) => (_d = this.task) == null ? void 0 : _d.revision)()) => {
+          const requestId = observedAction ? crypto.randomUUID() : void 0;
+          const capture = requestId ? await this.screen.capture(requestId, { conversationId: session.conversationId, token: session.token }, controller.signal) : void 0;
+          if (observedAction && !capture) throw new Error("Screen observation unavailable");
           const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId)}/task`, "POST", {
             event,
             taskId,
             ...event !== "accept" && { revision },
             ...activation && { activation },
+            ...capture && { screen: capture.snapshot, requestId, actionId: observedAction },
             ...identityToken && { identityToken }
-          }, controller.signal);
+          }, controller.signal, false, false, capture == null ? void 0 : capture.anchor);
           return await response.json();
         };
         let state = await send();
+        for (const wait of [350, 750]) {
+          if (event !== "observe" || state.status !== "guiding" || state.revision !== ((_e = this.task) == null ? void 0 : _e.revision) || controller.signal.aborted) break;
+          await new Promise((resolve) => setTimeout(resolve, wait));
+          if (controller.signal.aborted || url !== location.href || this.screen.state !== "enabled") return;
+          state = await send();
+        }
         if (controller.signal.aborted || url !== location.href || this.destroyed) return;
         if (event === "arrive" && state.refreshRequired) {
-          if (((_e = this.task) == null ? void 0 : _e.id) === state.id) this.task = { ...this.task, revision: state.revision };
+          if (((_f = this.task) == null ? void 0 : _f.id) === state.id) this.task = { ...this.task, revision: state.revision };
           state = await send(state.revision);
           if (controller.signal.aborted || url !== location.href || this.destroyed) return;
           if (state.refreshRequired) throw new Error("Task changed during navigation");
@@ -1664,6 +1674,7 @@ input:focus-visible{outline-offset:-2px}
           } else {
             if (error instanceof GeoRequestError && (error.status === 404 || error.status === 401)) this.clearTask();
             this.setStatus("Couldn’t continue guidance on this page.");
+            if (event === "observe") this.resumeTaskPresentation();
           }
         }
       } finally {
@@ -1846,7 +1857,7 @@ input:focus-visible{outline-offset:-2px}
           return Boolean((_a2 = reader == null ? void 0 : reader.highlight) == null ? void 0 : _a2.call(reader, policy.target, themeColor, controller.signal, (reason) => {
             if (reason === "missing") unavailable();
             else this.endHighlight(!instruction || location.href === this.taskRoute);
-          }, guidancePresentation || policy.canFollowClick ? {
+          }, guidancePresentation || policy.canFollowClick || policy.observeAfterClick ? {
             appearance,
             theme,
             preferences: guidancePresentation,
@@ -1855,7 +1866,19 @@ input:focus-visible{outline-offset:-2px}
             mountFollower: this.options.mountGuidanceFollower,
             instruction: instruction ?? policy.instruction,
             dismissOnTargetClick: !instruction,
-            ...policy.canFollowClick && { onTargetClick: (element, event) => this.rememberTargetClick(action.actionId, element, event) }
+            ...(policy.canFollowClick || policy.observeAfterClick) && { onTargetClick: (element, event) => {
+              var _a3;
+              if (policy.canFollowClick) this.rememberTargetClick(action.actionId, element, event);
+              else {
+                const revision = (_a3 = this.task) == null ? void 0 : _a3.revision;
+                window.setTimeout(() => {
+                  var _a4;
+                  if (!controller.signal.aborted && ((_a4 = this.task) == null ? void 0 : _a4.revision) === revision && this.screen.state === "enabled") {
+                    void this.updateTask("observe", void 0, false, action.actionId);
+                  }
+                }, 300);
+              }
+            } }
           } : void 0));
         };
         const shown = show() || Boolean(instruction && await this.waitForHighlight(show, controller.signal, policy.expiresAt));
