@@ -1078,9 +1078,9 @@ class GeoAgentWidget implements GeoAgentRuntime {
       const show = () => Boolean(reader?.highlight?.(policy.target, themeColor, controller.signal, reason => {
         if (reason === "missing") unavailable();
         else this.endHighlight(!instruction || location.href === this.taskRoute);
-      }, (guidancePresentation || policy.canFollowClick) && { appearance, theme, preferences: guidancePresentation, label: policy.target.label, cursorDesign: guidanceCursor,
+      }, (guidancePresentation || policy.canFollowClick) ? { appearance, theme, preferences: guidancePresentation, label: policy.target.label, cursorDesign: guidanceCursor,
         mountFollower: this.options.mountGuidanceFollower, instruction: instruction ?? policy.instruction, dismissOnTargetClick: !instruction,
-        ...(policy.canFollowClick && { onTargetClick: (element, event) => this.rememberTargetClick(action.actionId, element, event) }) }));
+        ...(policy.canFollowClick && { onTargetClick: (element, event) => this.rememberTargetClick(action.actionId, element, event) }) } : undefined));
       const shown = show() || Boolean(instruction && await this.waitForHighlight(show, controller.signal, policy.expiresAt));
       if (controller.signal.aborted) return;
       if (!shown) { unavailable(); return; }

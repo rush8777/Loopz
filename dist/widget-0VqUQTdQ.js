@@ -1,4 +1,4 @@
-import { l as loadSdkBundle, a as sdkBundleUrl, b as localEntry, i as isGuideDefinition, d as canRestoreGuidance, e as applyThemeStyles, m as mountThemePresentation } from "./module-BDbtj3yA.js";
+import { l as loadSdkBundle, a as sdkBundleUrl, b as localEntry, i as isGuideDefinition, d as canRestoreGuidance, e as applyThemeStyles, m as mountThemePresentation } from "./module-7XW__3DV.js";
 const revoked = () => new DOMException("Screen access ended", "AbortError");
 class ScreenAccess {
   constructor(base, onChange, loadReader) {
@@ -1647,7 +1647,7 @@ class GeoAgentWidget {
         return Boolean((_a2 = reader == null ? void 0 : reader.highlight) == null ? void 0 : _a2.call(reader, policy.target, themeColor, controller.signal, (reason) => {
           if (reason === "missing") unavailable();
           else this.endHighlight(!instruction || location.href === this.taskRoute);
-        }, (guidancePresentation || policy.canFollowClick) && {
+        }, guidancePresentation || policy.canFollowClick ? {
           appearance,
           theme,
           preferences: guidancePresentation,
@@ -1657,7 +1657,7 @@ class GeoAgentWidget {
           instruction: instruction ?? policy.instruction,
           dismissOnTargetClick: !instruction,
           ...policy.canFollowClick && { onTargetClick: (element, event) => this.rememberTargetClick(action.actionId, element, event) }
-        }));
+        } : void 0));
       };
       const shown = show() || Boolean(instruction && await this.waitForHighlight(show, controller.signal, policy.expiresAt));
       if (controller.signal.aborted) return;
@@ -1830,4 +1830,4 @@ export {
   createGeoGuidance,
   mountGeoAgent
 };
-//# sourceMappingURL=widget-CO6poaXc.js.map
+//# sourceMappingURL=widget-0VqUQTdQ.js.map

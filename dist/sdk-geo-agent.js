@@ -1846,7 +1846,7 @@ input:focus-visible{outline-offset:-2px}
           return Boolean((_a2 = reader == null ? void 0 : reader.highlight) == null ? void 0 : _a2.call(reader, policy.target, themeColor, controller.signal, (reason) => {
             if (reason === "missing") unavailable();
             else this.endHighlight(!instruction || location.href === this.taskRoute);
-          }, (guidancePresentation || policy.canFollowClick) && {
+          }, guidancePresentation || policy.canFollowClick ? {
             appearance,
             theme,
             preferences: guidancePresentation,
@@ -1856,7 +1856,7 @@ input:focus-visible{outline-offset:-2px}
             instruction: instruction ?? policy.instruction,
             dismissOnTargetClick: !instruction,
             ...policy.canFollowClick && { onTargetClick: (element, event) => this.rememberTargetClick(action.actionId, element, event) }
-          }));
+          } : void 0));
         };
         const shown = show() || Boolean(instruction && await this.waitForHighlight(show, controller.signal, policy.expiresAt));
         if (controller.signal.aborted) return;
