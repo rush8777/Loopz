@@ -36,6 +36,40 @@
       autocapture: { click: false, scroll: false, rageClick: false },
     });
   }
+  if (location.pathname === "/interface-fixture/entry") sessionStorage.setItem("geo-unified-journey", "true");
+  if (sessionStorage.getItem("geo-unified-journey") === "true" && ["/interface-fixture/entry", "/interface-settings"].includes(location.pathname)) {
+    const automation = document.createElement("a");
+    automation.href = "/interface-fixture/automation"; automation.textContent = "Automation";
+    automation.setAttribute("data-testid", "automation-link");
+    automation.hidden = location.pathname !== "/interface-settings";
+    document.querySelector("nav").append(automation);
+    if (automation.hidden) document.querySelector('[data-testid="workspace-settings"]').addEventListener("click", event => {
+      event.preventDefault(); history.pushState({}, "", "/interface-settings"); automation.hidden = false;
+    });
+  }
+  if (location.pathname === "/interface-fixture/automation") {
+    const panel = document.createElement("section");
+    panel.innerHTML = `<button data-testid="trigger-selector" role="combobox" aria-label="Select a trigger" aria-expanded="false">Select a trigger</button>
+      <div id="trigger-options" role="listbox" hidden><button role="option" data-testid="task-created" aria-selected="false">Task created</button>
+      <button role="option" data-testid="task-completed" aria-selected="false">Task completed</button></div>
+      <button data-testid="email-settings" hidden>Configure email</button><button data-testid="review-automation" hidden>Review automation</button>
+      <button data-testid="review-ready" hidden>Review ready</button>`;
+    document.querySelector("main").prepend(panel);
+    const trigger = panel.querySelector('[data-testid="trigger-selector"]');
+    const options = panel.querySelector('#trigger-options');
+    trigger.addEventListener("click", () => {
+      const expanded = trigger.getAttribute("aria-expanded") === "true";
+      trigger.setAttribute("aria-expanded", String(!expanded));
+      if (expanded) options.hidden = true;
+      else setTimeout(() => { if (trigger.getAttribute("aria-expanded") === "true") options.hidden = false; }, Number(new URL(location.href).searchParams.get("delay") ?? 0));
+    });
+    for (const option of options.children) option.addEventListener("click", () => {
+      for (const sibling of options.children) sibling.setAttribute("aria-selected", String(sibling === option));
+      panel.querySelector('[data-testid="email-settings"]').hidden = option.dataset.testid !== "task-completed";
+    });
+    panel.querySelector('[data-testid="email-settings"]').addEventListener("click", () => panel.querySelector('[data-testid="review-automation"]').hidden = false);
+    panel.querySelector('[data-testid="review-automation"]').addEventListener("click", () => panel.querySelector('[data-testid="review-ready"]').hidden = false);
+  }
   const large = document.querySelector("#large-fixture");
   for (let index = 0; index < Number(new URL(location.href).searchParams.get("nodes") ?? 0); index++) {
     large.append(document.createElement("span"));
