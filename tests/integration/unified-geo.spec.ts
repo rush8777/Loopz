@@ -89,6 +89,13 @@ test("one canonical lifecycle for a location, incremental trigger selection and 
   const incremental = await ask("Help me select a trigger for task completion");
   await expect(follower).toContainText("Select a trigger");
   await expect(dock).toBeVisible();
+  for (const label of ["Pause guidance", "Cancel task"]) {
+    const control = dock.getByRole("button", { name: label, exact: true });
+    await expect(control).toHaveText("");
+    await expect(control).toHaveAttribute("title", label);
+    await expect(control.locator("svg")).toHaveCount(1);
+  }
+  expect((await dock.boundingBox())!.width).toBeLessThan(210);
   await expect(dock.getByRole("button", { name: "Continue", exact: true })).toHaveCount(0);
   await expect(dock.getByRole("button", { name: "Check progress" })).toHaveCount(0);
   expect(await calls()).toBe(incremental.prior + 1);

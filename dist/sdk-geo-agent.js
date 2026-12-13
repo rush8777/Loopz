@@ -762,8 +762,8 @@
     return new GeoGuidance(apiBase, siteId, runtime2);
   }
   const styles = `
-.geo-dock{position:fixed;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:9px;max-width:calc(100vw - 24px);width:max-content;padding:7px 10px;border-radius:16px;background:var(--bg);color:var(--ink);border:1px solid var(--border);box-shadow:0 6px 24px #11182722;pointer-events:auto;font:13px/1.35 system-ui,sans-serif;z-index:2}
-.geo-dock[hidden]{display:none}.geo-dock-mark{display:grid;place-items:center;flex:none;background:var(--brand);color:var(--on-brand);width:26px;height:26px;border-radius:50%;font-weight:700}.geo-dock-status{min-width:0;max-width:280px;overflow-wrap:anywhere}.geo-dock-actions{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}.geo-dock button{font-size:12px;min-height:28px;padding:4px 8px;border-radius:9px}.geo-dock[data-state="working"] .geo-dock-mark{animation:geo-dock-pulse 1.3s ease-in-out infinite}@keyframes geo-dock-pulse{50%{opacity:.55}}@media(prefers-reduced-motion:reduce){.geo-dock-mark{animation:none!important}}@media(max-width:480px){.geo-dock{bottom:max(76px,calc(env(safe-area-inset-bottom) + 60px));gap:6px}.geo-dock-status{max-width:46vw}}
+.geo-dock{position:fixed;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;max-width:calc(100vw - 24px);width:max-content;padding:4px 6px;border-radius:22px;background:var(--bg);color:var(--ink);border:1px solid var(--border);box-shadow:0 6px 24px #11182722;pointer-events:auto;font:13px/1.35 system-ui,sans-serif;z-index:2}
+.geo-dock[hidden]{display:none}.geo-dock-mark{display:grid;place-items:center;flex:none;background:var(--brand);color:var(--on-brand);width:24px;height:24px;border-radius:50%;font-weight:700}.geo-dock-status{min-width:0;max-width:170px;overflow-wrap:anywhere;font-size:12px}.geo-dock-actions{display:flex;flex:none;gap:1px;align-items:center}.geo-dock button{display:grid;place-items:center;flex:none;width:28px;height:28px;min-height:28px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted)}.geo-dock button svg{width:16px;height:16px}.geo-dock button:hover{background:var(--surface);color:var(--ink)}.geo-dock[data-state="working"] .geo-dock-mark{animation:geo-dock-pulse 1.3s ease-in-out infinite}@keyframes geo-dock-pulse{50%{opacity:.55}}@media(prefers-reduced-motion:reduce){.geo-dock-mark{animation:none!important}}@media(max-width:480px){.geo-dock{bottom:max(76px,calc(env(safe-area-inset-bottom) + 60px));gap:4px}.geo-dock-status{max-width:min(170px,42vw)}.geo-dock button{width:32px;height:32px}}
 
 :host{all:initial;position:fixed;bottom:max(16px,env(safe-area-inset-bottom));right:16px;display:grid;justify-items:end;pointer-events:none;z-index:2147481000;color-scheme:light;font:14px/1.45 system-ui,sans-serif;--bg:#fff;--ink:#18181b;--muted:#55555f;--border:#e4e4e7;--surface:#f4f4f5;color:var(--ink)}
 :host([data-movcues-themed]){--bg:var(--movcues-bg);--ink:var(--movcues-fg);--muted:var(--movcues-muted);--border:var(--movcues-border);--surface:var(--movcues-surface);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body)}
@@ -856,6 +856,11 @@ input:focus-visible{outline-offset:-2px}
     pointer: "m4 4 7.07 17a.5.5 0 0 0 .92 0l2.05-5.02a2 2 0 0 1 1.09-1.09l5.02-2.05a.5.5 0 0 0 0-.92L4 4z",
     pointerOff: "M3 3l18 18M4 4l7.07 17a.5.5 0 0 0 .92 0l2.05-5.02a2 2 0 0 1 1.09-1.09M17.5 14l2.65-1.08a.5.5 0 0 0 0-.92L4 4",
     collapse: "M5 12h14",
+    pause: "M9 5v14M15 5v14",
+    play: "M8 5l12 7-12 7Z",
+    confirm: "m5 12 4 4L19 6",
+    retry: "M20 7v5h-5M20 12a8 8 0 1 0-2.3 5.7",
+    cancel: "m6 6 12 12M18 6 6 18",
     send: "M3.714 3.048a.498.498 0 0 0-.683.627l2.843 7.627a2 2 0 0 1 0 1.396l-2.842 7.627a.498.498 0 0 0 .682.627l18-8.5a.5.5 0 0 0 0-.904zM6 12h16",
     helpful: "M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88ZM7 10v12",
     unhelpful: "M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88ZM17 14V2"
@@ -1872,13 +1877,13 @@ input:focus-visible{outline-offset:-2px}
       const paused = (task == null ? void 0 : task.status) === "paused", blocked = (task == null ? void 0 : task.status) === "blocked", access = !!((task == null ? void 0 : task.highlight) || (task == null ? void 0 : task.needsObservation)) && this.screen.state !== "enabled";
       const confirm = (task == null ? void 0 : task.status) === "guiding" && task.canConfirm && !working && !access;
       const state = working ? "working" : !task ? "completed" : paused ? "paused" : blocked || this.dockIssue || access ? "blocked" : confirm ? "confirmation" : "guiding";
-      const message = working ? "Geo is checking the next step…" : !task ? this.dockTerminal : paused ? "Guidance paused" : access ? "Geo needs screen access" : blocked ? task.reason || task.instruction || "Couldn’t verify the next step" : this.dockIssue || (confirm ? task.highlight ? "Confirm when you’ve finished this step" : task.instruction || "Need your confirmation" : task.highlight ? `Geo is guiding${task.step ? ` · Step ${task.step}` : ""}` : task.instruction || "Geo is guiding you");
+      const message = working ? "Geo is working…" : !task ? this.dockTerminal : paused ? "Guidance paused" : access ? "Geo needs screen access" : blocked ? task.reason || task.instruction || "Couldn’t verify the next step" : this.dockIssue || (confirm ? task.highlight ? "Confirm when you’ve finished this step" : task.instruction || "Need your confirmation" : task.highlight ? `Geo${task.step ? ` · Step ${task.step}` : " is guiding"}` : task.instruction || "Geo is guiding you");
       this.dock.dataset.state = state;
       if (this.dockStatus.textContent !== message) this.dockStatus.textContent = message;
       const controls = [];
       if (task) {
-        if (paused && !working) controls.push(["Resume guidance", () => void this.updateTask("resume")]);
-        else if (access && !working) controls.push(["Enable screen access", () => {
+        if (paused && !working) controls.push(["Resume guidance", "play", () => void this.updateTask("resume")]);
+        else if (access && !working) controls.push(["Enable screen access", "pointer", () => {
           this.toggle(true);
           this.promptScreenAccess(() => {
             var _a;
@@ -1886,21 +1891,22 @@ input:focus-visible{outline-offset:-2px}
             else this.resumeTaskPresentation();
           });
         }]);
-        else if (blocked && !working) controls.push(["Retry guidance", () => void this.updateTask("resume")]);
-        else if (confirm) controls.push(["Continue", () => void this.updateTask("continue")]);
-        else if (!working && this.dockIssue && task.highlight) controls.push(["Retry highlight", () => {
+        else if (blocked && !working) controls.push(["Retry guidance", "retry", () => void this.updateTask("resume")]);
+        else if (confirm) controls.push(["Continue", "confirm", () => void this.updateTask("continue")]);
+        else if (!working && this.dockIssue && task.highlight) controls.push(["Retry highlight", "retry", () => {
           this.dockIssue = "";
           this.endHighlight(false);
           this.resumeTaskPresentation();
         }]);
-        if (!paused && !blocked) controls.push(["Pause guidance", () => void this.updateTask("pause")]);
-        controls.push(["Cancel task", () => void this.updateTask("cancel")]);
+        if (!paused && !blocked) controls.push(["Pause guidance", "pause", () => void this.updateTask("pause")]);
+        controls.push(["Cancel task", "cancel", () => void this.updateTask("cancel")]);
       }
       const key = controls.map(([label]) => label).join("|");
       if (this.dockActions.dataset.key !== key) {
         this.dockActions.dataset.key = key;
-        this.dockActions.replaceChildren(...controls.map(([label, action]) => {
-          const control = button(label);
+        this.dockActions.replaceChildren(...controls.map(([label, icon, action]) => {
+          const control = button("");
+          setButtonIcon(control, label, icon);
           control.addEventListener("click", action);
           return control;
         }));

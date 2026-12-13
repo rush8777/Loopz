@@ -168,7 +168,10 @@ test("automatically restores guidance across navigation and reload with explicit
   await expect(page.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
   await expect(page.locator("[data-movcues-guidance-instruction]")).toHaveCount(0);
   await expect(page.getByText("Find Subscription settings.", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  const confirm = dock.getByRole("button", { name: "Continue", exact: true });
+  await expect(confirm).toHaveText("");
+  await expect(confirm).toHaveAttribute("title", "Continue");
+  await confirm.click();
   await expect(page.getByText("You confirmed the documented steps.")).toBeVisible();
 
   await page.goto(siteOrigin + "/interface-fixture/example");
