@@ -103,7 +103,10 @@ test("automatically restores guidance across navigation and reload with explicit
     if (/\/(?:screen-access|highlight)(?:\/ticket)?\?/.test(req.url())) screenRequests.push(new URL(req.url()).pathname);
   });
   await page.goto(siteOrigin + "/interface-fixture/example?site=" + site.siteId);
-  const open = () => page.getByRole("button", { name: "Chat with Geo Agent" }).click();
+  const launcher = page.getByRole("button", { name: "Chat with Geo Agent" });
+  const open = () => launcher.click();
+  const chat = page.getByRole("dialog", { name: "Geo Agent" });
+  const dock = page.getByRole("region", { name: "Geo guidance dock" });
   await open();
   const input = page.getByRole("textbox", { name: "Your message" });
   await input.fill("Help me manage subscription settings");
@@ -114,7 +117,11 @@ test("automatically restores guidance across navigation and reload with explicit
   await start.click();
   await expect(page.getByRole("button", { name: "Pause guidance" })).toBeVisible();
   expect(taskRequests).toHaveLength(1);
-  await page.getByRole("button", { name: "Turn on screen access" }).click();
+  await expect(chat).toBeHidden();
+  await expect(launcher).toBeHidden();
+  await dock.getByRole("button", { name: "Enable screen access" }).click();
+  await expect(dock).toBeHidden();
+  await expect(chat).toBeVisible();
   await page.getByRole("button", { name: "Allow for this website" }).click();
   await expect(page.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
   await expect(page.locator("[data-movcues-target-highlight]")).toBeAttached();
@@ -124,16 +131,13 @@ test("automatically restores guidance across navigation and reload with explicit
   await expect(follower).toHaveAttribute("inert", "");
   await page.mouse.move(60, 50, { steps: 15 });
   await expect.poll(async () => (await follower.boundingBox())?.x).toBe(76);
-  const dock = page.getByRole("region", { name: "Geo guidance dock" });
   await dock.getByRole("button", { name: "Pause guidance" }).click();
   await expect(dock).toHaveAttribute("data-state", "paused");
   await expect(page.locator("[data-movcues-target-highlight]")).toHaveCount(0);
   await dock.getByRole("button", { name: "Resume guidance" }).click();
   await expect(page.locator("[data-movcues-guidance-instruction]")).toContainText("Open Workspace settings.");
-  const chat = page.getByRole("dialog", { name: "Geo Agent" });
-  // Header controls are hover-revealed. The pointer is on the bottom dock after Resume.
-  await chat.hover();
-  await chat.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(chat).toBeHidden();
+  await expect(launcher).toBeHidden();
   const fullCalls = await modelCalls();
   const fullNetwork = geoRequests.length;
   await page.getByRole("link", { name: "Workspace settings" }).click();
@@ -164,14 +168,19 @@ test("automatically restores guidance across navigation and reload with explicit
   await expect(page).toHaveURL(/\/interface-billing$/);
   expect(await (await clickedArrival).json()).toMatchObject({ step: 3, instruction: "Find Subscription settings." });
   await expect(chat).toBeHidden();
-  await open();
-  await expect(page.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
+  await expect(launcher).toBeHidden();
+  await expect(dock.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
   await expect(page.locator("[data-movcues-guidance-instruction]")).toHaveCount(0);
   await expect(page.getByText("Find Subscription settings.", { exact: true })).toBeVisible();
   const confirm = dock.getByRole("button", { name: "Continue", exact: true });
   await expect(confirm).toHaveText("");
   await expect(confirm).toHaveAttribute("title", "Continue");
   await confirm.click();
+  await expect(dock).toContainText("Guidance completed.");
+  await expect(launcher).toBeHidden();
+  await expect(dock).toBeHidden({ timeout: 5000 });
+  await expect(launcher).toBeVisible();
+  await open();
   await expect(page.getByText("You confirmed the documented steps.")).toBeVisible();
 
   await page.goto(siteOrigin + "/interface-fixture/example");
@@ -281,8 +290,9 @@ test("automatically restores guidance across navigation and reload with explicit
   expect(await modelCalls()).toBe(workflowCalls);
   console.info("Geo workflow transition", { observedHighlightMs: Date.now() - interactionAt, additionalModelCalls: 0 });
   await expect(page.getByRole("option", { name: "Archived" })).toBeVisible();
-  if (!(await chat.isVisible())) await open();
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(chat).toBeHidden();
+  await expect(launcher).toBeHidden();
+  await dock.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(follower).toHaveCount(0);
   await page.goto(siteOrigin + "/interface-fixture/discovery");
   await open();

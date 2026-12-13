@@ -1,4 +1,4 @@
-import { y as ordinaryButtonActionsFor, O as safeScopedBuilderCss, Q as BUILDER_ALLOWED_TAGS, T as BUILDER_SURVEY_INPUT_TAGS, U as BUILDER_ALLOWED_ATTRIBUTES, r as builderImageUrlIsSafe, q as builderLinkUrlIsSafe, V as builderInputTypeIsSafe, W as ORDINARY_ACTION_ID_PATTERN, X as ordinaryButtonActionErrors } from "./module-Cu6BnOe9.js";
+import { y as ordinaryButtonActionsFor, O as safeScopedBuilderCss, Q as BUILDER_ALLOWED_TAGS, T as BUILDER_SURVEY_INPUT_TAGS, U as BUILDER_ALLOWED_ATTRIBUTES, r as builderImageUrlIsSafe, q as builderLinkUrlIsSafe, V as builderInputTypeIsSafe, W as ORDINARY_ACTION_ID_PATTERN, X as ordinaryButtonActionErrors } from "./module-rmdYcUpV.js";
 const SOURCE_EDITABILITY = {
   version: 1,
   maxDepth: 8,
@@ -5255,4 +5255,4 @@ export {
   migrateV1Builder as y,
   validateOnsiteSurveyDocument as z
 };
-//# sourceMappingURL=SurveyEditing-CzsEXyiV.js.map
+//# sourceMappingURL=SurveyEditing-D8TT3rbv.js.map

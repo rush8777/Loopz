@@ -69,6 +69,7 @@ test("one canonical lifecycle for a location, incremental trigger selection and 
   const input = page.getByRole("textbox", { name: "Your message" });
   const follower = page.locator("[data-movcues-guidance-instruction]");
   const dock = page.getByRole("region", { name: "Geo guidance dock" });
+  const launcher = page.getByRole("button", { name: "Chat with Geo Agent" });
   const ask = async (question: string, label = "Guide me through this") => {
     await open(); await input.fill(question); const start = Date.now(); const prior = await calls();
     await input.press("Enter");
@@ -100,7 +101,8 @@ test("one canonical lifecycle for a location, incremental trigger selection and 
   await expect(dock.getByRole("button", { name: "Check progress" })).toHaveCount(0);
   expect(await calls()).toBe(incremental.prior + 1);
   const acceptedTask = taskRequests.filter((req: any) => req.event === "accept").at(-1) as any;
-  if (await chat.isVisible()) await chat.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(chat).toBeHidden();
+  await expect(launcher).toBeHidden();
   expect(await page.evaluate(() => (window as any).__geoTransitionStats.active)).toBe(0);
   const t = Date.now(), network = requestLog.length;
   await page.getByRole("combobox", { name: "Select a trigger" }).click();
@@ -119,7 +121,9 @@ test("one canonical lifecycle for a location, incremental trigger selection and 
   expect(await (await finish).json()).toMatchObject({ id: acceptedTask.taskId, status: "completed" });
   await expect(follower).toHaveCount(0);
   await expect(dock).toContainText("Guidance completed.");
+  await expect(launcher).toBeHidden();
   await expect(dock).toBeHidden({ timeout: 5000 });
+  await expect(launcher).toBeVisible();
   expect(await calls()).toBe(incremental.prior + 2);
   expect(await page.evaluate(() => (window as any).__geoTransitionStats)).toMatchObject({ active: 0, maximum: 1, started: 2 });
 
@@ -159,16 +163,23 @@ test("one canonical lifecycle for a location, incremental trigger selection and 
   await page.goto(siteOrigin + route + "?delay=6500");
   const blocked = await ask("Help me select a trigger for task completion with a planned workflow");
   await expect(follower).toContainText("Select a trigger");
-  if (await chat.isVisible()) await chat.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(chat).toBeHidden();
+  await expect(launcher).toBeHidden();
   await page.getByRole("combobox", { name: "Select a trigger" }).click();
   await expect(dock).toHaveAttribute("data-state", "blocked", { timeout: 6000 });
   await expect(dock).toContainText("Couldn’t verify the change");
   await expect(dock.getByRole("button", { name: "Retry highlight" })).toBeVisible();
   expect(await calls()).toBe(blocked.prior + 2);
   await expect(chat).toBeHidden();
+  await expect(launcher).toBeHidden();
+  await dock.getByRole("button", { name: "Turn off screen access" }).click();
+  await expect(dock).toContainText("Geo needs screen access");
+  await expect(follower).toHaveCount(0);
   await dock.getByRole("button", { name: "Cancel task" }).click();
   await expect(dock).toContainText("Guidance cancelled.");
   await expect(dock).toBeHidden({ timeout: 5000 });
+  await expect(launcher).toBeVisible();
+  await expect(chat).toBeHidden();
   await expect(follower).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__geoTransitionStats.active)).toBe(0);
   await context.unrouteAll({ behavior: "ignoreErrors" });

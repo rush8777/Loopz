@@ -1,4 +1,4 @@
-import { l as loadSdkBundle, a as sdkBundleUrl, b as localEntry, i as isGuideDefinition, d as canRestoreGuidance, e as applyThemeStyles, m as mountThemePresentation } from "./module-Cu6BnOe9.js";
+import { l as loadSdkBundle, a as sdkBundleUrl, b as localEntry, i as isGuideDefinition, d as canRestoreGuidance, e as applyThemeStyles, m as mountThemePresentation } from "./module-rmdYcUpV.js";
 function waitForTransition(signal, check, timeoutMs = 4e3) {
   return new Promise((resolve) => {
     if (signal.aborted) {
@@ -894,7 +894,8 @@ class GeoAgentWidget {
       this.dismissScreenPrompt();
       if (this.screenBusy) this.screen.clear();
       this.setStatus("Screen access stayed off. You can still ask Geo for directions.");
-      this.screenButton.focus();
+      this.renderDock();
+      if (!this.panel.hidden) this.screenButton.focus();
     });
     this.screenButton.addEventListener("click", () => {
       var _a2;
@@ -903,7 +904,10 @@ class GeoAgentWidget {
         this.screen.clear();
         this.persistScreenConsent();
       } else if (this.screenNotice.hidden) this.promptScreenAccess();
-      else this.dismissScreenPrompt();
+      else {
+        this.dismissScreenPrompt();
+        this.renderDock();
+      }
     });
     this.renderScreen();
     const controls = create("div", void 0, "header-controls");
@@ -1020,6 +1024,8 @@ class GeoAgentWidget {
     }
     this.afterScreenConsent = after;
     this.screenNotice.hidden = false;
+    if (this.panel.hidden) this.toggle(true, true);
+    this.renderDock();
     (_a = this.screenNotice.querySelector("button")) == null ? void 0 : _a.focus();
   }
   async enableScreen() {
@@ -1169,7 +1175,7 @@ class GeoAgentWidget {
     if (!open) {
       this.dismissScreenPrompt();
       this.setLauncherExpanded(false);
-      if (!automatic || this.panel.contains(((_b = this.host.shadowRoot) == null ? void 0 : _b.activeElement) ?? null)) this.launcher.focus({ preventScroll: automatic });
+      if (!this.launcher.hidden && (!automatic || this.panel.contains(((_b = this.host.shadowRoot) == null ? void 0 : _b.activeElement) ?? null))) this.launcher.focus({ preventScroll: automatic });
     }
     this.panel.inert = !open;
     this.panel.hidden = !open;
@@ -1182,7 +1188,7 @@ class GeoAgentWidget {
         if (!automatic) void this.event("opened");
       }
     } else {
-      if (window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+      if (!this.launcher.hidden && window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
         const label = this.launcher.querySelector("span");
         const width = this.launcher.getBoundingClientRect().width;
         this.launcher.animate([
@@ -1197,7 +1203,10 @@ class GeoAgentWidget {
           { opacity: 1, whiteSpace: "nowrap", flexShrink: "0", offset: 1 }
         ], { duration: 500, easing: "linear" });
       }
-      if (!automatic) void this.event("closed");
+      if (!automatic) {
+        void this.event("closed");
+        this.renderDock();
+      }
     }
   }
   setLauncherExpanded(expanded) {
@@ -1673,8 +1682,12 @@ class GeoAgentWidget {
     if (this.destroyed || this.options.preview) return;
     const task = this.task;
     const working = !!this.taskRequest && !this.taskRequest.signal.aborted || !!this.transition && !this.transition.signal.aborted || !!task && this.actionPending;
-    this.dock.hidden = !task && !working && !this.dockTerminal;
+    const dockActive = !!task || working || !!this.dockTerminal;
+    const consentPrompt = !this.screenNotice.hidden || this.screenBusy;
+    this.launcher.hidden = dockActive;
+    this.dock.hidden = !dockActive || consentPrompt;
     if (this.dock.hidden) return;
+    if (!this.panel.hidden) this.toggle(false, true);
     const paused = (task == null ? void 0 : task.status) === "paused", blocked = (task == null ? void 0 : task.status) === "blocked", access = !!((task == null ? void 0 : task.highlight) || (task == null ? void 0 : task.needsObservation)) && this.screen.state !== "enabled";
     const confirm = (task == null ? void 0 : task.status) === "guiding" && task.canConfirm && !working && !access;
     const state = working ? "working" : !task ? "completed" : paused ? "paused" : blocked || this.dockIssue || access ? "blocked" : confirm ? "confirmation" : "guiding";
@@ -1684,14 +1697,11 @@ class GeoAgentWidget {
     const controls = [];
     if (task) {
       if (paused && !working) controls.push(["Resume guidance", "play", () => void this.updateTask("resume")]);
-      else if (access && !working) controls.push(["Enable screen access", "pointer", () => {
-        this.toggle(true);
-        this.promptScreenAccess(() => {
-          var _a;
-          if (((_a = this.task) == null ? void 0 : _a.status) === "blocked") void this.updateTask("resume");
-          else this.resumeTaskPresentation();
-        });
-      }]);
+      else if (access && !working && this.screen.state !== "unavailable") controls.push(["Enable screen access", "pointer", () => this.promptScreenAccess(() => {
+        var _a;
+        if (((_a = this.task) == null ? void 0 : _a.status) === "blocked") void this.updateTask("resume");
+        else this.resumeTaskPresentation();
+      })]);
       else if (blocked && !working) controls.push(["Retry guidance", "retry", () => void this.updateTask("resume")]);
       else if (confirm) controls.push(["Continue", "confirm", () => void this.updateTask("continue")]);
       else if (!working && this.dockIssue && task.highlight) controls.push(["Retry highlight", "retry", () => {
@@ -1700,6 +1710,12 @@ class GeoAgentWidget {
         this.resumeTaskPresentation();
       }]);
       if (!paused && !blocked) controls.push(["Pause guidance", "pause", () => void this.updateTask("pause")]);
+      if (this.screen.state === "enabled" || this.screen.siteConsent) controls.push(["Turn off screen access", "pointerOff", () => {
+        var _a;
+        (_a = this.screenRequest) == null ? void 0 : _a.abort();
+        this.screen.clear();
+        this.persistScreenConsent();
+      }]);
       controls.push(["Cancel task", "cancel", () => void this.updateTask("cancel")]);
     }
     const key = controls.map(([label]) => label).join("|");
@@ -2032,4 +2048,4 @@ export {
   createGeoGuidance,
   mountGeoAgent
 };
-//# sourceMappingURL=widget-NGZW6BWM.js.map
+//# sourceMappingURL=widget-D9AanxLh.js.map
