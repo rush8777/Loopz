@@ -47,6 +47,7 @@ test("continues one objective across three pages and two verified same-page inte
   await page.getByRole("button", { name: "Guide me through this" }).click();
   await page.getByRole("button", { name: "Allow for this website" }).click();
   const follower = page.locator("[data-movcues-guidance-instruction]");
+  const dock = page.getByRole("region", { name: "Geo guidance dock" });
   const chat = page.getByRole("dialog", { name: "Geo Agent" });
   await expect(follower).toContainText("Workspace settings");
   const initialCalls = await calls(); expect(initialCalls).toBe(3);
@@ -56,12 +57,15 @@ test("continues one objective across three pages and two verified same-page inte
   await expect(page).toHaveURL(/\/interface-settings$/);
   await expect(follower).toContainText("Automation");
   await expect(chat).toBeHidden();
+  await expect(dock).toBeVisible();
   await page.reload(); await expect(follower).toContainText("Automation");
   await expect(chat).toBeHidden();
+  await expect(dock).toBeVisible();
   await page.getByRole("link", { name: "Automation" }).click();
   await expect(page).toHaveURL(/\/interface-fixture\/automation$/);
   await expect(follower).toContainText("Select a trigger");
   await expect(chat).toBeHidden();
+  await expect(dock).toBeVisible();
   await page.getByRole("combobox", { name: "Select a trigger" }).click();
   await expect(follower).toContainText("Task completed");
   const finished = page.waitForResponse(response => response.url().includes("/task?") && response.request().postDataJSON()?.event === "observe");

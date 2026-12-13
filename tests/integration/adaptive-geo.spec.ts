@@ -124,9 +124,11 @@ test("automatically restores guidance across navigation and reload with explicit
   await expect(follower).toHaveAttribute("inert", "");
   await page.mouse.move(60, 50, { steps: 15 });
   await expect.poll(async () => (await follower.boundingBox())?.x).toBe(76);
-  await page.getByRole("button", { name: "Pause guidance" }).click();
+  const dock = page.getByRole("region", { name: "Geo guidance dock" });
+  await dock.getByRole("button", { name: "Pause guidance" }).click();
+  await expect(dock).toHaveAttribute("data-state", "paused");
   await expect(page.locator("[data-movcues-target-highlight]")).toHaveCount(0);
-  await page.getByRole("button", { name: "Resume guidance" }).click();
+  await dock.getByRole("button", { name: "Resume guidance" }).click();
   await expect(page.locator("[data-movcues-guidance-instruction]")).toContainText("Open Workspace settings.");
   const chat = page.getByRole("dialog", { name: "Geo Agent" });
   await chat.getByRole("button", { name: "Close", exact: true }).click();
