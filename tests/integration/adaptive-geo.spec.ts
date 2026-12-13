@@ -131,6 +131,8 @@ test("automatically restores guidance across navigation and reload with explicit
   await dock.getByRole("button", { name: "Resume guidance" }).click();
   await expect(page.locator("[data-movcues-guidance-instruction]")).toContainText("Open Workspace settings.");
   const chat = page.getByRole("dialog", { name: "Geo Agent" });
+  // Header controls are hover-revealed. The pointer is on the bottom dock after Resume.
+  await chat.hover();
   await chat.getByRole("button", { name: "Close", exact: true }).click();
   const fullCalls = await modelCalls();
   const fullNetwork = geoRequests.length;
