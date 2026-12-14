@@ -116,3 +116,17 @@ it("checks only approved, visible option selection and never exports form values
   document.body.firstElementChild!.setAttribute("hidden", "");
   expect(reader.matchesTransition?.(target, signal)).toBe(false);
 });
+
+it("matches documented names without annotations and rejects ambiguous, private and excluded controls", () => {
+  history.replaceState(null, "", "/projects/example");
+  document.body.innerHTML = '<button>Export report</button><button>Duplicate</button><button>Duplicate</button><button disabled>Disabled</button><div data-private><button>Private</button></div><button>Jane Doe</button><button>Excluded</button><button hidden>Hidden</button><form><button>Submit</button></form>';
+  const input = { ...policy(), discovery: true, ordinaryLabels: ["Export report", "Duplicate", "Disabled", "Private", "Excluded", "Hidden", "Submit"],
+    excluded: [{ label: "Excluded", role: "button", selectors: [] }] };
+  const signal = new AbortController().signal;
+  expect(reader.capture(input, signal)?.discovered).toMatchObject([{ label: "Export report", role: "button", ordinary: true }]);
+  expect(reader.capture({ ...input, mode: "curated", ordinaryLabels: undefined }, signal)?.discovered).toBeUndefined();
+  const target = { label: "Export report", role: "button", selectors: [], discovered: true, ordinary: true };
+  expect(reader.matchesTransition?.({ target }, signal)).toBe(true);
+  document.body.insertAdjacentHTML("beforeend", "<button>Export report</button>");
+  expect(reader.matchesTransition?.({ target }, signal)).toBe(false);
+});

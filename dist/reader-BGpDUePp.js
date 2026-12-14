@@ -1,4 +1,4 @@
-import { f as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, c as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-rmdYcUpV.js";
+import { f as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, c as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-Dw4Za2lr.js";
 const sensitive = new SensitiveElementDetector();
 const excluded = [
   "[data-movcues-private]",
@@ -415,10 +415,10 @@ function resolveHighlightTarget(target, signal, walkInterface2) {
   const names = /* @__PURE__ */ new Set([target.label]);
   const parents = new Set(target.parentLabel ? [target.parentLabel] : []);
   function matches(element) {
-    var _a;
-    if (target.discovered && (element.getAttribute("data-movcues-readable") !== "true" || !element.hasAttribute("data-movcues-name"))) return false;
+    var _a, _b;
+    if (target.discovered && !target.ordinary && (element.getAttribute("data-movcues-readable") !== "true" || !element.hasAttribute("data-movcues-name"))) return false;
     const facts = readStrictSemantics(element, names, true);
-    if (!facts || facts.disabled || facts.role !== target.role || facts.label !== target.label || target.container && target.container !== facts.container) return false;
+    if (!facts || facts.disabled || facts.role !== target.role || (target.ordinary ? ((_a = suggestInterfaceLabel(element)) == null ? void 0 : _a.toLowerCase()) !== target.label.toLowerCase() || element.matches('input[type="submit"],button[type="submit"],form button:not([type])') : facts.label !== target.label) || target.container && target.container !== facts.container) return false;
     if (target.destination) {
       if (!(element instanceof HTMLAnchorElement)) return false;
       const url = new URL(element.href);
@@ -426,7 +426,7 @@ function resolveHighlightTarget(target, signal, walkInterface2) {
     }
     if (!parents.size) return true;
     for (let parent = composedParent(element); parent; parent = composedParent(parent)) {
-      if (((_a = readStrictSemantics(parent, parents, true)) == null ? void 0 : _a.label) === target.parentLabel) return true;
+      if (((_b = readStrictSemantics(parent, parents, true)) == null ? void 0 : _b.label) === target.parentLabel) return true;
     }
     return false;
   }
@@ -437,7 +437,7 @@ function resolveHighlightTarget(target, signal, walkInterface2) {
     if (elements.length === 1) exact.add(elements[0]);
   }
   if (exact.size) return exact.size === 1 ? [...exact][0] : null;
-  if (target.discovered) return null;
+  if (target.discovered && !target.ordinary) return null;
   const matchesByMeaning = [];
   const complete = walkInterface2((element) => {
     if (matchesByMeaning.length < 2 && matches(element)) matchesByMeaning.push(element);
@@ -525,6 +525,8 @@ ${element.label}`;
     const structure = /* @__PURE__ */ new Set();
     const discovered = [];
     const discoveryRoles = /* @__PURE__ */ new Set(["button", "link", "tab", "menuitem", "combobox", "textbox", "checkbox", "radio", "switch", "option"]);
+    const ordinary = /* @__PURE__ */ new Map();
+    const ordinaryLabels = new Map((policy.ordinaryLabels ?? []).map((label) => [label.toLowerCase(), label]));
     const observations = /* @__PURE__ */ new Map();
     const resolved = /* @__PURE__ */ new Map();
     const directlyFound = /* @__PURE__ */ new Set();
@@ -544,6 +546,7 @@ ${element.label}`;
       }
     }
     function visit(element) {
+      var _a;
       const facts = readStrictSemantics(element, approved, true);
       if (!facts) return;
       if (policy.mode === "live" && ["navigation", "dialog", "menu", "form", "table"].includes(facts.role)) {
@@ -558,6 +561,22 @@ ${element.label}`;
         const selector = `[data-movcues-target="${element.getAttribute("data-movcues-target")}"]`;
         if (label && label.length <= 64 && locator.test(selector) && element.hasAttribute("data-movcues-target") && document.querySelectorAll(selector).length === 1 && document.querySelector(selector) === element && !policy.elements.some((known) => known.selectors.includes(selector) || known.label === label && known.role === facts.role) && coarsePosition(element)) {
           discovered.push({ label, selector, role: facts.role });
+        }
+      }
+      if (policy.mode === "live" && policy.discovery && ordinaryLabels.size && ["button", "combobox", "option", "tab", "menuitem"].includes(facts.role) && !facts.disabled && !element.matches('input[type="submit"],button[type="submit"],form button:not([type])') && !directlyFound.has(element)) {
+        const name = suggestInterfaceLabel(element);
+        const label = name && ordinaryLabels.get(name.toLowerCase());
+        if (label && !policy.elements.some((known) => known.label.toLowerCase() === label.toLowerCase() && known.role === facts.role) && !((_a = policy.excluded) == null ? void 0 : _a.some((known) => known.label.toLowerCase() === label.toLowerCase() && known.role === facts.role || known.selectors.some((selector) => locator.test(selector) && !!element.closest(selector)))) && coarsePosition(element)) {
+          const key = facts.role + "\n" + label;
+          if (ordinary.has(key)) ordinary.set(key, null);
+          else ordinary.set(key, {
+            label,
+            role: facts.role,
+            ordinary: true,
+            container: facts.container,
+            selected: selectedState(element, facts.role),
+            expanded: facts.expanded
+          });
         }
       }
       if (!facts.label) return;
@@ -593,6 +612,9 @@ ${facts.label}`) ?? [];
       if (!directlyFound.has(element)) visit(element);
     }, signal, document, start);
     if (signal.aborted || startPath !== location.pathname) return null;
+    if (complete) for (const item of ordinary.values()) {
+      if (item && discovered.length < 12 && !discovered.some((marked) => marked.label.toLowerCase() === item.label.toLowerCase() && marked.role === item.role)) discovered.push(item);
+    }
     const elements = [...observations.values()].filter((value) => !!value && (complete || resolved.has(value.id))).slice(0, 32);
     if (!complete && !elements.length && !structure.size && !discovered.length) return null;
     return {
@@ -630,4 +652,4 @@ export {
   readStrictSemantics as r,
   strictSemanticRoute as s
 };
-//# sourceMappingURL=reader-C_sr5uqW.js.map
+//# sourceMappingURL=reader-BGpDUePp.js.map

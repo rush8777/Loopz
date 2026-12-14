@@ -1,5 +1,5 @@
 import { resolveHighlightTarget, showInterfaceHighlight } from "./highlight";
-import { composedParent, readStrictSemantics, normalizeStaticSemanticLabel } from "../../dom/StrictSemantics";
+import { composedParent, readStrictSemantics, normalizeStaticSemanticLabel, suggestInterfaceLabel } from "../../dom/StrictSemantics";
 import { coarsePosition } from "./geometry";
 import type { InterfaceReader, ScreenPolicy, ScreenObservation } from "./types";
 
@@ -69,6 +69,8 @@ export const reader: InterfaceReader = {
     const structure = new Set<NonNullable<ScreenObservation["structure"]>[number]>();
     const discovered: NonNullable<ScreenObservation["discovered"]> = [];
     const discoveryRoles = new Set(["button","link","tab","menuitem","combobox","textbox","checkbox","radio","switch","option"]);
+    const ordinary = new Map<string, NonNullable<ScreenObservation["discovered"]>[number] | null>();
+    const ordinaryLabels = new Map((policy.ordinaryLabels ?? []).map(label => [label.toLowerCase(), label]));
     const observations = new Map<string, ScreenObservation["elements"][number] | null>();
     const resolved = new Map<string, Element>();
     const directlyFound = new Set<Element>();
@@ -107,6 +109,19 @@ export const reader: InterfaceReader = {
           discovered.push({ label, selector, role: facts.role });
         }
       }
+      if (policy.mode === "live" && policy.discovery && ordinaryLabels.size && ["button", "combobox", "option", "tab", "menuitem"].includes(facts.role) && !facts.disabled &&
+        !element.matches('input[type="submit"],button[type="submit"],form button:not([type])') && !directlyFound.has(element)) {
+        const name = suggestInterfaceLabel(element);
+        const label = name && ordinaryLabels.get(name.toLowerCase());
+        if (label && !policy.elements.some(known => known.label.toLowerCase() === label.toLowerCase() && known.role === facts.role) &&
+          !policy.excluded?.some(known => known.label.toLowerCase() === label.toLowerCase() && known.role === facts.role ||
+            known.selectors.some(selector => locator.test(selector) && !!element.closest(selector))) && coarsePosition(element)) {
+          const key = facts.role + "\n" + label;
+          if (ordinary.has(key)) ordinary.set(key, null);
+          else ordinary.set(key, { label, role: facts.role, ordinary: true, container: facts.container,
+            selected: selectedState(element, facts.role), expanded: facts.expanded });
+        }
+      }
       if (!facts.label) return;
       const position = coarsePosition(element);
       if (!position) return;
@@ -131,6 +146,9 @@ export const reader: InterfaceReader = {
     }
     const complete = walkInterface(element => { if (!directlyFound.has(element)) visit(element); }, signal, document, start);
     if (signal.aborted || startPath !== location.pathname) return null;
+    if (complete) for (const item of ordinary.values()) {
+      if (item && discovered.length < 12 && !discovered.some(marked => marked.label.toLowerCase() === item.label.toLowerCase() && marked.role === item.role)) discovered.push(item);
+    }
     const elements = [...observations.values()].filter((value): value is NonNullable<typeof value> =>
       !!value && (complete || resolved.has(value.id))).slice(0, 32);
     if (!complete && !elements.length && !structure.size && !discovered.length) return null;

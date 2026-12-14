@@ -771,7 +771,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.render();
     try {
       const id = await this.conversation();
-      const captured = await this.screen.capture(turn.requestId, { conversationId: id, token: this.session!.token }, pending.controller.signal);
+      const captured = await this.screen.capture(turn.requestId, { conversationId: id, token: this.session!.token }, pending.controller.signal, question);
       const screen = this.screen.state === "enabled" ? captured : undefined;
       pending.controller.signal.throwIfAborted();
       const response = await this.request(`/conversations/${encodeURIComponent(id)}/messages`, "POST",

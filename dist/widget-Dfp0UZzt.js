@@ -1,4 +1,4 @@
-import { l as loadSdkBundle, a as sdkBundleUrl, b as localEntry, i as isGuideDefinition, d as canRestoreGuidance, e as applyThemeStyles, m as mountThemePresentation } from "./module-rmdYcUpV.js";
+import { l as loadSdkBundle, a as sdkBundleUrl, b as localEntry, i as isGuideDefinition, d as canRestoreGuidance, e as applyThemeStyles, m as mountThemePresentation } from "./module-Dw4Za2lr.js";
 function waitForTransition(signal, check, timeoutMs = 4e3) {
   return new Promise((resolve) => {
     if (signal.aborted) {
@@ -197,7 +197,7 @@ class ScreenAccess {
     clearTimeout(this.expiration);
     this.siteGrant = void 0;
   }
-  async capture(requestId, credential, sendSignal) {
+  async capture(requestId, credential, sendSignal, question) {
     const grant = this.grant;
     if (!grant) return;
     if (this.state !== "enabled" || grant.token !== credential.token || grant.conversationId !== credential.conversationId) {
@@ -206,7 +206,7 @@ class ScreenAccess {
     }
     const signal = AbortSignal.any([this.pending.signal, sendSignal, AbortSignal.timeout(6e3)]);
     try {
-      const response = await this.request(grant, grant.anchor, "POST", { consent: grant.consent, requestId }, true, signal);
+      const response = await this.request(grant, grant.anchor, "POST", { consent: grant.consent, requestId, ...question && { question } }, true, signal);
       if (!response.ok) {
         if (this.grant === grant) this.clear(response.status !== 429, true);
         return;
@@ -1354,7 +1354,7 @@ class GeoAgentWidget {
     this.render();
     try {
       const id = await this.conversation();
-      const captured = await this.screen.capture(turn.requestId, { conversationId: id, token: this.session.token }, pending.controller.signal);
+      const captured = await this.screen.capture(turn.requestId, { conversationId: id, token: this.session.token }, pending.controller.signal, question);
       const screen = this.screen.state === "enabled" ? captured : void 0;
       pending.controller.signal.throwIfAborted();
       const response = await this.request(
@@ -2048,4 +2048,4 @@ export {
   createGeoGuidance,
   mountGeoAgent
 };
-//# sourceMappingURL=widget-D9AanxLh.js.map
+//# sourceMappingURL=widget-Dfp0UZzt.js.map

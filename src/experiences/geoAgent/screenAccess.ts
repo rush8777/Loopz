@@ -152,13 +152,13 @@ export class ScreenAccess {
     this.siteGrant = undefined;
   }
 
-  async capture(requestId: string, credential: ScreenCredential, sendSignal: AbortSignal): Promise<{ snapshot: ScreenObservation & { ticket: string }; anchor: string } | undefined> {
+  async capture(requestId: string, credential: ScreenCredential, sendSignal: AbortSignal, question?: string): Promise<{ snapshot: ScreenObservation & { ticket: string }; anchor: string } | undefined> {
     const grant = this.grant;
     if (!grant) return;
     if (this.state !== "enabled" || grant.token !== credential.token || grant.conversationId !== credential.conversationId) { this.clear(false, true); return; }
     const signal = AbortSignal.any([this.pending.signal, sendSignal, AbortSignal.timeout(6000)]);
     try {
-      const response = await this.request(grant, grant.anchor, "POST", { consent: grant.consent, requestId }, true, signal);
+      const response = await this.request(grant, grant.anchor, "POST", { consent: grant.consent, requestId, ...(question && { question }) }, true, signal);
       if (!response.ok) { if (this.grant === grant) this.clear(response.status !== 429, true); return; }
       const data = await response.json() as { ticket: string; policy: ScreenPolicy };
       const reader = await this.reader();

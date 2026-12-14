@@ -1,4 +1,4 @@
-import { composedParent, readStrictSemantics } from "../../dom/StrictSemantics";
+import { composedParent, readStrictSemantics, suggestInterfaceLabel } from "../../dom/StrictSemantics";
 import type { GuidancePresentationOptions, HighlightTarget } from "./types";
 import { presentGuidance } from "./GuidancePresentation";
 
@@ -11,10 +11,10 @@ export function resolveHighlightTarget(target: HighlightTarget, signal: AbortSig
   const names = new Set([target.label]);
   const parents = new Set(target.parentLabel ? [target.parentLabel] : []);
   function matches(element: Element) {
-    if (target.discovered && (element.getAttribute("data-movcues-readable") !== "true" ||
+    if (target.discovered && !target.ordinary && (element.getAttribute("data-movcues-readable") !== "true" ||
       !element.hasAttribute("data-movcues-name"))) return false;
     const facts = readStrictSemantics(element, names, true);
-    if (!facts || facts.disabled || facts.role !== target.role || facts.label !== target.label ||
+    if (!facts || facts.disabled || facts.role !== target.role || (target.ordinary ? suggestInterfaceLabel(element)?.toLowerCase() !== target.label.toLowerCase() || element.matches('input[type="submit"],button[type="submit"],form button:not([type])') : facts.label !== target.label) ||
       target.container && target.container !== facts.container) return false;
     if (target.destination) {
       if (!(element instanceof HTMLAnchorElement)) return false;
@@ -34,7 +34,7 @@ export function resolveHighlightTarget(target: HighlightTarget, signal: AbortSig
     if (elements.length === 1) exact.add(elements[0]);
   }
   if (exact.size) return exact.size === 1 ? [...exact][0] : null;
-  if (target.discovered) return null;
+  if (target.discovered && !target.ordinary) return null;
   const matchesByMeaning: Element[] = [];
   const complete = walkInterface(element => {
     if (matchesByMeaning.length < 2 && matches(element)) matchesByMeaning.push(element);
