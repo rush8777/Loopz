@@ -48,7 +48,7 @@ test("trusted unscanned page discovers documented ordinary controls and continue
   expect(approved.status(), await approved.text()).toBe(200);
   const source = await request.post(admin + "/knowledge/sources", { headers, data: { type: "manual", visibility: "public",
     name: "Automation instructions", config: { title: "Automation instructions",
-      content: 'For task completion, open "Select a trigger" and choose Task completed. Click Export report.' } } });
+      content: 'For task completion, open "Select a trigger" and choose Task completed. Report data is available as a downloadable file.' } } });
   expect(source.status(), await source.text()).toBe(201);
   const sourceId = (await source.json()).source.id;
   await expect.poll(async () => {
@@ -81,11 +81,16 @@ test("trusted unscanned page discovers documented ordinary controls and continue
   await launcher.click();
   await page.getByRole("button", { name: "Turn on screen access" }).click();
   await page.getByRole("button", { name: "Allow for this website" }).click();
+  await expect(page.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
   const input = page.getByRole("textbox", { name: "Your message" });
   const follower = page.locator("[data-movcues-guidance-instruction]");
   const before = await calls();
   const start = Date.now();
-  await input.fill("Where is the Export button?"); await input.press("Enter");
+  const observed = page.waitForRequest(req => req.url().includes("/messages?") && req.method() === "POST");
+  await input.fill("Where can I download a report?"); await input.press("Enter");
+  const captured = (await observed).postDataJSON().screen;
+  expect(captured.discovered).toContainEqual(expect.objectContaining({ label: "Export report", role: "button", ordinary: true }));
+  expect(JSON.stringify(captured)).not.toMatch(/fixture-private-query|fixture-secret-value|fixture-customer-name/);
   await page.getByRole("article").last().getByRole("button", { name: "Show me where" }).click();
   await expect(follower).toContainText("Export report");
   expect(await calls()).toBe(before + 1);
@@ -102,10 +107,10 @@ test("trusted unscanned page discovers documented ordinary controls and continue
   const transitionStart = Date.now(), networkStart = network.length;
   await page.getByRole("combobox", { name: "Select a trigger" }).click();
   await expect(follower).toContainText("Task completed");
-  expect(await calls()).toBe(workflowCalls + 2);
+  expect(await calls()).toBe(workflowCalls + 1);
   expect(taskRequests.find(item => item.event === "observe").taskId).toBe(accepted.taskId);
   console.info("Trusted delayed workflow", { firstHighlightMs: transitionStart - workflowStart, nextHighlightMs: Date.now() - transitionStart,
-    requests: network.slice(networkStart), calls: 2 });
+    requests: network.slice(networkStart), calls: 1 });
   // Exercise the full lease boundary while paused; resume must rebind from a
   // fresh observation rather than retaining the expired control ID.
   const dock = page.getByRole("region", { name: "Geo guidance dock" });
@@ -115,14 +120,14 @@ test("trusted unscanned page discovers documented ordinary controls and continue
   const resumeAt = Date.now();
   await dock.getByRole("button", { name: "Resume guidance" }).click();
   await expect(follower).toContainText("Task completed");
-  expect(await calls()).toBe(workflowCalls + 2);
+  expect(await calls()).toBe(workflowCalls + 1);
   console.info("Trusted expired lease renewal", { highlightMs: Date.now() - resumeAt, additionalModelCalls: 0 });
   await page.getByRole("option", { name: "Task created" }).click();
   await expect(follower).toContainText("Task completed");
   const finish = page.waitForResponse(response => response.url().includes("/task?") && response.request().postDataJSON()?.event === "observe");
   await page.getByRole("option", { name: "Task completed" }).click();
   expect(await (await finish).json()).toMatchObject({ id: accepted.taskId, status: "completed" });
-  expect(await calls()).toBe(workflowCalls + 2);
+  expect(await calls()).toBe(workflowCalls + 1);
   await expect(follower).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__geoTransitionStats.active)).toBe(0);
   await context.unrouteAll({ behavior: "ignoreErrors" });
