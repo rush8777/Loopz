@@ -1,3 +1,14 @@
+const reasons: Record<string, string> = {
+  no_relevant_knowledge: "No relevant product knowledge found. Add or sync public documentation.",
+  insufficient_evidence: "Geo found documentation but could not confidently match it to this control.",
+  ambiguous_control: "Multiple controls match the evidence. Review the control context.",
+  conflicting_evidence: "Product documentation conflicts. Review the sources.",
+  retrieval_unavailable: "Knowledge retrieval did not finish. Try again.",
+  grounding_rejected: "The suggested description could not be verified against its source.",
+  knowledge_not_indexed: "Public knowledge is not indexed. Sync it in Knowledge first.",
+};
+export const descriptionFailure = (reason?: string) => reasons[reason ?? ""] ?? "Geo couldn’t verify a description. Review or edit it manually.";
+
 export type ScanDescription = {
   id: string;
   label: string;
@@ -64,7 +75,7 @@ export function scanDescriptionClient(endpoint: string, access: ScanExchange, se
     async enrich(ids: string[], signal: AbortSignal, waiting: (seconds: number) => void, regenerate = false) {
       for (;;) {
         try {
-          return await request<{ suggestions: ScanSuggestion[]; uncertain: string[]; tokens: number }>("/enrich",
+          return await request<{ suggestions: ScanSuggestion[]; uncertain: string[]; diagnostics?: { id: string; reason: string }[]; tokens: number }>("/enrich",
             { ids, ...(regenerate && { regenerate: true }) }, signal);
         } catch (error) {
           if (!(error instanceof ScanRequestError) || !error.retryAfter ||

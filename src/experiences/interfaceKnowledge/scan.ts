@@ -8,7 +8,7 @@ import { scanControls, scanDescriptionPanel, scanDescriptionStyles, scanReview }
 import { resolveHighlightTarget } from "./highlight";
 import { moveReviewPanel } from "./scanPanel";
 import { scanHighlight } from "./scanHighlight";
-import { scanDescriptionClient, type ScanDescription, type ScanExchange, type ScanSuggestion } from "./scanDescriptions";
+import { descriptionFailure, scanDescriptionClient, type ScanDescription, type ScanExchange, type ScanSuggestion } from "./scanDescriptions";
 import type { ScanRuntime } from "./types";
 
 const noLabels = new Set<string>();
@@ -82,6 +82,7 @@ export const scanner: ScanRuntime = {
       description: string;
       saved?: ScanDescription;
       detailStatus: HTMLElement;
+      failure?: string;
       selectors: string[];
       region: ReturnType<typeof coarsePosition>;
       destination?: string;
@@ -226,11 +227,13 @@ export const scanner: ScanRuntime = {
 
     function updateDescriptionRow(record: Candidate) {
       record.detailStatus.textContent = describeStatus(record);
+      record.detailStatus.title = record.failure ?? "";
     }
 
     function remember(record: Candidate, saved: ScanDescription) {
       savedControls.set(saved.id, saved);
       record.saved = saved;
+      record.failure = undefined;
       record.description = saved.description;
       updateDescriptionRow(record);
     }
@@ -290,7 +293,7 @@ export const scanner: ScanRuntime = {
       editing = { element, record };
       find("[data-description-title]").textContent = record.name ?? record.facts.role;
       renderEditor(record);
-      editorMessage("");
+      editorMessage(record.failure ?? "");
       record.edit.setAttribute("aria-current", "true");
       emphasize(element, record, true);
       dialog.showModal();
@@ -412,6 +415,10 @@ export const scanner: ScanRuntime = {
           const result = await client.enrich(keys.slice(offset, offset + 8), task.signal, seconds =>
             progressMessage(`Rate limited. Resuming in up to ${seconds} seconds…`));
           if (task.signal.aborted) break;
+          for (const id of result.uncertain) {
+            const record = ids.get(id);
+            if (record) { record.failure = descriptionFailure(result.diagnostics?.find(item => item.id === id)?.reason); updateDescriptionRow(record); }
+          }
           if (result.suggestions.length) {
             const updates = await client.save(result.suggestions.map(({ id, description, semantic, proof }) =>
               ({ id, description, ai: { semantic, proof } })));
@@ -456,8 +463,10 @@ export const scanner: ScanRuntime = {
           const suggestion = enriched.suggestions[0];
           selected.preview = suggestion ?? activePreview;
           if (suggestion) renderEditor(record, suggestion);
+          record.failure = suggestion ? undefined : descriptionFailure(enriched.diagnostics?.find(item => item.id === record.saved!.id)?.reason);
+          updateDescriptionRow(record);
           editorMessage(suggestion ? "Preview ready. Save changes to keep it in the draft."
-            : "Geo couldn’t verify a description. Review or edit it manually.");
+            : record.failure!);
         } else {
           const [saved] = await client.save([{ id: record.saved.id, description,
             ai: activePreview && { semantic: activePreview.semantic, proof: activePreview.proof } }]);

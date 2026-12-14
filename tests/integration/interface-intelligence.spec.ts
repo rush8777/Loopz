@@ -195,7 +195,9 @@ test("curates a page on site and answers a permitted live state with a bounded p
   const enriched = scan.waitForResponse(response => response.url().endsWith("/public/interface-editor/enrich") &&
     response.request().method() === "POST");
   await generate.click();
-  expect((await (await enriched).json()).tokens).toBe(245);
+  const enrichment = await (await enriched).json();
+  expect(enrichment.tokens).toBe(345); // synthesis plus independent goal verification
+  expect(enrichment.suggestions).toHaveLength(1);
   await expect(results.getByText(/1 AI descriptions saved to draft/)).toBeVisible();
   await editInvite.last().click();
   const inviteCard = scan.getByRole("dialog", { name: "🧑🏽‍💻 Invite member" });
@@ -224,14 +226,14 @@ test("curates a page on site and answers a permitted live state with a bounded p
 
   await page.reload();
   await page.getByLabel("Search elements").fill("Project filter");
-  await expect(page.getByText("Project filter · combobox · Excluded")).toBeVisible();
-  await page.getByText("Project filter · combobox · Excluded").click();
+  await expect(page.getByRole("button", { name: "Project filter combobox · Excluded" })).toBeVisible();
+  await page.getByRole("button", { name: "Project filter combobox · Excluded" }).click();
   await page.getByRole("switch", { name: "Allow Geo to read" }).click();
+  await page.keyboard.press("Escape");
   await page.getByLabel("Search elements").fill("Invite member");
-  await page.getByText("🧑🏽‍💻 Invite member · button · Excluded").click();
+  await page.getByRole("button", { name: "🧑🏽‍💻 Invite member button · Excluded" }).click();
   await page.getByRole("switch", { name: "Allow Geo to read" }).click();
-  await page.getByRole("navigation", { name: "Interface page sections" }).getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("switch", { name: "Offer live screen access" }).click();
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Page actions" }).click();
   await page.getByRole("menuitem", { name: "Save draft" }).click();
   await expect(page.getByText("Draft saved.")).toBeVisible();
@@ -243,10 +245,16 @@ test("curates a page on site and answers a permitted live state with a bounded p
     expect.objectContaining({ label: "🧑🏽‍💻 Invite member", description: inviteDescription, readable: true,
       semantic: expect.objectContaining({ goals: expect.arrayContaining(["Collaborate with a colleague"]) }) }),
   ]));
+  await page.getByRole("navigation", { name: "Interface page sections" }).getByRole("button", { name: "Settings" }).click();
   await page.goBack();
   await expect(page.getByRole("navigation", { name: "Interface page sections" }).getByRole("button", { name: "Elements" })).toHaveAttribute("aria-current", "page");
   await page.goForward();
-  await expect(page.getByRole("switch", { name: "Offer live screen access" })).toBeChecked();
+  await expect(page.getByRole("navigation", { name: "Interface page sections" }).getByRole("button", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: "Interface pages", exact: true }).click();
+  const screenToggle = page.getByRole("switch", { name: "Offer live screen access for Project interface" });
+  await screenToggle.click();
+  await expect(screenToggle).toBeChecked();
+  await expect.poll(async () => (await (await request.get(`${admin}/knowledge/interface/pages/${pageId}`, { headers })).json()).page.active.liveEnabled).toBe(true);
 
   const widget = await request.post(admin + "/experiences", { headers, data: { kind: "widget", widgetType: "geo_agent", name: "Geo", builderMode: "geo_agent" } });
   expect(widget.status(), await widget.text()).toBe(201);

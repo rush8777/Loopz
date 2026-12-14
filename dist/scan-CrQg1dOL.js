@@ -1,6 +1,6 @@
 import { g as geoDockMark, d as dockIcon, E as EditorDock, a as dockPanelStyles } from "./EditorDockPanelStyles-C-ifms_P.js";
-import { i as isApprovedSemanticAttribute, c as composedParent, s as strictSemanticRoute, m as matchesScreenPage, a as isStrictlyExcluded, b as interfaceNodes, n as normalizeStaticSemanticLabel, d as isInterfaceCandidate, r as readStrictSemantics, e as suggestInterfaceLabel, f as coarsePosition, g as resolveHighlightTarget } from "./reader-BGpDUePp.js";
-import { c as clampPosition, p as positionFrame, s as setRect } from "./module-Dw4Za2lr.js";
+import { i as isApprovedSemanticAttribute, c as composedParent, s as strictSemanticRoute, m as matchesScreenPage, a as isStrictlyExcluded, b as interfaceNodes, n as normalizeStaticSemanticLabel, d as isInterfaceCandidate, r as readStrictSemantics, e as suggestInterfaceLabel, f as coarsePosition, g as resolveHighlightTarget } from "./reader-DQScTDK9.js";
+import { c as clampPosition, p as positionFrame, s as setRect } from "./module-BmHqwRwR.js";
 const MAX_CANDIDATES = 160;
 const attributes = ["data-movcues-target", "data-testid", "data-qa"];
 function safeTargets(element) {
@@ -207,6 +207,16 @@ function scanHighlight(outline, marks, targets, signal) {
     }
   };
 }
+const reasons = {
+  no_relevant_knowledge: "No relevant product knowledge found. Add or sync public documentation.",
+  insufficient_evidence: "Geo found documentation but could not confidently match it to this control.",
+  ambiguous_control: "Multiple controls match the evidence. Review the control context.",
+  conflicting_evidence: "Product documentation conflicts. Review the sources.",
+  retrieval_unavailable: "Knowledge retrieval did not finish. Try again.",
+  grounding_rejected: "The suggested description could not be verified against its source.",
+  knowledge_not_indexed: "Public knowledge is not indexed. Sync it in Knowledge first."
+};
+const descriptionFailure = (reason) => reasons[reason ?? ""] ?? "Geo couldn’t verify a description. Review or edit it manually.";
 class ScanRequestError extends Error {
   constructor(status, message, retryAfter) {
     super(message);
@@ -484,10 +494,12 @@ const scanner = {
     };
     function updateDescriptionRow(record) {
       record.detailStatus.textContent = describeStatus(record);
+      record.detailStatus.title = record.failure ?? "";
     }
     function remember(record, saved) {
       savedControls.set(saved.id, saved);
       record.saved = saved;
+      record.failure = void 0;
       record.description = saved.description;
       updateDescriptionRow(record);
     }
@@ -543,7 +555,7 @@ const scanner = {
       editing = { element, record };
       find("[data-description-title]").textContent = record.name ?? record.facts.role;
       renderEditor(record);
-      editorMessage("");
+      editorMessage(record.failure ?? "");
       record.edit.setAttribute("aria-current", "true");
       emphasize(element, record, true);
       dialog.showModal();
@@ -638,7 +650,7 @@ const scanner = {
       }
     }
     async function generate() {
-      var _a;
+      var _a, _b, _c;
       if (saving) return;
       refresh();
       const checked = [...candidates].some(([, record]) => record.reviewed.checked);
@@ -669,6 +681,13 @@ const scanner = {
           progressMessage(`Generating descriptions · ${processed} of ${keys.length + missing}`);
           const result = await client.enrich(keys.slice(offset, offset + 8), task.signal, (seconds) => progressMessage(`Rate limited. Resuming in up to ${seconds} seconds…`));
           if (task.signal.aborted) break;
+          for (const id of result.uncertain) {
+            const record = ids.get(id);
+            if (record) {
+              record.failure = descriptionFailure((_c = (_b = result.diagnostics) == null ? void 0 : _b.find((item) => item.id === id)) == null ? void 0 : _c.reason);
+              updateDescriptionRow(record);
+            }
+          }
           if (result.suggestions.length) {
             const updates = await client.save(result.suggestions.map(({ id, description, semantic, proof }) => ({ id, description, ai: { semantic, proof } })));
             for (const element of updates) remember(ids.get(element.id), element);
@@ -687,7 +706,7 @@ const scanner = {
       }
     }
     async function changeDescription(regenerate) {
-      var _a, _b;
+      var _a, _b, _c, _d;
       const selected = editing;
       if (saving || !selected) return;
       const { element, record } = selected;
@@ -713,7 +732,9 @@ const scanner = {
           const suggestion = enriched.suggestions[0];
           selected.preview = suggestion ?? activePreview;
           if (suggestion) renderEditor(record, suggestion);
-          editorMessage(suggestion ? "Preview ready. Save changes to keep it in the draft." : "Geo couldn’t verify a description. Review or edit it manually.");
+          record.failure = suggestion ? void 0 : descriptionFailure((_d = (_c = enriched.diagnostics) == null ? void 0 : _c.find((item) => item.id === record.saved.id)) == null ? void 0 : _d.reason);
+          updateDescriptionRow(record);
+          editorMessage(suggestion ? "Preview ready. Save changes to keep it in the draft." : record.failure);
         } else {
           const [saved] = await client.save([{
             id: record.saved.id,
@@ -841,4 +862,4 @@ const scanner = {
 export {
   scanner
 };
-//# sourceMappingURL=scan-Cv9YjIU4.js.map
+//# sourceMappingURL=scan-CrQg1dOL.js.map

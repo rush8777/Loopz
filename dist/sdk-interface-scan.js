@@ -518,9 +518,10 @@
     const names = /* @__PURE__ */ new Set([target.label]);
     const parents = new Set(target.parentLabel ? [target.parentLabel] : []);
     function matches(element) {
-      var _a;
+      var _a, _b;
+      if (target.discovered && !target.ordinary && (element.getAttribute("data-movcues-readable") !== "true" || !element.hasAttribute("data-movcues-name"))) return false;
       const facts = readStrictSemantics(element, names, true);
-      if (!facts || facts.disabled || facts.role !== target.role || facts.label !== target.label || target.container && target.container !== facts.container) return false;
+      if (!facts || facts.disabled || facts.role !== target.role || (target.ordinary ? ((_a = suggestInterfaceLabel(element)) == null ? void 0 : _a.toLowerCase()) !== target.label.toLowerCase() || element.matches('input[type="submit"],button[type="submit"],form button:not([type])') : facts.label !== target.label) || target.container && target.container !== facts.container) return false;
       if (target.destination) {
         if (!(element instanceof HTMLAnchorElement)) return false;
         const url = new URL(element.href);
@@ -528,7 +529,7 @@
       }
       if (!parents.size) return true;
       for (let parent = composedParent(element); parent; parent = composedParent(parent)) {
-        if (((_a = readStrictSemantics(parent, parents, true)) == null ? void 0 : _a.label) === target.parentLabel) return true;
+        if (((_b = readStrictSemantics(parent, parents, true)) == null ? void 0 : _b.label) === target.parentLabel) return true;
       }
       return false;
     }
@@ -539,6 +540,7 @@
       if (elements.length === 1) exact.add(elements[0]);
     }
     if (exact.size) return exact.size === 1 ? [...exact][0] : null;
+    if (target.discovered && !target.ordinary) return null;
     const matchesByMeaning = [];
     const complete = walkInterface((element) => {
       if (matchesByMeaning.length < 2 && matches(element)) matchesByMeaning.push(element);
@@ -784,6 +786,16 @@
       }
     };
   }
+  const reasons = {
+    no_relevant_knowledge: "No relevant product knowledge found. Add or sync public documentation.",
+    insufficient_evidence: "Geo found documentation but could not confidently match it to this control.",
+    ambiguous_control: "Multiple controls match the evidence. Review the control context.",
+    conflicting_evidence: "Product documentation conflicts. Review the sources.",
+    retrieval_unavailable: "Knowledge retrieval did not finish. Try again.",
+    grounding_rejected: "The suggested description could not be verified against its source.",
+    knowledge_not_indexed: "Public knowledge is not indexed. Sync it in Knowledge first."
+  };
+  const descriptionFailure = (reason) => reasons[reason ?? ""] ?? "Geo couldn’t verify a description. Review or edit it manually.";
   class ScanRequestError extends Error {
     constructor(status, message, retryAfter) {
       super(message);
@@ -1061,10 +1073,12 @@
       };
       function updateDescriptionRow(record) {
         record.detailStatus.textContent = describeStatus(record);
+        record.detailStatus.title = record.failure ?? "";
       }
       function remember(record, saved) {
         savedControls.set(saved.id, saved);
         record.saved = saved;
+        record.failure = void 0;
         record.description = saved.description;
         updateDescriptionRow(record);
       }
@@ -1120,7 +1134,7 @@
         editing = { element, record };
         find("[data-description-title]").textContent = record.name ?? record.facts.role;
         renderEditor(record);
-        editorMessage("");
+        editorMessage(record.failure ?? "");
         record.edit.setAttribute("aria-current", "true");
         emphasize(element, record, true);
         dialog.showModal();
@@ -1215,7 +1229,7 @@
         }
       }
       async function generate() {
-        var _a;
+        var _a, _b, _c;
         if (saving) return;
         refresh();
         const checked = [...candidates].some(([, record]) => record.reviewed.checked);
@@ -1246,6 +1260,13 @@
             progressMessage(`Generating descriptions · ${processed} of ${keys.length + missing}`);
             const result = await client.enrich(keys.slice(offset, offset + 8), task.signal, (seconds) => progressMessage(`Rate limited. Resuming in up to ${seconds} seconds…`));
             if (task.signal.aborted) break;
+            for (const id of result.uncertain) {
+              const record = ids.get(id);
+              if (record) {
+                record.failure = descriptionFailure((_c = (_b = result.diagnostics) == null ? void 0 : _b.find((item) => item.id === id)) == null ? void 0 : _c.reason);
+                updateDescriptionRow(record);
+              }
+            }
             if (result.suggestions.length) {
               const updates = await client.save(result.suggestions.map(({ id, description, semantic, proof }) => ({ id, description, ai: { semantic, proof } })));
               for (const element of updates) remember(ids.get(element.id), element);
@@ -1264,7 +1285,7 @@
         }
       }
       async function changeDescription(regenerate) {
-        var _a, _b;
+        var _a, _b, _c, _d;
         const selected = editing;
         if (saving || !selected) return;
         const { element, record } = selected;
@@ -1290,7 +1311,9 @@
             const suggestion = enriched.suggestions[0];
             selected.preview = suggestion ?? activePreview;
             if (suggestion) renderEditor(record, suggestion);
-            editorMessage(suggestion ? "Preview ready. Save changes to keep it in the draft." : "Geo couldn’t verify a description. Review or edit it manually.");
+            record.failure = suggestion ? void 0 : descriptionFailure((_d = (_c = enriched.diagnostics) == null ? void 0 : _c.find((item) => item.id === record.saved.id)) == null ? void 0 : _d.reason);
+            updateDescriptionRow(record);
+            editorMessage(suggestion ? "Preview ready. Save changes to keep it in the draft." : record.failure);
           } else {
             const [saved] = await client.save([{
               id: record.saved.id,
