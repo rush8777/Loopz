@@ -811,12 +811,50 @@ class GeoAgentWidget implements GeoAgentRuntime {
     if (id) void this.request(`/conversations/${encodeURIComponent(id)}/messages/${pending.requestId}/cancel`, "POST", undefined, undefined, false, true).catch(() => {});
   }
 
-  private newConversation() {
+  private async newConversation() {
     if (this.pending || this.opening || this.screenBusy || guidanceLive(this.guidance.state) || this.task) return;
     this.dismissScreenPrompt();
-    this.screen.clear();
-    this.persistScreenConsent();
-    if (this.session) delete this.session.conversationId;
+    this.endHighlight(false);
+    const consent = this.screen.siteConsent;
+    const from = this.session?.conversationId;
+    if (consent && from) {
+      const url = location.href;
+      const body = { transfer: { from, to: crypto.randomUUID(), consent: consent.consent } };
+      this.screenRequest?.abort();
+      this.opening = true;
+      this.screenBusy = true;
+      this.renderScreen();
+      this.updateControls();
+      try {
+        const start = () => this.request("/conversations", "POST", body, AbortSignal.timeout(5000));
+        const response = await start().catch(error => {
+          if (this.destroyed || error instanceof GeoRequestError && error.status < 500) throw error;
+          return start();
+        });
+        const data = await response.json() as { conversationId: string; screen?: ScreenAvailability; screenConsent?: SiteScreenConsent | null };
+        if (this.destroyed || !this.session) return;
+        this.session.conversationId = data.conversationId;
+        if (url !== location.href) this.screen.clear(false, true);
+        this.syncScreen(data.screen, url, data.screenConsent ?? null);
+        this.screenContextRoute = undefined;
+        this.persist();
+      } catch {
+        this.setStatus("Couldn’t start a new chat. Try again.");
+        return;
+      } finally {
+        this.opening = false;
+        this.screenBusy = false;
+        if (!this.destroyed) {
+          this.renderScreen();
+          this.updateControls();
+          if (url !== location.href) void this.refreshScreenContext();
+        }
+      }
+    } else {
+      this.screen.clear();
+      this.persistScreenConsent();
+      if (this.session) delete this.session.conversationId;
+    }
     this.persist();
     this.turns = [];
     this.render();
