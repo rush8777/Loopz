@@ -2123,14 +2123,21 @@ input:focus-visible{outline-offset:-2px}
         });
         this.renderGuidance();
         this.setStatus(guidancePresentation ? "Guidance active. Press Escape to dismiss." : "Control highlighted.");
-        const expires = window.setTimeout(() => this.endHighlight(), Math.max(0, policy.expiresAt - Date.now()));
+        const expireAfter = (expiresAt) => window.setTimeout(() => this.endHighlight(), Math.max(0, expiresAt - Date.now()));
+        let expires = expireAfter(policy.expiresAt);
         let validating = false;
         const revalidate = window.setInterval(async () => {
+          var _a2, _b2;
           if (validating) return;
           validating = true;
           try {
             const renewed = await accept();
-            if (!controller.signal.aborted && (!renewed || renewed.page !== policy.page || renewed.revision !== policy.revision || renewed.instruction !== policy.instruction || renewed.canFollowClick !== policy.canFollowClick || renewed.observeAfterClick !== policy.observeAfterClick || JSON.stringify(renewed.transition) !== JSON.stringify(policy.transition) || JSON.stringify(renewed.transitionCandidates) !== JSON.stringify(policy.transitionCandidates) || JSON.stringify(renewed.target) !== JSON.stringify(policy.target))) unavailable();
+            if (controller.signal.aborted) return;
+            if (!renewed || renewed.page !== policy.page || renewed.revision !== policy.revision || renewed.instruction !== policy.instruction || renewed.canFollowClick !== policy.canFollowClick || renewed.observeAfterClick !== policy.observeAfterClick || JSON.stringify(renewed.transition) !== JSON.stringify(policy.transition) || JSON.stringify(renewed.transitionCandidates) !== JSON.stringify(policy.transitionCandidates) || JSON.stringify(renewed.target) !== JSON.stringify(policy.target)) unavailable();
+            else if (((_a2 = this.task) == null ? void 0 : _a2.status) === "guiding" && ((_b2 = this.task.highlight) == null ? void 0 : _b2.actionId) === action.actionId) {
+              clearTimeout(expires);
+              expires = expireAfter(renewed.expiresAt);
+            }
           } catch {
             if (!controller.signal.aborted) unavailable();
           } finally {
