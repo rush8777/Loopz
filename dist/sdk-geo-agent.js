@@ -1,57 +1,5 @@
 (function() {
   "use strict";
-  function waitForTransition(signal, check, timeoutMs = 4e3) {
-    return new Promise((resolve) => {
-      if (signal.aborted) {
-        resolve(false);
-        return;
-      }
-      let frame = 0;
-      let quiet = 0;
-      let changed = !(check == null ? void 0 : check());
-      const overlay = "[data-movcues-geo-agent],[data-movcues-target-highlight],[data-movcues-guidance-instruction],[data-movcues-experience-root]";
-      const relevant = (node) => !(node instanceof Element && node.closest(overlay));
-      const finish = (success) => {
-        observer.disconnect();
-        cancelAnimationFrame(frame);
-        clearTimeout(quiet);
-        clearTimeout(timeout);
-        signal.removeEventListener("abort", abort);
-        resolve(success && !signal.aborted);
-      };
-      const abort = () => finish(false);
-      const evaluate = () => {
-        frame = 0;
-        if (signal.aborted) {
-          finish(false);
-          return;
-        }
-        if (!check) {
-          clearTimeout(quiet);
-          quiet = window.setTimeout(() => finish(true), 180);
-          return;
-        }
-        const satisfied = check();
-        if (!satisfied) changed = true;
-        else if (changed) finish(true);
-      };
-      const observer = new MutationObserver((records) => {
-        if (!records.some((record) => relevant(record.target) && (record.type !== "childList" || [...record.addedNodes, ...record.removedNodes].some(relevant)))) return;
-        if (frame) return;
-        frame = requestAnimationFrame(evaluate);
-      });
-      const timeout = window.setTimeout(() => finish(!check), timeoutMs);
-      signal.addEventListener("abort", abort, { once: true });
-      observer.observe(document.documentElement, {
-        subtree: true,
-        childList: true,
-        attributes: true,
-        characterData: true,
-        attributeFilter: ["aria-expanded", "aria-selected", "aria-disabled", "aria-hidden", "hidden", "disabled", "class", "style", "open", "inert"]
-      });
-      if (check) frame = requestAnimationFrame(evaluate);
-    });
-  }
   const currentScriptElement = typeof document !== "undefined" && document.currentScript instanceof HTMLScriptElement ? document.currentScript : null;
   const currentScriptUrl = (currentScriptElement == null ? void 0 : currentScriptElement.src) ?? null;
   const pendingLoads = /* @__PURE__ */ new Map();
@@ -121,6 +69,58 @@
   function escapeAttribute(value) {
     if (typeof CSS !== "undefined" && typeof CSS.escape === "function") return CSS.escape(value);
     return value.replace(/["\\]/g, "\\$&");
+  }
+  function waitForTransition(signal, check, timeoutMs = 4e3) {
+    return new Promise((resolve) => {
+      if (signal.aborted) {
+        resolve(false);
+        return;
+      }
+      let frame = 0;
+      let quiet = 0;
+      let changed = !(check == null ? void 0 : check());
+      const overlay = "[data-movcues-geo-agent],[data-movcues-target-highlight],[data-movcues-guidance-instruction],[data-movcues-experience-root]";
+      const relevant = (node) => !(node instanceof Element && node.closest(overlay));
+      const finish = (success) => {
+        observer.disconnect();
+        cancelAnimationFrame(frame);
+        clearTimeout(quiet);
+        clearTimeout(timeout);
+        signal.removeEventListener("abort", abort);
+        resolve(success && !signal.aborted);
+      };
+      const abort = () => finish(false);
+      const evaluate = () => {
+        frame = 0;
+        if (signal.aborted) {
+          finish(false);
+          return;
+        }
+        if (!check) {
+          clearTimeout(quiet);
+          quiet = window.setTimeout(() => finish(true), 180);
+          return;
+        }
+        const satisfied = check();
+        if (!satisfied) changed = true;
+        else if (changed) finish(true);
+      };
+      const observer = new MutationObserver((records) => {
+        if (!records.some((record) => relevant(record.target) && (record.type !== "childList" || [...record.addedNodes, ...record.removedNodes].some(relevant)))) return;
+        if (frame) return;
+        frame = requestAnimationFrame(evaluate);
+      });
+      const timeout = window.setTimeout(() => finish(!check), timeoutMs);
+      signal.addEventListener("abort", abort, { once: true });
+      observer.observe(document.documentElement, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        characterData: true,
+        attributeFilter: ["aria-expanded", "aria-selected", "aria-disabled", "aria-hidden", "hidden", "disabled", "class", "style", "open", "inert"]
+      });
+      if (check) frame = requestAnimationFrame(evaluate);
+    });
   }
   const revoked = () => new DOMException("Screen access ended", "AbortError");
   class ScreenAccess {
@@ -303,7 +303,7 @@
       const base = { actionId: action.actionId, expiresAt: action.expiresAt };
       if (action.type === "start_guide" && action.label === "Guide me") return [{ ...base, type: "start_guide", label: "Guide me" }];
       if (action.type === "highlight_element" && action.label === "Show me where") return [{ ...base, type: "highlight_element", label: "Show me where" }];
-      if (action.type === "start_task" && action.label === "Guide me through this") return [{ ...base, type: "start_task", label: "Guide me through this" }];
+      if (action.type === "start_task" && (action.label === "Guide me through this" || action.label === "Allow Geo to act")) return [{ ...base, type: "start_task", label: action.label }];
       return [];
     }).slice(0, 1);
   }
@@ -1194,11 +1194,12 @@ input:focus-visible{outline-offset:-2px}
       if (this.task && !options.preview) void this.restore();
     }
     renderScreen() {
-      var _a;
+      var _a, _b;
       if (this.destroyed) return;
       const state = this.screen.state;
       if (state !== "enabled") {
-        (_a = this.transition) == null ? void 0 : _a.abort();
+        (_a = this.executionRun) == null ? void 0 : _a.abort();
+        (_b = this.transition) == null ? void 0 : _b.abort();
         if (this.highlight) this.endHighlight();
       }
       const consent = state === "enabled" || !!this.screen.siteConsent;
@@ -1276,14 +1277,15 @@ input:focus-visible{outline-offset:-2px}
       return Boolean(this.task);
     }
     screenRouteChanged() {
-      var _a, _b, _c;
+      var _a, _b, _c, _d;
       if (this.task && (this.taskRoute === location.href || this.taskArrival === location.href)) return;
-      (_a = this.transition) == null ? void 0 : _a.abort();
+      (_a = this.executionRun) == null ? void 0 : _a.abort();
+      (_b = this.transition) == null ? void 0 : _b.abort();
       this.endHighlight(false);
       this.screen.clear(true, true);
       this.screenContextRoute = void 0;
-      (_b = this.screenRequest) == null ? void 0 : _b.abort();
-      if (this.taskRoute !== location.href) (_c = this.taskRequest) == null ? void 0 : _c.abort();
+      (_c = this.screenRequest) == null ? void 0 : _c.abort();
+      if (this.taskRoute !== location.href) (_d = this.taskRequest) == null ? void 0 : _d.abort();
       if (this.task) {
         if (this.taskRoute !== location.href) {
           const { id, revision, expiresAt } = this.task;
@@ -1344,19 +1346,20 @@ input:focus-visible{outline-offset:-2px}
       });
     }
     destroy(clearPersistence = false) {
-      var _a, _b, _c, _d;
-      (_a = this.transition) == null ? void 0 : _a.abort();
+      var _a, _b, _c, _d, _e;
+      (_a = this.executionRun) == null ? void 0 : _a.abort();
+      (_b = this.transition) == null ? void 0 : _b.abort();
       this.destroyed = true;
       this.endHighlight();
       this.screen.dispose(clearPersistence);
       if (clearPersistence) this.persistScreenConsent();
       this.lifecycle.abort();
-      (_b = this.screenRequest) == null ? void 0 : _b.abort();
-      (_c = this.taskRequest) == null ? void 0 : _c.abort();
+      (_c = this.screenRequest) == null ? void 0 : _c.abort();
+      (_d = this.taskRequest) == null ? void 0 : _d.abort();
       window.clearTimeout(this.taskExpiry);
       window.clearTimeout(this.dockTimer);
       if (clearPersistence) this.clearTask();
-      (_d = this.pending) == null ? void 0 : _d.controller.abort();
+      (_e = this.pending) == null ? void 0 : _e.controller.abort();
       this.pending = null;
       this.host.remove();
       if (clearPersistence && this.storageKey) {
@@ -1722,11 +1725,12 @@ input:focus-visible{outline-offset:-2px}
       }
     }
     clearTask() {
-      var _a, _b;
-      (_a = this.transition) == null ? void 0 : _a.abort();
+      var _a, _b, _c;
+      (_a = this.executionRun) == null ? void 0 : _a.abort();
+      (_b = this.transition) == null ? void 0 : _b.abort();
       this.queuedTaskEvent = void 0;
       if (this.task) this.endHighlight();
-      (_b = this.taskRequest) == null ? void 0 : _b.abort();
+      (_c = this.taskRequest) == null ? void 0 : _c.abort();
       window.clearTimeout(this.taskExpiry);
       this.task = void 0;
       this.dockIssue = "";
@@ -1760,19 +1764,21 @@ input:focus-visible{outline-offset:-2px}
       }
       void this.updateTask("accept", action, requiresScreen);
     }
-    async updateTask(event, offer, requiresScreen = false, observedAction) {
-      var _a, _b, _c, _d, _e, _g;
+    async updateTask(event, offer, requiresScreen = false, observedAction, operation) {
+      var _a, _b, _c, _d, _e, _f, _h;
       const taskId = (offer == null ? void 0 : offer.actionId) ?? ((_a = this.task) == null ? void 0 : _a.id);
       if (!taskId || this.destroyed || guidanceLive(this.guidance.state)) return;
+      const stopping = event === "cancel" || event === "pause" || event === "take_control";
+      if (stopping) (_b = this.executionRun) == null ? void 0 : _b.abort();
       if (this.taskRequest && !this.taskRequest.signal.aborted) {
-        if (event === "cancel" || event === "pause") {
+        if (stopping) {
           this.queuedTaskEvent = event;
-          (_b = this.transition) == null ? void 0 : _b.abort();
+          (_c = this.transition) == null ? void 0 : _c.abort();
           this.endHighlight(false);
         }
         return;
       }
-      (_c = this.transition) == null ? void 0 : _c.abort();
+      (_d = this.transition) == null ? void 0 : _d.abort();
       const controller = new AbortController();
       const url = location.href;
       this.taskRequest = controller;
@@ -1783,12 +1789,13 @@ input:focus-visible{outline-offset:-2px}
       this.dismissScreenPrompt();
       this.endHighlight(!["arrive", "continue", "observe", "extend"].includes(event));
       let extend = false;
+      let automatic = false;
       try {
         const session = await this.authenticate();
         if (!session.conversationId) return;
-        const identityToken = session.verified ? await ((_e = (_d = this.options).identityToken) == null ? void 0 : _e.call(_d)) : void 0;
+        const identityToken = session.verified ? await ((_f = (_e = this.options).identityToken) == null ? void 0 : _f.call(_e)) : void 0;
         const activation = event === "arrive" ? this.targetActivation() : void 0;
-        const send = async (revision = ((_f) => (_f = this.task) == null ? void 0 : _f.revision)()) => {
+        const send = async (revision = ((_g) => (_g = this.task) == null ? void 0 : _g.revision)()) => {
           const requestId = observedAction || event === "extend" ? crypto.randomUUID() : void 0;
           const capture = requestId ? await this.screen.capture(requestId, { conversationId: session.conversationId, token: session.token }, controller.signal) : void 0;
           if (requestId && !capture) throw new Error("Screen observation unavailable");
@@ -1796,6 +1803,8 @@ input:focus-visible{outline-offset:-2px}
             event,
             taskId,
             ...event !== "accept" && { revision },
+            ...(offer == null ? void 0 : offer.label) === "Allow Geo to act" && { executionConsent: true },
+            ...operation && { operationId: operation.id, ...operation.outcome && { outcome: operation.outcome } },
             ...activation && { activation },
             ...capture && { screen: capture.snapshot, requestId, ...observedAction && { actionId: observedAction } },
             ...identityToken && { identityToken }
@@ -1805,7 +1814,7 @@ input:focus-visible{outline-offset:-2px}
         let state = await send();
         if (controller.signal.aborted || url !== location.href || this.destroyed) return;
         if (event === "arrive" && state.refreshRequired) {
-          if (((_g = this.task) == null ? void 0 : _g.id) === state.id) this.task = { ...this.task, revision: state.revision };
+          if (((_h = this.task) == null ? void 0 : _h.id) === state.id) this.task = { ...this.task, revision: state.revision };
           state = await send(state.revision);
           if (controller.signal.aborted || url !== location.href || this.destroyed) return;
           if (state.refreshRequired) throw new Error("Task changed during navigation");
@@ -1832,7 +1841,8 @@ input:focus-visible{outline-offset:-2px}
           } catch {
           }
           extend = state.needsObservation === true && event !== "extend" && this.screen.state === "enabled";
-          if (!this.queuedTaskEvent) this.resumeTaskPresentation();
+          automatic = state.automatic === true;
+          if (!this.queuedTaskEvent && !automatic) this.resumeTaskPresentation();
         }
       } catch (error) {
         if (!controller.signal.aborted) {
@@ -1857,8 +1867,71 @@ input:focus-visible{outline-offset:-2px}
             this.queuedTaskEvent = void 0;
             if (queued && this.task) void this.updateTask(queued);
             else if (extend && this.task) void this.updateTask("extend");
+            else if (automatic && this.task) void this.executeCurrentStep();
           }
         }
+      }
+    }
+    async executeCurrentStep() {
+      var _a, _b, _c, _d;
+      const task = this.task;
+      if (!(task == null ? void 0 : task.automatic) || this.executionRun || this.screen.state !== "enabled" || this.taskRoute !== location.href) return;
+      const controller = this.executionRun = new AbortController();
+      const url = location.href;
+      const current = () => {
+        var _a2;
+        return !this.destroyed && !controller.signal.aborted && this.screen.state === "enabled" && ((_a2 = this.task) == null ? void 0 : _a2.id) === task.id && this.task.revision === task.revision && location.href === url;
+      };
+      const takeover = (event) => {
+        if (!event.isTrusted || event.composedPath().includes(this.host)) return;
+        controller.abort();
+        void this.updateTask("pause");
+      };
+      for (const event of ["pointerdown", "keydown", "input"]) {
+        document.addEventListener(event, takeover, { capture: true, signal: controller.signal });
+      }
+      this.renderDock();
+      let operation;
+      let outcome = "unknown";
+      try {
+        const [adapter, reader, session] = await Promise.all([(_b = (_a = this.options).loadExecutionAdapter) == null ? void 0 : _b.call(_a), this.screen.reader(), this.authenticate()]);
+        if (!adapter || !reader || !session.conversationId) throw new Error("Execution unavailable");
+        const identityToken = session.verified ? await ((_d = (_c = this.options).identityToken) == null ? void 0 : _d.call(_c)) : void 0;
+        if (!current()) return;
+        const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId)}/task`, "POST", {
+          event: "claim_operation",
+          taskId: task.id,
+          revision: task.revision,
+          ...identityToken && { identityToken }
+        }, controller.signal);
+        operation = await response.json();
+        if (!current()) return;
+        outcome = await adapter(operation, reader, controller.signal, current);
+        if (outcome === "navigating" && current()) {
+          const destination = operation.target.destination;
+          await waitForTransition(controller.signal, () => location.pathname === destination, 3500);
+          if (current()) outcome = "unknown";
+        }
+      } catch {
+      } finally {
+        const valid = current();
+        controller.abort();
+        if (this.executionRun === controller) this.executionRun = void 0;
+        if (valid) {
+          if (operation && outcome === "observed") void this.updateTask("observe", void 0, false, operation.highlightActionId, { id: operation.id });
+          else if (operation) void this.updateTask(
+            "operation_result",
+            void 0,
+            false,
+            void 0,
+            { id: operation.id, outcome: outcome === "local" ? "verified" : "unknown" }
+          );
+          else {
+            this.dockIssue = "Geo could not authorize the interaction.";
+            void this.updateTask("pause");
+          }
+        }
+        this.renderDock();
       }
     }
     renderGuidance() {
@@ -1919,7 +1992,7 @@ input:focus-visible{outline-offset:-2px}
     renderDock() {
       if (this.destroyed || this.options.preview) return;
       const task = this.task;
-      const working = !!this.taskRequest && !this.taskRequest.signal.aborted || !!this.transition && !this.transition.signal.aborted || !!task && this.actionPending;
+      const working = !!this.executionRun && !this.executionRun.signal.aborted || !!this.taskRequest && !this.taskRequest.signal.aborted || !!this.transition && !this.transition.signal.aborted || !!task && this.actionPending;
       const dockActive = !!task || working || !!this.dockTerminal;
       const consentPrompt = !this.screenNotice.hidden || this.screenBusy;
       this.launcher.hidden = dockActive;
@@ -1929,12 +2002,12 @@ input:focus-visible{outline-offset:-2px}
       const paused = (task == null ? void 0 : task.status) === "paused", blocked = (task == null ? void 0 : task.status) === "blocked", access = !!((task == null ? void 0 : task.highlight) || (task == null ? void 0 : task.needsObservation)) && this.screen.state !== "enabled";
       const confirm = (task == null ? void 0 : task.status) === "guiding" && task.canConfirm && !working && !access;
       const state = working ? "working" : !task ? "completed" : paused ? "paused" : blocked || this.dockIssue || access ? "blocked" : confirm ? "confirmation" : "guiding";
-      const message = working ? "Geo is working…" : !task ? this.dockTerminal : paused ? "Guidance paused" : access ? "Geo needs screen access" : blocked ? task.reason || task.instruction || "Couldn’t verify the next step" : this.dockIssue || (confirm ? task.highlight ? "Confirm when you’ve finished this step" : task.instruction || "Need your confirmation" : task.highlight ? `Geo${task.step ? ` · Step ${task.step}` : " is guiding"}` : task.instruction || "Geo is guiding you");
+      const message = working ? (task == null ? void 0 : task.execution) ? task.instruction || "Waiting for the interface…" : "Geo is working…" : !task ? this.dockTerminal : paused ? task.uncertain ? "Interaction unverified. Take control to check the result." : task.execution ? "Execution paused" : "Guidance paused" : access ? "Geo needs screen access" : blocked ? task.reason || task.instruction || "Couldn’t verify the next step" : this.dockIssue || (confirm ? task.highlight ? "Confirm when you’ve finished this step" : task.instruction || "Need your confirmation" : task.highlight ? `Geo${task.step ? ` · Step ${task.step}` : " is guiding"}` : task.instruction || "Geo is guiding you");
       this.dock.dataset.state = state;
       if (this.dockStatus.textContent !== message) this.dockStatus.textContent = message;
       const controls = [];
       if (task) {
-        if (paused && !working) controls.push(["Resume guidance", "play", () => void this.updateTask("resume")]);
+        if (paused && !working && !task.uncertain) controls.push([task.execution ? "Resume execution" : "Resume guidance", "play", () => void this.updateTask("resume")]);
         else if (access && !working && this.screen.state !== "unavailable") controls.push(["Enable screen access", "pointer", () => this.promptScreenAccess(() => {
           var _a;
           if (((_a = this.task) == null ? void 0 : _a.status) === "blocked") void this.updateTask("resume");
@@ -1954,6 +2027,7 @@ input:focus-visible{outline-offset:-2px}
           this.screen.clear();
           this.persistScreenConsent();
         }]);
+        if (task.execution) controls.push(["Take control", "pointer", () => void this.updateTask("take_control")]);
         controls.push(["Cancel task", "cancel", () => void this.updateTask("cancel")]);
       }
       const key = controls.map(([label]) => label).join("|");
@@ -1981,8 +2055,8 @@ input:focus-visible{outline-offset:-2px}
       }
     }
     resumeTaskPresentation() {
-      var _a;
-      if (!this.highlight && !this.actionPending && this.taskRoute === location.href && this.screen.state === "enabled" && ((_a = this.task) == null ? void 0 : _a.status) === "guiding" && this.task.highlight) {
+      var _a, _b;
+      if (!((_a = this.task) == null ? void 0 : _a.automatic) && !this.highlight && !this.actionPending && this.taskRoute === location.href && this.screen.state === "enabled" && ((_b = this.task) == null ? void 0 : _b.status) === "guiding" && this.task.highlight) {
         void this.startHighlight(this.task.highlight, this.task.instruction);
       }
     }
@@ -2289,7 +2363,13 @@ input:focus-visible{outline-offset:-2px}
   function mountGeoAgent(delivery, options) {
     return new GeoAgentWidget(delivery, options);
   }
-  const runtime = { mount: mountGeoAgent, createGuidance: createGeoGuidance };
+  const loadExecutionAdapter = () => {
+    const url = currentScriptUrl && new URL(currentScriptUrl);
+    if (!url || !/\/sdk-geo-agent(?:\.min)?\.js$/.test(url.pathname)) return Promise.resolve(null);
+    url.pathname = url.pathname.replace(/sdk-geo-agent/, "sdk-geo-execution");
+    return loadSdkBundle(url.href, () => window.__movcuesExecuteOperation__, "Geo execution", { timeoutMs: 5e3 });
+  };
+  const runtime = { mount: (delivery, options) => mountGeoAgent(delivery, { ...options, loadExecutionAdapter }), createGuidance: createGeoGuidance };
   window.__movcuesGeoAgentRuntime__ = runtime;
 })();
 //# sourceMappingURL=sdk-geo-agent.js.map
