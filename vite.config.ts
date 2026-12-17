@@ -16,7 +16,7 @@ const legacyEditorGlobal = (id: string) => {
   return legacyEditorExternals[name as keyof typeof legacyEditorExternals];
 };
 
-type BundleKind = "core" | "experiences" | "editor" | "module" | "v1" | "geo-agent" | "surveys" | "survey-editor" | "theme-preview" | "flow-authoring" | "canvas-editor" | "interface" | "interface-scan";
+type BundleKind = "core" | "experiences" | "editor" | "module" | "v1" | "geo-agent" | "geo-execution" | "surveys" | "survey-editor" | "theme-preview" | "flow-authoring" | "canvas-editor" | "interface" | "interface-scan";
 
 /**
  * Every CDN target is built as its own single-entry IIFE. The first
@@ -34,6 +34,7 @@ export default defineConfig(({ mode }) => {
     mode.startsWith("interface") ? "interface" :
     mode.startsWith("survey-editor") ? "survey-editor" :
     mode.startsWith("surveys") ? "surveys" :
+    mode.startsWith("geo-execution") ? "geo-execution" :
     mode.startsWith("geo-agent") ? "geo-agent" :
     mode.startsWith("experiences") ? "experiences" :
     mode.startsWith("editor") ? "editor" :
@@ -48,6 +49,7 @@ export default defineConfig(({ mode }) => {
     experiences: "src/experiences/runtimeBundleEntry.ts",
     editor: "src/experiences/editorBundleEntry.ts",
     "geo-agent": "src/experiences/geoAgentBundleEntry.ts",
+    "geo-execution": "src/experiences/geoExecutionBundleEntry.ts",
     surveys: "src/experiences/surveyBundleEntry.ts",
     "survey-editor": "src/experiences/surveyEditorBundleEntry.ts",
     "theme-preview": "src/experiences/themePreviewEntry.ts",
@@ -63,6 +65,7 @@ export default defineConfig(({ mode }) => {
     experiences: "MovcuesExperienceRuntimeBundle",
     editor: "MovcuesEditorRuntimeBundle",
     "geo-agent": "MovcuesGeoAgentRuntimeBundle",
+    "geo-execution": "MovcuesGeoExecutionAdapter",
     surveys: "MovcuesSurveyRuntimeBundle",
     "survey-editor": "MovcuesSurveyEditorBundle",
     "theme-preview": "MovcuesThemePreview",
@@ -76,6 +79,7 @@ export default defineConfig(({ mode }) => {
     experiences: "sdk-experiences",
     editor: "sdk-editor",
     "geo-agent": "sdk-geo-agent",
+    "geo-execution": "sdk-geo-execution",
     surveys: "sdk-surveys",
     "survey-editor": "sdk-survey-editor",
     "theme-preview": "sdk-theme-preview",
