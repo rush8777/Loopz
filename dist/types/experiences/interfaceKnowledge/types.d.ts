@@ -17,6 +17,7 @@ export type ScreenPolicy = {
         role: string;
         selectors: string[];
         container?: string;
+        expectedValue?: string;
     }[];
 };
 import type { coarsePosition } from "./geometry";
@@ -43,6 +44,7 @@ export type ScreenObservation = {
         expanded?: boolean;
         selected?: boolean;
         required?: boolean;
+        valueMatched?: boolean;
     }[];
 };
 export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "role" | "selectors" | "container"> & {
@@ -55,6 +57,7 @@ export type InterfaceTransition = {
     target: HighlightTarget;
     selected?: boolean;
     expanded?: boolean;
+    expectedValue?: string;
 };
 export type HighlightGrant = {
     page: string;
@@ -94,6 +97,7 @@ export type GuidancePresentationOptions = {
     instruction?: string;
     dismissOnTargetClick?: boolean;
     onTargetClick?: (element: Element, event: MouseEvent) => void;
+    onTargetChange?: (element: Element) => void;
 };
 export type InterfaceReader = {
     resolveExecutionTarget?(target: HighlightTarget, signal: AbortSignal): Element | null;

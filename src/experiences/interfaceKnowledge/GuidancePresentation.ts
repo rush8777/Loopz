@@ -175,6 +175,9 @@ export function presentGuidance(element: Element, options: GuidancePresentationO
     if (options.onTargetClick && validate()) options.onTargetClick(element, event);
     if (options.dismissOnTargetClick) finish("dismissed");
   }, { ...events, capture: true });
+  if (options.onTargetChange) for (const eventName of ["input", "change"]) window.addEventListener(eventName, event => {
+    if (event.isTrusted && event.composedPath().includes(element) && validate()) options.onTargetChange?.(element);
+  }, { ...events, capture: true });
   const timer = window.setInterval(() => { if (!validate()) finish("missing"); else markGeometry(); }, 500);
   signal.addEventListener("abort", stop, { once: true });
 

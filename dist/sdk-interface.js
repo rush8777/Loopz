@@ -443,6 +443,10 @@
       if (options.onTargetClick && validate()) options.onTargetClick(element, event);
       if (options.dismissOnTargetClick) finish("dismissed");
     }, { ...events, capture: true });
+    if (options.onTargetChange) for (const eventName of ["input", "change"]) window.addEventListener(eventName, (event) => {
+      var _a2;
+      if (event.isTrusted && event.composedPath().includes(element) && validate()) (_a2 = options.onTargetChange) == null ? void 0 : _a2.call(options, element);
+    }, { ...events, capture: true });
     const timer = window.setInterval(() => {
       if (!validate()) finish("missing");
       else markGeometry();
@@ -571,13 +575,17 @@
     if (value === "true" || value === "false") return value === "true";
     if (role === "option" && element instanceof HTMLOptionElement) return element.selected;
   }
+  function matchesReviewedValue(element, expected) {
+    if (element instanceof HTMLSelectElement) return !element.multiple && !element.disabled && element.value === expected && element.selectedOptions.length === 1 && !element.selectedOptions[0].disabled && !element.selectedOptions[0].closest("optgroup[disabled]");
+    return element instanceof HTMLInputElement && ["number", "text", "search"].includes(element.type) && !element.matches(":disabled") && !element.readOnly && element.value === expected && element.validity.valid;
+  }
   const reader = {
     resolveExecutionTarget(target, signal) {
       return target.selectors.length && !target.discovered ? resolveHighlightTarget(target, signal, () => false) : null;
     },
     matchesTransition(transition, signal) {
       const element = resolveHighlightTarget(transition.target, signal, walkInterface);
-      return !!element && !!coarsePosition(element) && (!transition.selected || selectedState(element, transition.target.role) === true) && (!transition.expanded || element.getAttribute("aria-expanded") === "true");
+      return !!element && !!coarsePosition(element) && (!transition.selected || selectedState(element, transition.target.role) === true) && (!transition.expanded || element.getAttribute("aria-expanded") === "true") && (transition.expectedValue === void 0 || matchesReviewedValue(element, transition.expectedValue));
     },
     highlight(target, color, signal, onEnd, presentation) {
       return showInterfaceHighlight(target, color, signal, onEnd, walkInterface, presentation);
@@ -669,6 +677,7 @@ ${facts.label}`) ?? [];
             position,
             ...selected !== void 0 && { selected },
             ...genericState ? {} : { enabled: !facts.disabled },
+            ...known.expectedValue !== void 0 && { valueMatched: matchesReviewedValue(element, known.expectedValue) },
             ...facts.expanded !== void 0 && ["menu", "menuitem", "button", "combobox", "textbox", "tab", "link"].includes(facts.role) && { expanded: facts.expanded },
             ...["textbox", "combobox", "checkbox", "radio"].includes(facts.role) && { required: facts.required }
           });

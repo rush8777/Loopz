@@ -1019,7 +1019,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
         mountFollower: this.options.mountGuidanceFollower, instruction: instruction ?? policy.instruction, dismissOnTargetClick: !this.tasks.task && !instruction,
         ...((policy.canFollowClick || policy.observeAfterClick) && { onTargetClick: (element, event) => {
           this.tasks.targetClicked(action.actionId, element, event, policy, reader);
-        } }) } : undefined));
+        } }), ...(policy.transition?.expectedValue !== undefined && { onTargetChange: () =>
+          this.tasks.targetValueChanged(action.actionId, policy, reader) }) } : undefined));
       const shown = show() || Boolean(instruction && await this.waitForHighlight(show, controller.signal, policy.expiresAt));
       if (controller.signal.aborted) return;
       if (!shown) { unavailable(); return; }

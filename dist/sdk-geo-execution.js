@@ -97,7 +97,13 @@
     const value = operation.value;
     if (typeof value !== "string" || operation.completion !== "local_value") return "unknown";
     let check;
-    if (operation.action === "type" && target instanceof HTMLInputElement && ["search", "text"].includes(target.type) && !target.readOnly && !target.disabled && !target.form && (target.maxLength < 0 || value.length <= target.maxLength)) {
+    if (operation.action === "type" && target instanceof HTMLInputElement && target.type === "number" && !target.readOnly && !target.matches(":disabled")) {
+      const candidate = target.cloneNode();
+      candidate.value = value;
+      if (!value || candidate.value !== value || !Number.isFinite(candidate.valueAsNumber) || !candidate.validity.valid) return "unknown";
+      if (target.value !== value && !setValue(target, value)) return "unknown";
+      check = () => target.value === value && target.validity.valid;
+    } else if (operation.action === "type" && target instanceof HTMLInputElement && ["search", "text"].includes(target.type) && !target.readOnly && !target.disabled && !target.form && (target.maxLength < 0 || value.length <= target.maxLength)) {
       if (target.value !== value && !setValue(target, value)) return "unknown";
       check = () => target.value === value;
     } else if (operation.action === "select" && target instanceof HTMLSelectElement && !target.multiple && !target.disabled && Array.from(target.options).filter((option) => option.value === value && !option.disabled && !option.closest("optgroup[disabled]")).length === 1) {

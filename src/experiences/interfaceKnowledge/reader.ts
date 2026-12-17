@@ -50,6 +50,13 @@ function selectedState(element: Element, role: string) {
   if (role === "option" && element instanceof HTMLOptionElement) return element.selected;
 }
 
+function matchesReviewedValue(element: Element, expected: string) {
+  if (element instanceof HTMLSelectElement) return !element.multiple && !element.disabled && element.value === expected &&
+    element.selectedOptions.length === 1 && !element.selectedOptions[0].disabled && !element.selectedOptions[0].closest("optgroup[disabled]");
+  return element instanceof HTMLInputElement && ["number", "text", "search"].includes(element.type) &&
+    !element.matches(":disabled") && !element.readOnly && element.value === expected && element.validity.valid;
+}
+
 export const reader: InterfaceReader = {
   resolveExecutionTarget(target, signal) {
     return target.selectors.length && !target.discovered ? resolveHighlightTarget(target, signal, () => false) : null;
@@ -57,7 +64,8 @@ export const reader: InterfaceReader = {
   matchesTransition(transition, signal) {
     const element = resolveHighlightTarget(transition.target, signal, walkInterface);
     return !!element && !!coarsePosition(element) && (!transition.selected || selectedState(element, transition.target.role) === true) &&
-      (!transition.expanded || element.getAttribute("aria-expanded") === "true");
+      (!transition.expanded || element.getAttribute("aria-expanded") === "true") &&
+      (transition.expectedValue === undefined || matchesReviewedValue(element, transition.expectedValue));
   },
   highlight(target, color, signal, onEnd, presentation) { return showInterfaceHighlight(target, color, signal, onEnd, walkInterface, presentation); },
   capture(policy: ScreenPolicy, signal: AbortSignal) {
@@ -138,6 +146,7 @@ export const reader: InterfaceReader = {
         const genericState = ["navigation", "heading", "table", "form", "note", "option", "menu", "dialog"].includes(facts.role);
         const selected = selectedState(element, facts.role);
         observations.set(known.id, { id: known.id, position, ...(selected !== undefined && { selected }), ...(genericState ? {} : { enabled: !facts.disabled }),
+          ...(known.expectedValue !== undefined && { valueMatched: matchesReviewedValue(element, known.expectedValue) }),
           ...(facts.expanded !== undefined && ["menu", "menuitem", "button", "combobox", "textbox", "tab", "link"].includes(facts.role) && { expanded: facts.expanded }),
           ...(["textbox", "combobox", "checkbox", "radio"].includes(facts.role) && { required: facts.required }),
         });

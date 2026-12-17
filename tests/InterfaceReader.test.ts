@@ -14,6 +14,25 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); document.body.replaceChildren(); history.replaceState(null, "", "/"); });
 describe("bounded interface observations", () => {
+  it("reports only a boolean for an authorized reviewed value and leaves other field values unread", () => {
+    history.replaceState(null, "", "/projects/example");
+    document.body.innerHTML = `<main><select aria-label="Product" data-testid="product"><option value="">Choose</option><option value="Boxes">Boxes</option><option value="private-option">Other</option></select><input type="number" aria-label="Quantity" value="200" data-testid="quantity"></main>`;
+    const product = options({ label: "Product", role: "combobox", selectors: ['[data-testid="product"]'], expectedValue: "Boxes" });
+    const quantity = options({ label: "Quantity", role: "textbox", selectors: ['[data-testid="quantity"]'] });
+    const signal = new AbortController().signal;
+    const input = policy(product, quantity);
+    const select = document.querySelector("select")!;
+    select.value = "private-option";
+    const wrong = reader.capture(input, signal);
+    expect(wrong?.elements).toContainEqual(expect.objectContaining({ id: product.id, valueMatched: false }));
+    expect(reader.matchesTransition?.({ target: product, expectedValue: "Boxes" }, signal)).toBe(false);
+    select.value = "Boxes";
+    const matched = reader.capture(input, signal);
+    expect(matched?.elements).toContainEqual(expect.objectContaining({ id: product.id, valueMatched: true }));
+    expect(matched?.elements.find(element => element.id === quantity.id)).not.toHaveProperty("valueMatched");
+    expect(reader.matchesTransition?.({ target: product, expectedValue: "Boxes" }, signal)).toBe(true);
+    expect(JSON.stringify([wrong, matched])).not.toMatch(/private-option|Boxes|"200"/);
+  });
   it("serializes approved states without dynamic URLs, labels, selectors or values", () => {
     history.replaceState(null, "", "/projects/client-80417?email=jane@example.test#secret");
     document.body.innerHTML = `<main><button data-testid="create-project">Create project</button>

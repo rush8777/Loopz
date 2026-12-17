@@ -70,5 +70,6 @@ export declare class GeoTaskController {
     private executeCurrentStep;
     resumeTaskPresentation(): void;
     targetClicked(actionId: string, element: Element, event: MouseEvent, policy: HighlightGrant, reader?: InterfaceReader | null): void;
+    targetValueChanged(actionId: string, policy: HighlightGrant, reader?: InterfaceReader | null): void;
 }
 export {};

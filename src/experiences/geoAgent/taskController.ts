@@ -240,18 +240,23 @@ export class GeoTaskController {
       if (!session.conversationId) return;
       const identityToken = session.verified ? await this.runtime.identityToken?.() : undefined;
       const activation = event === "arrive" ? this.targetActivation() : undefined;
-      const send = async (revision = this.task?.revision) => {
-        const requestId = observedAction || event === "extend" ? crypto.randomUUID() : undefined;
+      const send = async (revision = this.task?.revision, reconcile = false) => {
+        const requestId = !reconcile && (observedAction || event === "extend") ? crypto.randomUUID() : undefined;
         const capture = requestId ? await this.screen.capture(requestId, { conversationId: session.conversationId!, token: session.token }, controller.signal) : undefined;
         if (requestId && !capture) throw new Error("Screen observation unavailable");
         const response = await this.runtime.request(`/conversations/${encodeURIComponent(session.conversationId!)}/task`, "POST", {
-          event, taskId, ...clarification, ...(event !== "accept" && { revision }), ...(offer?.label === "Allow Geo to act" && { executionConsent: true }),
-          ...(operation && { operationId: operation.id, ...(operation.outcome && { outcome: operation.outcome }) }), ...(activation && { activation }),
+          event: reconcile ? "sync" : event, taskId, ...(!reconcile && clarification), ...(event !== "accept" && { revision }), ...(!reconcile && offer?.label === "Allow Geo to act" && { executionConsent: true }),
+          ...(!reconcile && operation && { operationId: operation.id, ...(operation.outcome && { outcome: operation.outcome }) }), ...(!reconcile && activation && { activation }),
           ...(capture && { screen: capture.snapshot, requestId, ...(observedAction && { actionId: observedAction }) }), ...(identityToken && { identityToken }),
         }, controller.signal, false, false, capture?.anchor);
         return await response.json() as AdaptiveTaskView;
       };
-      let state = await send();
+      let state: AdaptiveTaskView;
+      try { state = await send(); }
+      catch (error) {
+        if (event === "accept" || !(error instanceof GeoRequestError) || error.code !== "task_revision_changed" || controller.signal.aborted) throw error;
+        state = await send(this.task?.revision, true);
+      }
       if (controller.signal.aborted || url !== location.href || this.destroyed) return;
       if (event === "arrive" && state.refreshRequired) {
         if (this.task?.id === state.id) this.task = { ...this.task, revision: state.revision };
@@ -369,6 +374,7 @@ export class GeoTaskController {
   }
 
   targetClicked(actionId: string, element: Element, event: MouseEvent, policy: HighlightGrant, reader?: InterfaceReader | null) {
+    if (policy.transition?.expectedValue !== undefined) return;
     if (policy.canFollowClick) this.rememberTargetClick(actionId, element, event);
     else if (!this.transition && this.task && this.screen.state === "enabled") {
       const revision = this.task.revision, url = location.href;
@@ -385,6 +391,12 @@ export class GeoTaskController {
         else { this.dockIssue = "Couldn’t verify the change. Try the highlighted control again."; this.runtime.changed(); this.runtime.report(this.dockIssue); }
       });
     }
+  }
+
+  targetValueChanged(actionId: string, policy: HighlightGrant, reader?: InterfaceReader | null) {
+    if (this.taskRequest || !this.task || this.screen.state !== "enabled" || policy.transition?.expectedValue === undefined || !reader?.matchesTransition) return;
+    const signal = new AbortController().signal;
+    if (reader.matchesTransition(policy.transition, signal)) void this.updateTask("observe", undefined, actionId);
   }
 
 }

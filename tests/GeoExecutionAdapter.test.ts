@@ -31,6 +31,44 @@ describe("Geo execution browser adapter", () => {
     expect(fieldChange).toHaveBeenCalledTimes(1);
   });
 
+  it("enters a reviewed numeric form value without submitting the form", async () => {
+    const input = document.querySelector("input")!;
+    const form = document.createElement("form");
+    input.after(form);
+    form.append(input);
+    input.type = "number";
+    input.min = "1";
+    input.max = "500";
+    input.step = "1";
+    const inputEvent = vi.fn();
+    const changeEvent = vi.fn();
+    const submit = vi.fn();
+    input.addEventListener("input", inputEvent);
+    input.addEventListener("change", changeEvent);
+    form.addEventListener("submit", submit);
+
+    expect(await dispatch(claim({ value: "200" }))).toBe("local");
+    expect(input.value).toBe("200");
+    expect(inputEvent).toHaveBeenCalledTimes(1);
+    expect(changeEvent).toHaveBeenCalledTimes(1);
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it.each(["", "Acme", "0", "501", "2.5"])("leaves the form untouched for an invalid reviewed numeric value %s", async value => {
+    const input = document.querySelector("input")!;
+    input.type = "number";
+    input.min = "1";
+    input.max = "500";
+    input.step = "1";
+    input.value = "10";
+    const changed = vi.fn();
+    input.addEventListener("input", changed);
+    input.addEventListener("change", changed);
+    expect(await dispatch(claim({ value }))).toBe("unknown");
+    expect(input.value).toBe("10");
+    expect(changed).not.toHaveBeenCalled();
+  });
+
   it.each(["hidden", "disabled", "duplicate", "sensitive", "obstructed", "expired", "cancelled", "read-only"] as const)(
     "leaves a %s target untouched", async issue => {
       const input = document.querySelector("input")!;

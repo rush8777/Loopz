@@ -61,7 +61,15 @@ export async function executeOperation(operation: ClaimedOperation, reader: Inte
   const value = operation.value;
   if (typeof value !== "string" || operation.completion !== "local_value") return "unknown";
   let check: (() => boolean) | undefined;
-  if (operation.action === "type" && target instanceof HTMLInputElement && ["search", "text"].includes(target.type) &&
+  if (operation.action === "type" && target instanceof HTMLInputElement && target.type === "number" &&
+      !target.readOnly && !target.matches(":disabled")) {
+    // Validate the exact reviewed value on a detached input before dispatching any events.
+    const candidate = target.cloneNode() as HTMLInputElement;
+    candidate.value = value;
+    if (!value || candidate.value !== value || !Number.isFinite(candidate.valueAsNumber) || !candidate.validity.valid) return "unknown";
+    if (target.value !== value && !setValue(target, value)) return "unknown";
+    check = () => target.value === value && target.validity.valid;
+  } else if (operation.action === "type" && target instanceof HTMLInputElement && ["search", "text"].includes(target.type) &&
     !target.readOnly && !target.disabled && !target.form && (target.maxLength < 0 || value.length <= target.maxLength)) {
     if (target.value !== value && !setValue(target, value)) return "unknown";
     check = () => target.value === value;

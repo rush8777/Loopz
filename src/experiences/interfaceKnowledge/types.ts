@@ -2,18 +2,18 @@ import type { CursorFollowerDesign, MountGuidanceFollower } from "../runtime/Cur
 import type { SiteThemeTokens } from "../../themes/types";
 export type ScreenPolicy = {
   revision: string; page: string; mode: "live" | "curated"; discovery?: boolean; ordinaryLabels?: string[]; excluded?: {label: string; role: string; selectors: string[]}[]; elements: {
-    id: string; label: string; role: string; selectors: string[]; container?: string;
+    id: string; label: string; role: string; selectors: string[]; container?: string; expectedValue?: string;
   }[];
 };
 import type { coarsePosition } from "./geometry";
 
 export type ScreenObservation = {
   schemaVersion: 1; page: string; revision: string; capturedAt: number; complete?: false; discovered?: {label: string; role: string; selector?: string; ordinary?: true; container?: "nav" | "main" | "aside" | "header" | "footer" | "form" | "fieldset" | "section"; selected?: boolean; expanded?: boolean}[]; structure?: ("navigation" | "dialog" | "menu" | "form" | "table")[]; elements: {
-    id: string; position?: ReturnType<typeof coarsePosition>; enabled?: boolean; expanded?: boolean; selected?: boolean; required?: boolean;
+    id: string; position?: ReturnType<typeof coarsePosition>; enabled?: boolean; expanded?: boolean; selected?: boolean; required?: boolean; valueMatched?: boolean;
   }[];
 };
 export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "role" | "selectors" | "container"> & { parentLabel?: string; destination?: string; discovered?: boolean; ordinary?: boolean };
-export type InterfaceTransition = { target: HighlightTarget; selected?: boolean; expanded?: boolean };
+export type InterfaceTransition = { target: HighlightTarget; selected?: boolean; expanded?: boolean; expectedValue?: string };
 export type HighlightGrant = { page: string; revision: string; target: HighlightTarget; expiresAt: number; instruction?: string; canFollowClick?: boolean; observeAfterClick?: boolean; transition?: InterfaceTransition; transitionCandidates?: HighlightTarget[]; locationTask?: { id: string; revision: number } };
 export type GuidancePreferences = {
   mode: "highlight" | "cursor_follow" | "anchored";
@@ -31,6 +31,7 @@ export type GuidancePresentationOptions = {
   instruction?: string;
   dismissOnTargetClick?: boolean;
   onTargetClick?: (element: Element, event: MouseEvent) => void;
+  onTargetChange?: (element: Element) => void;
 };
 export type InterfaceReader = {
   resolveExecutionTarget?(target: HighlightTarget, signal: AbortSignal): Element | null;
