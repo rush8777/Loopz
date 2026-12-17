@@ -1,3 +1,4 @@
+import type { ClaimedOperation } from "./executionAdapter";
 import { waitForTransition } from "./transition";
 import { ScreenAccess, type ScreenAvailability, type SiteScreenConsent } from "./screenAccess";
 import { completedActions } from "./actions";
@@ -229,7 +230,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private task?: Pick<AdaptiveTaskView, "id" | "revision" | "expiresAt"> & Partial<AdaptiveTaskView>;
   private taskRequest?: AbortController;
   private transition?: AbortController;
-  private queuedTaskEvent?: "pause" | "cancel";
+  private queuedTaskEvent?: "pause" | "cancel" | "take_control";
+  private executionRun?: AbortController;
   private taskExpiry?: number;
   private taskRoute?: string;
   private taskArrival?: string;
@@ -438,7 +440,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private renderScreen() {
     if (this.destroyed) return;
     const state = this.screen.state;
-    if (state !== "enabled") { this.transition?.abort(); if (this.highlight) this.endHighlight(); }
+    if (state !== "enabled") { this.executionRun?.abort(); this.transition?.abort(); if (this.highlight) this.endHighlight(); }
     const consent = state === "enabled" || !!this.screen.siteConsent;
     const label = consent ? "Turn off screen access" : state === "unavailable" ? "Screen access unavailable" : "Turn on screen access";
     this.screenButton.disabled = this.screenBusy || state === "unavailable" && !consent;
@@ -516,6 +518,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
 
   screenRouteChanged() {
     if (this.task && (this.taskRoute === location.href || this.taskArrival === location.href)) return;
+    this.executionRun?.abort();
     this.transition?.abort();
     this.endHighlight(false);
     this.screen.clear(true, true);
@@ -574,6 +577,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   }
 
   destroy(clearPersistence = false) {
+    this.executionRun?.abort();
     this.transition?.abort();
     this.destroyed = true;
     this.endHighlight();
@@ -921,6 +925,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   }
 
   private clearTask() {
+    this.executionRun?.abort();
     this.transition?.abort();
     this.queuedTaskEvent = undefined;
     if (this.task) this.endHighlight();
@@ -952,12 +957,15 @@ class GeoAgentWidget implements GeoAgentRuntime {
     void this.updateTask("accept", action, requiresScreen);
   }
 
-  private async updateTask(event: "accept" | "arrive" | "pause" | "resume" | "continue" | "cancel" | "observe" | "extend",
-    offer?: AdaptiveTaskAction, requiresScreen = false, observedAction?: string) {
+  private async updateTask(event: "accept" | "arrive" | "pause" | "resume" | "continue" | "cancel" | "observe" | "extend" | "operation_result" | "take_control",
+    offer?: AdaptiveTaskAction, requiresScreen = false, observedAction?: string,
+    operation?: { id: string; outcome?: "verified" | "unknown" }) {
     const taskId = offer?.actionId ?? this.task?.id;
     if (!taskId || this.destroyed || guidanceLive(this.guidance.state)) return;
+    const stopping = event === "cancel" || event === "pause" || event === "take_control";
+    if (stopping) this.executionRun?.abort();
     if (this.taskRequest && !this.taskRequest.signal.aborted) {
-      if (event === "cancel" || event === "pause") { this.queuedTaskEvent = event; this.transition?.abort(); this.endHighlight(false); }
+      if (stopping) { this.queuedTaskEvent = event; this.transition?.abort(); this.endHighlight(false); }
       return;
     }
     this.transition?.abort();
@@ -971,6 +979,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.dismissScreenPrompt();
     this.endHighlight(!["arrive", "continue", "observe", "extend"].includes(event));
     let extend = false;
+    let automatic = false;
     try {
       const session = await this.authenticate();
       if (!session.conversationId) return;
@@ -981,7 +990,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
         const capture = requestId ? await this.screen.capture(requestId, { conversationId: session.conversationId!, token: session.token }, controller.signal) : undefined;
         if (requestId && !capture) throw new Error("Screen observation unavailable");
         const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId!)}/task`, "POST", {
-          event, taskId, ...(event !== "accept" && { revision }), ...(activation && { activation }),
+          event, taskId, ...(event !== "accept" && { revision }), ...(offer?.label === "Allow Geo to act" && { executionConsent: true }),
+          ...(operation && { operationId: operation.id, ...(operation.outcome && { outcome: operation.outcome }) }), ...(activation && { activation }),
           ...(capture && { screen: capture.snapshot, requestId, ...(observedAction && { actionId: observedAction }) }), ...(identityToken && { identityToken }),
         }, controller.signal, false, false, capture?.anchor);
         return await response.json() as AdaptiveTaskView;
@@ -1011,7 +1021,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
           }));
         } catch { /* Storage may be unavailable. */ }
         extend = state.needsObservation === true && event !== "extend" && this.screen.state === "enabled";
-        if (!this.queuedTaskEvent) this.resumeTaskPresentation();
+        automatic = state.automatic === true;
+        if (!this.queuedTaskEvent && !automatic) this.resumeTaskPresentation();
       }
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -1034,8 +1045,61 @@ class GeoAgentWidget implements GeoAgentRuntime {
           this.queuedTaskEvent = undefined;
           if (queued && this.task) void this.updateTask(queued);
           else if (extend && this.task) void this.updateTask("extend");
+          else if (automatic && this.task) void this.executeCurrentStep();
         }
       }
+    }
+  }
+
+  private async executeCurrentStep() {
+    const task = this.task;
+    if (!task?.automatic || this.executionRun || this.screen.state !== "enabled" || this.taskRoute !== location.href) return;
+    const controller = this.executionRun = new AbortController();
+    const url = location.href;
+    const current = () => !this.destroyed && !controller.signal.aborted && this.screen.state === "enabled" &&
+      this.task?.id === task.id && this.task.revision === task.revision && location.href === url;
+    const takeover = (event: Event) => {
+      if (!event.isTrusted || event.composedPath().includes(this.host)) return;
+      controller.abort();
+      void this.updateTask("pause");
+    };
+    for (const event of ["pointerdown", "keydown", "input"]) {
+      document.addEventListener(event, takeover, { capture: true, signal: controller.signal });
+    }
+    this.renderDock();
+    let operation: ClaimedOperation | undefined;
+    let outcome: Awaited<ReturnType<import("./executionAdapter").ExecutionAdapter>> = "unknown";
+    try {
+      const [adapter, reader, session] = await Promise.all([this.options.loadExecutionAdapter?.(), this.screen.reader(), this.authenticate()]);
+      if (!adapter || !reader || !session.conversationId) throw new Error("Execution unavailable");
+      const identityToken = session.verified ? await this.options.identityToken?.() : undefined;
+      if (!current()) return;
+      const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId)}/task`, "POST", {
+        event: "claim_operation", taskId: task.id, revision: task.revision, ...(identityToken && { identityToken }),
+      }, controller.signal);
+      operation = await response.json() as ClaimedOperation;
+      if (!current()) return;
+      outcome = await adapter(operation, reader, controller.signal, current);
+      if (outcome === "navigating" && current()) {
+        const destination = operation.target.destination;
+        await waitForTransition(controller.signal, () => location.pathname === destination, 3500);
+        if (current()) outcome = "unknown";
+      }
+    } catch { /* A failed or lost claim cannot be retried automatically. */ }
+    finally {
+      const valid = current();
+      controller.abort();
+      if (this.executionRun === controller) this.executionRun = undefined;
+      if (valid) {
+        if (operation && outcome === "observed") void this.updateTask("observe", undefined, false, operation.highlightActionId, { id: operation.id });
+        else if (operation) void this.updateTask("operation_result", undefined, false, undefined,
+          { id: operation.id, outcome: outcome === "local" ? "verified" : "unknown" });
+        else {
+          this.dockIssue = "Geo could not authorize the interaction.";
+          void this.updateTask("pause");
+        }
+      }
+      this.renderDock();
     }
   }
 
@@ -1082,7 +1146,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private renderDock() {
     if (this.destroyed || this.options.preview) return;
     const task = this.task;
-    const working = !!this.taskRequest && !this.taskRequest.signal.aborted || !!this.transition && !this.transition.signal.aborted || !!task && this.actionPending;
+    const working = !!this.executionRun && !this.executionRun.signal.aborted || !!this.taskRequest && !this.taskRequest.signal.aborted || !!this.transition && !this.transition.signal.aborted || !!task && this.actionPending;
     const dockActive = !!task || working || !!this.dockTerminal;
     // During guidance the chip is the only Geo surface. An explicitly requested
     // screen consent prompt temporarily takes its place, never both at once.
@@ -1094,14 +1158,16 @@ class GeoAgentWidget implements GeoAgentRuntime {
     const paused = task?.status === "paused", blocked = task?.status === "blocked", access = !!(task?.highlight || task?.needsObservation) && this.screen.state !== "enabled";
     const confirm = task?.status === "guiding" && task.canConfirm && !working && !access;
     const state = working ? "working" : !task ? "completed" : paused ? "paused" : blocked || this.dockIssue || access ? "blocked" : confirm ? "confirmation" : "guiding";
-    const message = working ? "Geo is working…" : !task ? this.dockTerminal : paused ? "Guidance paused" :
+    const message = working ? task?.execution ? task.instruction || "Waiting for the interface…" : "Geo is working…"
+      : !task ? this.dockTerminal : paused ? task.uncertain ? "Interaction unverified. Take control to check the result."
+        : task.execution ? "Execution paused" : "Guidance paused" :
       access ? "Geo needs screen access" : blocked ? task.reason || task.instruction || "Couldn’t verify the next step" : this.dockIssue ||
       (confirm ? (task.highlight ? "Confirm when you’ve finished this step" : task.instruction || "Need your confirmation") : task.highlight ? `Geo${task.step ? ` · Step ${task.step}` : " is guiding"}` : task.instruction || "Geo is guiding you");
     this.dock.dataset.state = state;
     if (this.dockStatus.textContent !== message) this.dockStatus.textContent = message;
     const controls: [string, keyof typeof iconPaths, () => void][] = [];
     if (task) {
-      if (paused && !working) controls.push(["Resume guidance", "play", () => void this.updateTask("resume")]);
+      if (paused && !working && !task.uncertain) controls.push([task.execution ? "Resume execution" : "Resume guidance", "play", () => void this.updateTask("resume")]);
       else if (access && !working && this.screen.state !== "unavailable") controls.push(["Enable screen access", "pointer", () => this.promptScreenAccess(() => { if (this.task?.status === "blocked") void this.updateTask("resume"); else this.resumeTaskPresentation(); })]);
       else if (blocked && !working) controls.push(["Retry guidance", "retry", () => void this.updateTask("resume")]);
       else if (confirm) controls.push(["Continue", "confirm", () => void this.updateTask("continue")]);
@@ -1109,6 +1175,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
       if (!paused && !blocked) controls.push(["Pause guidance", "pause", () => void this.updateTask("pause")]);
       // Screen access must remain revocable even while chat and launcher are hidden.
       if (this.screen.state === "enabled" || this.screen.siteConsent) controls.push(["Turn off screen access", "pointerOff", () => { this.screenRequest?.abort(); this.screen.clear(); this.persistScreenConsent(); }]);
+      if (task.execution) controls.push(["Take control", "pointer", () => void this.updateTask("take_control")]);
       controls.push(["Cancel task", "cancel", () => void this.updateTask("cancel")]);
     }
     const key = controls.map(([label]) => label).join("|");
@@ -1132,7 +1199,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   }
 
   private resumeTaskPresentation() {
-    if (!this.highlight && !this.actionPending && this.taskRoute === location.href && this.screen.state === "enabled" &&
+    if (!this.task?.automatic && !this.highlight && !this.actionPending && this.taskRoute === location.href && this.screen.state === "enabled" &&
       this.task?.status === "guiding" && this.task.highlight) {
       void this.startHighlight(this.task.highlight, this.task.instruction);
     }
