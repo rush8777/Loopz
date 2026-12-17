@@ -99,6 +99,14 @@ export type AdaptiveTaskView = {
         consent: string;
         expiresAt: number;
     } | null;
+    clarification?: {
+        id: string;
+        prompt: string;
+        choices: {
+            id: string;
+            label: string;
+        }[];
+    };
     execution?: boolean;
     automatic?: boolean;
     uncertain?: boolean;
