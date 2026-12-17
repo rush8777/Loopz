@@ -9,7 +9,7 @@ export function completedActions(value: unknown): (GuideRecommendationAction | H
     const base = { actionId: action.actionId, expiresAt: action.expiresAt };
     if (action.type === "start_guide" && action.label === "Guide me") return [{ ...base, type: "start_guide", label: "Guide me" }];
     if (action.type === "highlight_element" && action.label === "Show me where") return [{ ...base, type: "highlight_element", label: "Show me where" }];
-    if (action.type === "start_task" && action.label === "Guide me through this") return [{ ...base, type: "start_task", label: "Guide me through this" }];
+    if (action.type === "start_task" && (action.label === "Guide me through this" || action.label === "Allow Geo to act")) return [{ ...base, type: "start_task", label: action.label }];
     return [];
   }).slice(0, 1);
 }
