@@ -33,6 +33,7 @@ export type GuidancePresentationOptions = {
   onTargetClick?: (element: Element, event: MouseEvent) => void;
 };
 export type InterfaceReader = {
+  resolveExecutionTarget?(target: HighlightTarget, signal: AbortSignal): Element | null;
   matchesTransition?(transition: InterfaceTransition, signal: AbortSignal): boolean;
   capture(policy: ScreenPolicy, signal: AbortSignal): ScreenObservation | null;
   highlight?(target: HighlightTarget, color: string, signal: AbortSignal, onEnd: (reason: "dismissed" | "missing") => void, presentation?: GuidancePresentationOptions): boolean;
