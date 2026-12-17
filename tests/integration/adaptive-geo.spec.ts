@@ -120,9 +120,9 @@ test("automatically restores guidance across navigation and reload with explicit
   await expect(chat).toBeHidden();
   await expect(launcher).toBeHidden();
   await dock.getByRole("button", { name: "Enable screen access" }).click();
-  await expect(dock).toBeHidden();
-  await expect(chat).toBeVisible();
-  await page.getByRole("button", { name: "Allow for this website" }).click();
+  await expect(dock).toBeVisible();
+  await expect(chat).toBeHidden();
+  await dock.getByRole("button", { name: "Allow for this website" }).click();
   await expect(page.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
   await expect(page.locator("[data-movcues-target-highlight]")).toBeAttached();
   const follower = page.locator("[data-movcues-guidance-instruction]");
@@ -177,11 +177,11 @@ test("automatically restores guidance across navigation and reload with explicit
   await expect(confirm).toHaveAttribute("title", "Continue");
   await confirm.click();
   await expect(dock).toContainText("Guidance completed.");
+  await expect(dock).toContainText("You confirmed the documented steps.");
+  await expect(chat).toBeHidden();
   await expect(launcher).toBeHidden();
   await expect(dock).toBeHidden({ timeout: 5000 });
   await expect(launcher).toBeVisible();
-  await open();
-  await expect(page.getByText("You confirmed the documented steps.")).toBeVisible();
 
   await page.goto(siteOrigin + "/interface-fixture/example");
   await open();
@@ -197,8 +197,10 @@ test("automatically restores guidance across navigation and reload with explicit
   expect(taskRequests).toHaveLength(routeRequests);
   expect(screenRequests).toHaveLength(screenBeforeOffer);
   await page.getByRole("button", { name: "Keep off" }).click();
-  await expect(page.getByText("Screen access stayed off.", { exact: false })).toBeVisible();
+  await expect(launcher).toBeVisible();
   expect(taskRequests).toHaveLength(routeRequests);
+  await open();
+  await expect(page.getByText("Screen access stayed off.", { exact: false })).toBeVisible();
   await routeOffer.click();
   await page.getByRole("button", { name: "Allow for this website" }).click();
   await expect(follower).toContainText("Workspace settings");
@@ -248,8 +250,8 @@ test("automatically restores guidance across navigation and reload with explicit
   await expect(follower).toHaveCount(0);
   await expect(chat).toBeHidden();
   expect(await modelCalls()).toBe(spaCalls);
-  await open();
-  await expect(page.getByText("You reached the requested page.")).toBeVisible();
+  await expect(dock).toContainText("You reached the requested page.");
+  await expect(chat).toBeHidden();
 
   await page.goto(siteOrigin + "/interface-fixture/example");
   await open();
