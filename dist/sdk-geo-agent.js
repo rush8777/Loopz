@@ -70,6 +70,172 @@
     if (typeof CSS !== "undefined" && typeof CSS.escape === "function") return CSS.escape(value);
     return value.replace(/["\\]/g, "\\$&");
   }
+  const taskDockCss = `
+.geo-dock{position:fixed;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;max-width:calc(100vw - 24px);width:max-content;padding:4px 6px;border-radius:22px;background:var(--bg);color:var(--ink);border:1px solid var(--border);box-shadow:0 6px 24px #11182722;pointer-events:auto;font:13px/1.35 system-ui,sans-serif;z-index:2}
+.geo-dock[hidden]{display:none}.geo-dock-mark{display:grid;place-items:center;flex:none;background:var(--brand);color:var(--on-brand);width:24px;height:24px;border-radius:50%;font-weight:700}.geo-dock-status{min-width:0;max-width:170px;overflow-wrap:anywhere;font-size:12px}.geo-dock-actions{display:flex;flex:none;gap:1px;align-items:center}.geo-dock button{display:grid;place-items:center;flex:none;width:28px;height:28px;min-height:28px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted)}.geo-dock button svg{width:16px;height:16px}.geo-dock button:hover{background:var(--surface);color:var(--ink)}.geo-dock[data-state="working"] .geo-dock-mark{animation:geo-dock-pulse 1.3s ease-in-out infinite}@keyframes geo-dock-pulse{50%{opacity:.55}}@media(prefers-reduced-motion:reduce){.geo-dock-mark{animation:none!important}}@media(max-width:480px){.geo-dock{bottom:max(76px,calc(env(safe-area-inset-bottom) + 60px));gap:4px}.geo-dock-status{max-width:min(170px,42vw)}.geo-dock button{width:32px;height:32px}}
+.geo-dock{display:block}.geo-dock-row{display:flex;align-items:center;gap:6px}.geo-dock-expanded{max-width:min(330px,calc(100vw - 48px))}
+.geo-dock-expanded:not([hidden]){margin:4px 6px 7px;padding:5px 0;border-bottom:1px solid var(--border)}
+.geo-dock-expanded p{margin:0 0 6px;font-size:12px;overflow-wrap:anywhere}
+.geo-dock-expanded button{display:inline-flex;width:auto;padding:4px 9px;border:1px solid var(--border);border-radius:8px;margin:2px 4px 2px 0}
+.geo-dock-expanded .guidance{padding:0;border:0;margin:0}
+.geo-dock[data-state="intervention"] .geo-dock-mark{background:var(--surface);color:var(--ink);outline:1px solid var(--border)}
+.geo-dock[data-state="executing"] .geo-dock-mark,.geo-dock[data-state="observing"] .geo-dock-mark{animation:geo-dock-pulse 1.3s ease-in-out infinite}
+`;
+  class GeoTaskDock {
+    constructor(icon, button2) {
+      this.icon = icon;
+      this.button = button2;
+      this.element = document.createElement("div");
+      this.expanded = document.createElement("div");
+      this.status = document.createElement("span");
+      this.actions = document.createElement("div");
+      this.prompt = document.createElement("div");
+      this.element.hidden = true;
+      this.element.className = "geo-dock";
+      this.element.dataset.movcuesGuidanceDock = "";
+      this.element.setAttribute("role", "region");
+      this.element.setAttribute("aria-label", "Geo guidance dock");
+      this.expanded.className = "geo-dock-expanded";
+      this.status.className = "geo-dock-status";
+      this.status.setAttribute("role", "status");
+      this.status.setAttribute("aria-atomic", "true");
+      this.actions.className = "geo-dock-actions";
+      const row = document.createElement("div");
+      row.className = "geo-dock-row";
+      const mark = document.createElement("span");
+      mark.className = "geo-dock-mark";
+      mark.textContent = "G";
+      mark.setAttribute("aria-hidden", "true");
+      row.append(mark, this.status, this.actions);
+      this.expanded.append(this.prompt);
+      this.element.append(this.expanded, row);
+    }
+    render({ controller, screen, prompting, walkthrough, cancelWalkthrough, requestScreen, revokeScreen, highlighting }) {
+      const task = controller.task;
+      this.element.hidden = !controller.active && !walkthrough;
+      if (this.element.hidden) return;
+      const working = controller.working || !!task && highlighting;
+      const paused = (task == null ? void 0 : task.status) === "paused";
+      const blocked = (task == null ? void 0 : task.status) === "blocked";
+      const access = !!((task == null ? void 0 : task.highlight) || (task == null ? void 0 : task.needsObservation)) && screen.state !== "enabled";
+      const confirm = (task == null ? void 0 : task.status) === "guiding" && task.canConfirm && !working && !access;
+      const intervention = !!(confirm && (task == null ? void 0 : task.execution));
+      const approval = controller.awaitingExecutionConsent;
+      const unknown = !!(task == null ? void 0 : task.uncertain);
+      const clarification = task == null ? void 0 : task.clarification;
+      let message = (task == null ? void 0 : task.instruction) || "Geo is guiding you";
+      let state = "guiding";
+      const controls = [];
+      if (walkthrough) {
+        message = walkthrough.step && walkthrough.total ? `Walkthrough · Step ${walkthrough.step} of ${walkthrough.total}` : "Walkthrough in progress";
+        if (walkthrough.state !== "navigate") controls.push(["Cancel walkthrough", "cancel", cancelWalkthrough]);
+      } else if (approval || prompting || controller.preparing && !task) {
+        state = "preparing";
+        message = approval ? "Review execution" : prompting ? "Geo needs screen access" : controller.dockIssue || "Preparing your task…";
+        if (!approval && !prompting) {
+          if (controller.dockIssue && !working) controls.push(["Retry preparation", "retry", () => controller.retryOffer()]);
+          controls.push(["Cancel task", "cancel", () => controller.cancelOffer()]);
+        }
+      } else if (!task) {
+        state = controller.terminalState;
+        message = controller.dockTerminal;
+        controls.push(["Dismiss", "cancel", () => controller.dismissTerminal()]);
+      } else {
+        if (clarification) {
+          state = "clarification";
+          message = "Your input is required.";
+        } else if (paused) {
+          state = "paused";
+          message = unknown ? "Interaction unverified. Take control to check the result." : task.execution ? "Execution paused" : "Guidance paused";
+        } else if (working) {
+          state = task.automatic ? "executing" : "observing";
+          message = task.execution && task.instruction ? task.instruction : "Checking the interface…";
+        } else if (access || blocked || controller.dockIssue) {
+          state = "blocked";
+          message = access ? "Geo needs screen access" : controller.dockIssue || task.reason || "Couldn’t verify the next step";
+        } else if (intervention) {
+          state = "intervention";
+          message = "Your action is required.";
+        } else if (confirm) {
+          state = "confirmation";
+          message = task.highlight ? "Confirm when you’ve finished this step" : message;
+        }
+        if (!clarification) {
+          if (paused && !working && !unknown) controls.push([task.execution ? "Resume execution" : "Resume guidance", "play", () => void controller.updateTask("resume")]);
+          else if (access && !working && screen.state !== "unavailable") controls.push(["Enable screen access", "pointer", requestScreen]);
+          else if (blocked && !working) controls.push(["Retry guidance", "retry", () => void controller.updateTask("resume")]);
+          else if (confirm) controls.push(["Continue", "confirm", () => void controller.updateTask("continue")]);
+          else if (!working && controller.dockIssue && task.highlight) controls.push(["Retry highlight", "retry", () => controller.retryHighlight()]);
+        }
+        if (!paused && !blocked) controls.push(["Pause guidance", "pause", () => void controller.updateTask("pause")]);
+        if (screen.state === "enabled" || screen.siteConsent) controls.push(["Turn off screen access", "pointerOff", revokeScreen]);
+        if (task.execution) controls.push(["Take control", "pointer", () => void controller.updateTask("take_control")]);
+        controls.push(["Cancel task", "cancel", () => void controller.updateTask("cancel")]);
+      }
+      if (prompting && task && !controls.some(([label]) => label === "Cancel task")) {
+        controls.push(["Cancel task", "cancel", () => void controller.updateTask("cancel")]);
+      }
+      const key = controls.map(([label]) => label).join("|");
+      if (this.actions.dataset.key !== key) {
+        this.actions.dataset.key = key;
+        this.actions.replaceChildren(...controls.map(([label, glyph, run]) => {
+          const button2 = this.button("");
+          this.icon(button2, label, glyph);
+          button2.addEventListener("click", run);
+          return button2;
+        }));
+      }
+      const promptKey = approval ? "approval" : clarification ? JSON.stringify(clarification) : intervention ? (task == null ? void 0 : task.instruction) ?? "" : unknown ? "unknown" : "";
+      if (this.prompt.dataset.key !== promptKey) {
+        this.prompt.dataset.key = promptKey;
+        this.prompt.replaceChildren();
+        if (promptKey) {
+          const text = document.createElement("p");
+          text.textContent = approval ? "Allow Geo to perform the approved steps for this task?" : clarification ? clarification.prompt : unknown ? "The previous interaction may already have happened." : (task == null ? void 0 : task.instruction) ?? "";
+          this.prompt.append(text);
+          if (approval) {
+            const allow = this.button("Allow Geo to act");
+            const deny = this.button("Cancel");
+            allow.addEventListener("click", () => controller.authorizeOffer());
+            deny.addEventListener("click", () => controller.cancelOffer());
+            this.prompt.append(allow, deny);
+            queueMicrotask(() => {
+              if (allow.isConnected) allow.focus();
+            });
+          }
+          if (clarification) for (const choice of clarification.choices) {
+            const button2 = this.button(choice.label);
+            button2.addEventListener("click", () => void controller.answerClarification(clarification.id, choice.id));
+            this.prompt.append(button2);
+          }
+          if (clarification) queueMicrotask(() => {
+            var _a;
+            return (_a = this.prompt.querySelector("button")) == null ? void 0 : _a.focus();
+          });
+        }
+      }
+      this.expanded.hidden = !(promptKey || prompting || (walkthrough == null ? void 0 : walkthrough.state) === "navigate");
+      this.element.dataset.state = state;
+      if (this.status.textContent !== message) this.status.textContent = message;
+    }
+  }
+  function tokenPayload(token) {
+    try {
+      return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    } catch {
+      return {};
+    }
+  }
+  function usable(session) {
+    return Number(tokenPayload(session.token).exp) * 1e3 > Date.now() + 2e4;
+  }
+  class GeoRequestError extends Error {
+    constructor(code, status) {
+      super(code);
+      this.code = code;
+      this.status = status;
+    }
+  }
   function waitForTransition(signal, check, timeoutMs = 4e3) {
     return new Promise((resolve) => {
       if (signal.aborted) {
@@ -121,6 +287,390 @@
       });
       if (check) frame = requestAnimationFrame(evaluate);
     });
+  }
+  class GeoTaskController {
+    constructor(taskKey, runtime2) {
+      this.taskKey = taskKey;
+      this.runtime = runtime2;
+      this.dockIssue = "";
+      this.dockTerminal = "";
+      this.terminalState = "completed";
+      this.destroyed = false;
+      this.awaitingExecutionConsent = false;
+    }
+    get screen() {
+      return this.runtime.screen;
+    }
+    get active() {
+      return !!this.task || !!this.pendingOffer || !!this.taskRequest || !!this.dockTerminal;
+    }
+    get working() {
+      return !![this.executionRun, this.taskRequest, this.transition].some((request) => request && !request.signal.aborted);
+    }
+    get preparing() {
+      return !!this.pendingOffer;
+    }
+    restore() {
+      var _a;
+      if (!this.taskKey) return;
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(this.taskKey) ?? "null");
+        if ((saved == null ? void 0 : saved.task.expiresAt) > Date.now() && ((_a = saved.session) == null ? void 0 : _a.conversationId) && usable(saved.session)) {
+          this.task = saved.task;
+          this.armTaskExpiry();
+          return saved.session;
+        }
+        if (saved) sessionStorage.removeItem(this.taskKey);
+      } catch {
+      }
+    }
+    suspend() {
+      var _a, _b;
+      (_a = this.executionRun) == null ? void 0 : _a.abort();
+      (_b = this.transition) == null ? void 0 : _b.abort();
+    }
+    arrive() {
+      var _a;
+      this.suspend();
+      (_a = this.taskRequest) == null ? void 0 : _a.abort();
+      if (!this.task) {
+        if (this.pendingOffer) this.cancelOffer();
+        return;
+      }
+      const { id, revision, expiresAt } = this.task;
+      this.task = { id, revision, expiresAt };
+      void this.updateTask("arrive");
+    }
+    showTerminal(message, state = "completed") {
+      this.terminalState = state;
+      this.dockTerminal = message;
+      window.clearTimeout(this.dockTimer);
+      this.dockTimer = window.setTimeout(() => this.dismissTerminal(), 3e3);
+      this.runtime.changed();
+    }
+    dismissTerminal() {
+      window.clearTimeout(this.dockTimer);
+      this.dockTerminal = "";
+      this.runtime.changed();
+    }
+    cancelOffer() {
+      if (this.taskRequest && !this.taskRequest.signal.aborted) {
+        this.queuedTaskEvent = "cancel";
+        return;
+      }
+      this.pendingOffer = void 0;
+      this.awaitingExecutionConsent = false;
+      this.runtime.dismissScreenPrompt();
+      this.runtime.changed();
+    }
+    authorizeOffer() {
+      if (!this.pendingOffer || !this.awaitingExecutionConsent) return;
+      this.awaitingExecutionConsent = false;
+      this.acceptOffer();
+    }
+    retryOffer() {
+      if (!this.awaitingExecutionConsent && !this.taskRequest) this.acceptOffer();
+    }
+    acceptOffer() {
+      const pending = this.pendingOffer;
+      if (!pending) return;
+      if (pending.action.expiresAt <= Date.now()) {
+        this.cancelOffer();
+        this.runtime.report("This recommendation expired. Ask for fresh guidance.");
+        return;
+      }
+      if (pending.requiresScreen && this.screen.state !== "enabled") {
+        if (this.screen.state === "unavailable") {
+          this.dockIssue = "Screen access is unavailable on this page.";
+          this.runtime.changed();
+          return;
+        }
+        this.dockIssue = "";
+        this.runtime.promptScreenAccess(() => this.acceptOffer());
+        return;
+      }
+      void this.updateTask("accept", pending.action);
+    }
+    destroy(clearPersistence) {
+      var _a;
+      this.destroyed = true;
+      this.suspend();
+      (_a = this.taskRequest) == null ? void 0 : _a.abort();
+      window.clearTimeout(this.taskExpiry);
+      window.clearTimeout(this.dockTimer);
+      if (clearPersistence) this.clearTask();
+    }
+    rememberTargetClick(actionId, element, event) {
+      if (!this.taskKey || !this.task || this.taskRoute !== location.href || this.screen.state !== "enabled" || !(element instanceof HTMLAnchorElement) || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || element.hasAttribute("download") || element.target && element.target !== "_self") return;
+      const destination = new URL(element.href);
+      if (destination.origin !== location.origin || destination.pathname === location.pathname) return;
+      const receipt = {
+        actionId,
+        source: location.origin + location.pathname,
+        destination: destination.pathname,
+        taskId: this.task.id,
+        revision: this.task.revision,
+        expiresAt: Date.now() + 15e3
+      };
+      try {
+        sessionStorage.setItem(this.taskKey + ":activation", JSON.stringify(receipt));
+      } catch {
+      }
+    }
+    targetActivation() {
+      var _a, _b;
+      if (!this.taskKey) return;
+      try {
+        const key = this.taskKey + ":activation";
+        const receipt = JSON.parse(sessionStorage.getItem(key) ?? "null");
+        if (!receipt || receipt.expiresAt <= Date.now() || receipt.taskId !== ((_a = this.task) == null ? void 0 : _a.id) || receipt.destination !== location.pathname || receipt.revision !== ((_b = this.task) == null ? void 0 : _b.revision)) return;
+        return { actionId: receipt.actionId, source: receipt.source };
+      } catch {
+      }
+    }
+    clearTask() {
+      var _a, _b, _c;
+      (_a = this.executionRun) == null ? void 0 : _a.abort();
+      (_b = this.transition) == null ? void 0 : _b.abort();
+      this.queuedTaskEvent = void 0;
+      this.pendingOffer = void 0;
+      this.awaitingExecutionConsent = false;
+      if (this.task) this.runtime.endHighlight();
+      (_c = this.taskRequest) == null ? void 0 : _c.abort();
+      window.clearTimeout(this.taskExpiry);
+      this.task = void 0;
+      this.dockIssue = "";
+      this.runtime.changed();
+      this.taskRoute = this.taskArrival = void 0;
+      try {
+        if (this.taskKey) {
+          sessionStorage.removeItem(this.taskKey);
+          sessionStorage.removeItem(this.taskKey + ":activation");
+        }
+      } catch {
+      }
+    }
+    armTaskExpiry() {
+      window.clearTimeout(this.taskExpiry);
+      if (this.task) this.taskExpiry = window.setTimeout(() => {
+        this.clearTask();
+        this.runtime.endHighlight();
+        this.runtime.changed();
+      }, Math.max(0, this.task.expiresAt - Date.now()));
+    }
+    startTask(action, requiresScreen) {
+      if (this.active || this.destroyed) return;
+      this.pendingOffer = { action, requiresScreen };
+      this.awaitingExecutionConsent = action.label === "Allow Geo to act";
+      this.runtime.changed();
+      if (!this.awaitingExecutionConsent) this.acceptOffer();
+    }
+    answerClarification(clarificationId, choice) {
+      var _a, _b;
+      if (((_b = (_a = this.task) == null ? void 0 : _a.clarification) == null ? void 0 : _b.id) === clarificationId && this.task.clarification.choices.some((item) => item.id === choice)) {
+        return this.updateTask("clarify", void 0, void 0, void 0, { clarificationId, choice });
+      }
+    }
+    retryHighlight() {
+      this.dockIssue = "";
+      this.runtime.endHighlight(false);
+      this.resumeTaskPresentation();
+    }
+    async updateTask(event, offer, observedAction, operation, clarification) {
+      var _a, _b, _c, _d, _e, _f, _h;
+      const taskId = (offer == null ? void 0 : offer.actionId) ?? ((_a = this.task) == null ? void 0 : _a.id);
+      if (!taskId || this.destroyed || this.runtime.walkthroughActive()) return;
+      const stopping = event === "cancel" || event === "pause" || event === "take_control";
+      if (stopping) (_b = this.executionRun) == null ? void 0 : _b.abort();
+      if (this.taskRequest && !this.taskRequest.signal.aborted) {
+        if (stopping) {
+          this.queuedTaskEvent = event;
+          (_c = this.transition) == null ? void 0 : _c.abort();
+          this.runtime.endHighlight(false);
+        }
+        return;
+      }
+      (_d = this.transition) == null ? void 0 : _d.abort();
+      const controller = new AbortController();
+      const url = location.href;
+      this.taskRequest = controller;
+      this.dockIssue = this.dockTerminal = "";
+      window.clearTimeout(this.dockTimer);
+      this.runtime.changed();
+      this.taskArrival = event === "arrive" ? url : void 0;
+      this.runtime.dismissScreenPrompt();
+      this.runtime.endHighlight(!["arrive", "continue", "observe", "extend"].includes(event));
+      let extend = false;
+      let automatic = false;
+      try {
+        const session = await this.runtime.authenticate();
+        if (!session.conversationId) return;
+        const identityToken = session.verified ? await ((_f = (_e = this.runtime).identityToken) == null ? void 0 : _f.call(_e)) : void 0;
+        const activation = event === "arrive" ? this.targetActivation() : void 0;
+        const send = async (revision = ((_g) => (_g = this.task) == null ? void 0 : _g.revision)()) => {
+          const requestId = observedAction || event === "extend" ? crypto.randomUUID() : void 0;
+          const capture = requestId ? await this.screen.capture(requestId, { conversationId: session.conversationId, token: session.token }, controller.signal) : void 0;
+          if (requestId && !capture) throw new Error("Screen observation unavailable");
+          const response = await this.runtime.request(`/conversations/${encodeURIComponent(session.conversationId)}/task`, "POST", {
+            event,
+            taskId,
+            ...clarification,
+            ...event !== "accept" && { revision },
+            ...(offer == null ? void 0 : offer.label) === "Allow Geo to act" && { executionConsent: true },
+            ...operation && { operationId: operation.id, ...operation.outcome && { outcome: operation.outcome } },
+            ...activation && { activation },
+            ...capture && { screen: capture.snapshot, requestId, ...observedAction && { actionId: observedAction } },
+            ...identityToken && { identityToken }
+          }, controller.signal, false, false, capture == null ? void 0 : capture.anchor);
+          return await response.json();
+        };
+        let state = await send();
+        if (controller.signal.aborted || url !== location.href || this.destroyed) return;
+        if (event === "arrive" && state.refreshRequired) {
+          if (((_h = this.task) == null ? void 0 : _h.id) === state.id) this.task = { ...this.task, revision: state.revision };
+          state = await send(state.revision);
+          if (controller.signal.aborted || url !== location.href || this.destroyed) return;
+          if (state.refreshRequired) throw new Error("Task changed during navigation");
+        }
+        if (state.screen || event === "arrive") this.runtime.syncScreen(state.screen, url, state.screenConsent);
+        this.taskRoute = url;
+        this.pendingOffer = void 0;
+        if (state.status === "completed" || state.status === "cancelled" || state.status === "expired") {
+          this.clearTask();
+          this.runtime.endHighlight();
+          this.showTerminal(state.status === "expired" ? "Guidance expired." : state.status === "completed" ? ["Guidance completed.", state.instruction].filter(Boolean).join(" ") : "Guidance cancelled.", state.status === "expired" ? "blocked" : "completed");
+          this.runtime.report(state.instruction || this.dockTerminal);
+        } else {
+          this.task = state;
+          this.armTaskExpiry();
+          try {
+            if (this.taskKey) sessionStorage.setItem(this.taskKey, JSON.stringify({
+              session,
+              task: { id: state.id, revision: state.revision, expiresAt: state.expiresAt }
+            }));
+          } catch {
+          }
+          extend = state.needsObservation === true && event !== "extend" && this.screen.state === "enabled";
+          automatic = state.automatic === true;
+          if (!this.queuedTaskEvent && !automatic) this.resumeTaskPresentation();
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          if (offer && error instanceof GeoRequestError && error.code === "screen_unavailable" && this.screen.state === "off") {
+            if (this.pendingOffer) this.pendingOffer.requiresScreen = true;
+            this.runtime.promptScreenAccess(() => this.acceptOffer());
+          } else {
+            if (error instanceof GeoRequestError && (error.status === 404 || error.status === 401)) this.clearTask();
+            this.dockIssue = "Couldn’t verify the next step.";
+            this.runtime.report("Couldn’t continue guidance on this page.");
+            if (event === "observe") this.resumeTaskPresentation();
+          }
+        }
+      } finally {
+        if (this.taskRequest === controller) {
+          this.taskRequest = void 0;
+          this.taskArrival = void 0;
+          if (!this.destroyed) {
+            this.runtime.changed();
+            const queued = this.queuedTaskEvent;
+            this.queuedTaskEvent = void 0;
+            if (queued && this.task) void this.updateTask(queued);
+            else if (extend && this.task) void this.updateTask("extend");
+            else if (automatic && this.task) void this.executeCurrentStep();
+          }
+        }
+      }
+    }
+    async executeCurrentStep() {
+      var _a, _b, _c, _d;
+      const task = this.task;
+      if (!(task == null ? void 0 : task.automatic) || this.executionRun || this.screen.state !== "enabled" || this.taskRoute !== location.href) return;
+      const controller = this.executionRun = new AbortController();
+      const url = location.href;
+      const current = () => {
+        var _a2;
+        return !this.destroyed && !controller.signal.aborted && this.screen.state === "enabled" && ((_a2 = this.task) == null ? void 0 : _a2.id) === task.id && this.task.revision === task.revision && location.href === url;
+      };
+      const takeover = (event) => {
+        if (!event.isTrusted || event.composedPath().includes(this.runtime.host)) return;
+        controller.abort();
+        void this.updateTask("pause");
+      };
+      for (const event of ["pointerdown", "keydown", "input"]) {
+        document.addEventListener(event, takeover, { capture: true, signal: controller.signal });
+      }
+      this.runtime.changed();
+      let operation;
+      let outcome = "unknown";
+      try {
+        const [adapter, reader, session] = await Promise.all([(_b = (_a = this.runtime).loadExecutionAdapter) == null ? void 0 : _b.call(_a), this.screen.reader(), this.runtime.authenticate()]);
+        if (!adapter || !reader || !session.conversationId) throw new Error("Execution unavailable");
+        const identityToken = session.verified ? await ((_d = (_c = this.runtime).identityToken) == null ? void 0 : _d.call(_c)) : void 0;
+        if (!current()) return;
+        const response = await this.runtime.request(`/conversations/${encodeURIComponent(session.conversationId)}/task`, "POST", {
+          event: "claim_operation",
+          taskId: task.id,
+          revision: task.revision,
+          ...identityToken && { identityToken }
+        }, controller.signal);
+        operation = await response.json();
+        if (!current()) return;
+        outcome = await adapter(operation, reader, controller.signal, current);
+        if (outcome === "navigating" && current()) {
+          const destination = operation.target.destination;
+          await waitForTransition(controller.signal, () => location.pathname === destination, 3500);
+          if (current()) outcome = "unknown";
+        }
+      } catch {
+      } finally {
+        const valid = current();
+        controller.abort();
+        if (this.executionRun === controller) this.executionRun = void 0;
+        if (valid) {
+          if (operation && outcome === "observed") void this.updateTask("observe", void 0, operation.highlightActionId, { id: operation.id });
+          else if (operation) void this.updateTask(
+            "operation_result",
+            void 0,
+            void 0,
+            { id: operation.id, outcome: outcome === "local" ? "verified" : "unknown" }
+          );
+          else {
+            this.dockIssue = "Geo could not authorize the interaction.";
+            void this.updateTask("pause");
+          }
+        }
+        this.runtime.changed();
+      }
+    }
+    resumeTaskPresentation() {
+      var _a, _b, _c;
+      if (!((_a = this.task) == null ? void 0 : _a.automatic) && !((_b = this.task) == null ? void 0 : _b.clarification) && !this.runtime.highlightBusy() && this.taskRoute === location.href && this.screen.state === "enabled" && ((_c = this.task) == null ? void 0 : _c.status) === "guiding" && this.task.highlight) {
+        void this.runtime.highlight(this.task.highlight, this.task.instruction);
+      }
+    }
+    targetClicked(actionId, element, event, policy, reader) {
+      var _a;
+      if (policy.canFollowClick) this.rememberTargetClick(actionId, element, event);
+      else if (!this.transition && this.task && this.screen.state === "enabled") {
+        const revision = this.task.revision, url = location.href;
+        const watch = this.transition = new AbortController();
+        this.runtime.changed();
+        const check = reader == null ? void 0 : reader.matchesTransition;
+        const candidates = check && ((_a = policy.transitionCandidates) == null ? void 0 : _a.filter((target) => !check({ target }, watch.signal)));
+        const condition = check && (policy.transition ? () => check(policy.transition, watch.signal) : (candidates == null ? void 0 : candidates.length) ? () => candidates.some((target) => check({ target }, watch.signal)) : void 0);
+        void waitForTransition(watch.signal, condition).then((ready) => {
+          var _a2;
+          if (this.transition === watch) this.transition = void 0;
+          if (watch.signal.aborted || ((_a2 = this.task) == null ? void 0 : _a2.revision) !== revision || this.screen.state !== "enabled" || url !== location.href) return;
+          if (ready) void this.updateTask("observe", void 0, actionId);
+          else {
+            this.dockIssue = "Couldn’t verify the change. Try the highlighted control again.";
+            this.runtime.changed();
+            this.runtime.report(this.dockIssue);
+          }
+        });
+      }
+    }
   }
   const revoked = () => new DOMException("Screen access ended", "AbortError");
   class ScreenAccess {
@@ -762,8 +1312,7 @@
     return new GeoGuidance(apiBase, siteId, runtime2);
   }
   const styles = `
-.geo-dock{position:fixed;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;max-width:calc(100vw - 24px);width:max-content;padding:4px 6px;border-radius:22px;background:var(--bg);color:var(--ink);border:1px solid var(--border);box-shadow:0 6px 24px #11182722;pointer-events:auto;font:13px/1.35 system-ui,sans-serif;z-index:2}
-.geo-dock[hidden]{display:none}.geo-dock-mark{display:grid;place-items:center;flex:none;background:var(--brand);color:var(--on-brand);width:24px;height:24px;border-radius:50%;font-weight:700}.geo-dock-status{min-width:0;max-width:170px;overflow-wrap:anywhere;font-size:12px}.geo-dock-actions{display:flex;flex:none;gap:1px;align-items:center}.geo-dock button{display:grid;place-items:center;flex:none;width:28px;height:28px;min-height:28px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted)}.geo-dock button svg{width:16px;height:16px}.geo-dock button:hover{background:var(--surface);color:var(--ink)}.geo-dock[data-state="working"] .geo-dock-mark{animation:geo-dock-pulse 1.3s ease-in-out infinite}@keyframes geo-dock-pulse{50%{opacity:.55}}@media(prefers-reduced-motion:reduce){.geo-dock-mark{animation:none!important}}@media(max-width:480px){.geo-dock{bottom:max(76px,calc(env(safe-area-inset-bottom) + 60px));gap:4px}.geo-dock-status{max-width:min(170px,42vw)}.geo-dock button{width:32px;height:32px}}
+${taskDockCss}
 
 :host{all:initial;position:fixed;bottom:max(16px,env(safe-area-inset-bottom));right:16px;display:grid;justify-items:end;pointer-events:none;z-index:2147481000;color-scheme:light;font:14px/1.45 system-ui,sans-serif;--bg:#fff;--ink:#18181b;--muted:#55555f;--border:#e4e4e7;--surface:#f4f4f5;color:var(--ink)}
 :host([data-movcues-themed]){--bg:var(--movcues-bg);--ink:var(--movcues-fg);--muted:var(--movcues-muted);--border:var(--movcues-border);--surface:var(--movcues-surface);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body)}
@@ -893,23 +1442,6 @@ input:focus-visible{outline-offset:-2px}
       return null;
     }
   }
-  function tokenPayload(token) {
-    try {
-      return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-    } catch {
-      return {};
-    }
-  }
-  function usable(session) {
-    return Number(tokenPayload(session.token).exp) * 1e3 > Date.now() + 2e4;
-  }
-  class GeoRequestError extends Error {
-    constructor(code, status) {
-      super(code);
-      this.code = code;
-      this.status = status;
-    }
-  }
   const guidanceLive = (state) => ["starting", "navigate", "started", "waiting"].includes(state);
   const guidanceMessage = {
     starting: "Preparing walkthrough…",
@@ -959,7 +1491,7 @@ input:focus-visible{outline-offset:-2px}
   }
   class GeoAgentWidget {
     constructor(delivery, options) {
-      var _a, _b, _c;
+      var _a, _b;
       this.delivery = delivery;
       this.options = options;
       this.host = create("div");
@@ -967,11 +1499,7 @@ input:focus-visible{outline-offset:-2px}
       this.panel = create("section");
       this.messages = create("div", void 0, "messages");
       this.status = create("p", "", "status");
-      this.dock = create("div", void 0, "geo-dock");
-      this.dockStatus = create("span", void 0, "geo-dock-status");
-      this.dockActions = create("div", void 0, "geo-dock-actions");
-      this.dockIssue = "";
-      this.dockTerminal = "";
+      this.dock = new GeoTaskDock(setButtonIcon, button);
       this.guidancePanel = create("div", void 0, "guidance");
       this.guidance = { state: "idle" };
       this.acceptedActions = /* @__PURE__ */ new Set();
@@ -1001,7 +1529,6 @@ input:focus-visible{outline-offset:-2px}
       const { appearance, persistence } = delivery.configuration;
       const scope = JSON.stringify([options.siteId, delivery.id, delivery.versionId, options.ownerKey]);
       this.storageKey = !options.preview && persistence === "tab" ? "movcues:geo-agent:" + scope : null;
-      this.taskKey = !options.preview ? "movcues:geo-task:" + scope : null;
       this.base = `${options.apiBase.replace(/\/$/, "")}/public/sites/${encodeURIComponent(options.siteId)}/geo-agent/${encodeURIComponent(delivery.id)}`;
       this.screenKey = !options.preview ? "movcues:geo-screen:" + scope : null;
       this.screen = new ScreenAccess(this.base, () => this.renderScreen(), options.loadInterfaceReader);
@@ -1016,16 +1543,31 @@ input:focus-visible{outline-offset:-2px}
           else if ((saved == null ? void 0 : saved.expiresAt) > Date.now() && ((_a = saved.session) == null ? void 0 : _a.conversationId) && usable(saved.session)) this.session ?? (this.session = saved.session);
           else if (saved) sessionStorage.removeItem(this.screenKey);
         }
-        if (this.taskKey) {
-          const saved = JSON.parse(sessionStorage.getItem(this.taskKey) ?? "null");
-          if ((saved == null ? void 0 : saved.task.expiresAt) > Date.now() && ((_b = saved.session) == null ? void 0 : _b.conversationId) && usable(saved.session)) {
-            this.task = saved.task;
-            this.session = saved.session;
-            this.armTaskExpiry();
-          } else if (saved) sessionStorage.removeItem(this.taskKey);
-        }
       } catch {
       }
+      this.tasks = new GeoTaskController(!options.preview ? "movcues:geo-task:" + scope : null, {
+        host: this.host,
+        screen: this.screen,
+        authenticate: () => this.authenticate(),
+        identityToken: options.identityToken,
+        loadExecutionAdapter: options.loadExecutionAdapter,
+        request: (...args) => this.request(...args),
+        syncScreen: (...args) => this.syncScreen(...args),
+        changed: () => {
+          if (!this.destroyed) {
+            this.renderDock();
+            this.updateControls();
+          }
+        },
+        report: (text) => this.setStatus(text),
+        walkthroughActive: () => guidanceLive(this.guidance.state),
+        highlightBusy: () => !!this.highlight || this.actionPending,
+        highlight: (action, instruction) => void this.startHighlight(action, instruction),
+        endHighlight: (reopen) => this.endHighlight(reopen),
+        dismissScreenPrompt: () => this.dismissScreenPrompt(),
+        promptScreenAccess: (after) => this.promptScreenAccess(after)
+      });
+      this.session = this.tasks.restore() ?? this.session;
       this.session ?? (this.session = options.guidanceVisitor ?? null);
       const root = this.host.attachShadow({ mode: "open" });
       this.host.dataset.movcuesGeoAgent = delivery.id;
@@ -1090,7 +1632,8 @@ input:focus-visible{outline-offset:-2px}
       const [allow, deny] = this.screenNotice.querySelectorAll("button");
       allow.addEventListener("click", () => void this.enableScreen());
       deny.addEventListener("click", () => {
-        this.dismissScreenPrompt();
+        if (this.tasks.preparing) this.tasks.cancelOffer();
+        else this.dismissScreenPrompt();
         if (this.screenBusy) this.screen.clear();
         this.setStatus("Screen access stayed off. You can still ask Geo for directions.");
         this.renderDock();
@@ -1156,8 +1699,8 @@ input:focus-visible{outline-offset:-2px}
           event.preventDefault();
           event.stopPropagation();
           if (this.highlight) {
-            if (this.task) this.dockIssue = "Highlight dismissed.";
-            (_a2 = this.transition) == null ? void 0 : _a2.abort();
+            if (this.tasks.task) this.tasks.dockIssue = "Highlight dismissed.";
+            (_a2 = this.tasks.transition) == null ? void 0 : _a2.abort();
             this.endHighlight();
           }
           this.toggle(false);
@@ -1177,29 +1720,19 @@ input:focus-visible{outline-offset:-2px}
       }
       this.render();
       if (options.guidance) this.guidanceChanged(options.guidance.status(), false);
-      this.dock.hidden = true;
-      this.dock.dataset.movcuesGuidanceDock = "";
-      this.dock.setAttribute("role", "region");
-      this.dock.setAttribute("aria-label", "Geo guidance dock");
-      this.dockStatus.setAttribute("role", "status");
-      const mark = create("span", "G", "geo-dock-mark");
-      mark.setAttribute("aria-hidden", "true");
-      this.dock.append(mark, this.dockStatus, this.dockActions);
-      root.append(style, this.panel, this.launcher, this.dock);
+      root.append(style, this.panel, this.launcher, this.dock.element);
       this.renderDock();
       this.panel.classList.add("panel");
-      mountThemePresentation(this.panel, root, (_c = theme == null ? void 0 : theme.presentations) == null ? void 0 : _c.geo_agent);
+      mountThemePresentation(this.panel, root, (_b = theme == null ? void 0 : theme.presentations) == null ? void 0 : _b.geo_agent);
       if (this.panel.classList.contains("movcues-widget")) this.launcher.classList.add("movcues-widget");
       (document.body ?? document.documentElement).append(this.host);
-      if (this.task && !options.preview) void this.restore();
+      if (this.tasks.task && !options.preview) void this.tasks.updateTask("arrive");
     }
     renderScreen() {
-      var _a, _b;
       if (this.destroyed) return;
       const state = this.screen.state;
       if (state !== "enabled") {
-        (_a = this.executionRun) == null ? void 0 : _a.abort();
-        (_b = this.transition) == null ? void 0 : _b.abort();
+        this.tasks.suspend();
         if (this.highlight) this.endHighlight();
       }
       const consent = state === "enabled" || !!this.screen.siteConsent;
@@ -1212,8 +1745,10 @@ input:focus-visible{outline-offset:-2px}
       this.renderDock();
     }
     dismissScreenPrompt() {
+      var _a;
       this.afterScreenConsent = void 0;
       this.screenNotice.hidden = true;
+      if (this.screenNotice.parentNode === this.dock.expanded) (_a = this.panel.firstElementChild) == null ? void 0 : _a.append(this.screenNotice);
     }
     promptScreenAccess(after) {
       var _a;
@@ -1224,7 +1759,8 @@ input:focus-visible{outline-offset:-2px}
       }
       this.afterScreenConsent = after;
       this.screenNotice.hidden = false;
-      if (this.panel.hidden) this.toggle(true, true);
+      if (this.tasks.active) this.dock.expanded.append(this.screenNotice);
+      else if (this.panel.hidden) this.toggle(true, true);
       this.renderDock();
       (_a = this.screenNotice.querySelector("button")) == null ? void 0 : _a.focus();
     }
@@ -1245,11 +1781,13 @@ input:focus-visible{outline-offset:-2px}
           const resume = this.afterScreenConsent;
           this.afterScreenConsent = void 0;
           if (resume) resume();
-          else this.resumeTaskPresentation();
+          else this.tasks.resumeTaskPresentation();
         }
       } catch {
-        if (!this.destroyed && url === location.href && !this.screenNotice.hidden)
+        if (!this.destroyed && url === location.href && !this.screenNotice.hidden) {
+          if (this.tasks.active) this.tasks.dockIssue = "Screen access is unavailable.";
           this.setStatus("Screen access is unavailable. You can still ask Geo for directions.");
+        }
       } finally {
         this.screenBusy = false;
         this.dismissScreenPrompt();
@@ -1274,32 +1812,22 @@ input:focus-visible{outline-offset:-2px}
       if (url === location.href && consent !== void 0) this.persistScreenConsent();
     }
     hasAdaptiveTask() {
-      return Boolean(this.task);
+      return Boolean(this.tasks.task);
     }
     screenRouteChanged() {
-      var _a, _b, _c, _d;
-      if (this.task && (this.taskRoute === location.href || this.taskArrival === location.href)) return;
-      (_a = this.executionRun) == null ? void 0 : _a.abort();
-      (_b = this.transition) == null ? void 0 : _b.abort();
+      var _a;
+      if (this.tasks.task && (this.tasks.taskRoute === location.href || this.tasks.taskArrival === location.href)) return;
+      this.tasks.suspend();
       this.endHighlight(false);
       this.screen.clear(true, true);
       this.screenContextRoute = void 0;
-      (_c = this.screenRequest) == null ? void 0 : _c.abort();
-      if (this.taskRoute !== location.href) (_d = this.taskRequest) == null ? void 0 : _d.abort();
-      if (this.task) {
-        if (this.taskRoute !== location.href) {
-          const { id, revision, expiresAt } = this.task;
-          this.task = { id, revision, expiresAt };
-          this.renderGuidance();
-          void this.updateTask("arrive");
-        }
-        return;
-      }
+      (_a = this.screenRequest) == null ? void 0 : _a.abort();
+      this.tasks.arrive();
     }
     screenRouteVerified() {
       this.verifiedRoute = location.href;
-      if (this.panel.hidden && !this.task) return;
-      if (this.task && (this.taskRequest || this.taskRoute === location.href)) return;
+      if (this.panel.hidden && !this.tasks.task) return;
+      if (this.tasks.task && (this.tasks.taskRequest || this.tasks.taskRoute === location.href)) return;
       if (this.restored) void this.refreshScreenContext();
       else if (!this.pending) void this.restore();
     }
@@ -1324,7 +1852,7 @@ input:focus-visible{outline-offset:-2px}
         if (controller.signal.aborted || this.destroyed || session !== this.session || url !== location.href) return;
         this.syncScreen(screen, url, screenConsent);
         this.screenContextRoute = url;
-        this.resumeTaskPresentation();
+        this.tasks.resumeTaskPresentation();
       } catch {
       } finally {
         if (this.screenRequest === controller) this.screenRequest = void 0;
@@ -1332,7 +1860,7 @@ input:focus-visible{outline-offset:-2px}
       }
     }
     revokeGuidance() {
-      this.clearTask();
+      this.tasks.clearTask();
       this.screen.clear(true);
       this.persistScreenConsent();
       const session = this.session;
@@ -1346,20 +1874,15 @@ input:focus-visible{outline-offset:-2px}
       });
     }
     destroy(clearPersistence = false) {
-      var _a, _b, _c, _d, _e;
-      (_a = this.executionRun) == null ? void 0 : _a.abort();
-      (_b = this.transition) == null ? void 0 : _b.abort();
+      var _a, _b;
       this.destroyed = true;
+      this.tasks.destroy(clearPersistence);
       this.endHighlight();
       this.screen.dispose(clearPersistence);
       if (clearPersistence) this.persistScreenConsent();
       this.lifecycle.abort();
-      (_c = this.screenRequest) == null ? void 0 : _c.abort();
-      (_d = this.taskRequest) == null ? void 0 : _d.abort();
-      window.clearTimeout(this.taskExpiry);
-      window.clearTimeout(this.dockTimer);
-      if (clearPersistence) this.clearTask();
-      (_e = this.pending) == null ? void 0 : _e.controller.abort();
+      (_a = this.screenRequest) == null ? void 0 : _a.abort();
+      (_b = this.pending) == null ? void 0 : _b.controller.abort();
       this.pending = null;
       this.host.remove();
       if (clearPersistence && this.storageKey) {
@@ -1442,7 +1965,7 @@ input:focus-visible{outline-offset:-2px}
           }
         }
         this.restored = true;
-        if (this.task && !this.taskRequest && !this.task.status) void this.updateTask("arrive");
+        if (this.tasks.task && !this.tasks.taskRequest && !this.tasks.task.status) void this.tasks.updateTask("arrive");
         this.setStatus("");
         this.render();
         if (!this.destroyed && !this.panel.hidden) {
@@ -1454,7 +1977,7 @@ input:focus-visible{outline-offset:-2px}
       } finally {
         this.opening = false;
         this.updateControls();
-        if (!this.destroyed && (!this.panel.hidden || this.task) && this.restored && url !== location.href) void this.refreshScreenContext();
+        if (!this.destroyed && (!this.panel.hidden || this.tasks.task) && this.restored && url !== location.href) void this.refreshScreenContext();
       }
     }
     authenticate() {
@@ -1480,7 +2003,7 @@ input:focus-visible{outline-offset:-2px}
             }) : [];
             this.render();
           }
-          if (this.task && (prior == null ? void 0 : prior.conversationId) !== result.conversationId) this.clearTask();
+          if (this.tasks.task && (prior == null ? void 0 : prior.conversationId) !== result.conversationId) this.tasks.clearTask();
           this.checkedIdentity = result.verified;
           this.session = result;
           this.syncScreen(screen, url);
@@ -1606,7 +2129,7 @@ input:focus-visible{outline-offset:-2px}
     }
     async newConversation() {
       var _a, _b;
-      if (this.pending || this.opening || this.screenBusy || guidanceLive(this.guidance.state) || this.task) return;
+      if (this.pending || this.opening || this.screenBusy || guidanceLive(this.guidance.state) || this.tasks.task) return;
       this.dismissScreenPrompt();
       this.endHighlight(false);
       const consent = this.screen.siteConsent;
@@ -1675,13 +2198,13 @@ input:focus-visible{outline-offset:-2px}
       }
     }
     guidanceChanged(status, managePanel = true) {
-      var _a, _b;
+      var _a;
       if (this.destroyed) return;
       const wasLive = guidanceLive(this.guidance.state);
       this.guidance = status;
       if (guidanceLive(status.state)) {
         this.endHighlight();
-        this.clearTask();
+        this.tasks.clearTask();
       }
       this.renderGuidance();
       this.render();
@@ -1691,247 +2214,13 @@ input:focus-visible{outline-offset:-2px}
         this.hasStartedGuidance = true;
         if (((_a = this.delivery.configuration.guidance) == null ? void 0 : _a.collapseOnStart) && !this.panel.hidden) this.toggle(false);
       }
-      if (wasLive && !guidanceLive(status.state)) {
-        this.hasStartedGuidance = false;
-        if (((_b = this.delivery.configuration.guidance) == null ? void 0 : _b.reopenOnEnd) && this.panel.hidden) this.toggle(true);
-      }
-    }
-    rememberTargetClick(actionId, element, event) {
-      if (!this.taskKey || !this.task || this.taskRoute !== location.href || this.screen.state !== "enabled" || !(element instanceof HTMLAnchorElement) || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || element.hasAttribute("download") || element.target && element.target !== "_self") return;
-      const destination = new URL(element.href);
-      if (destination.origin !== location.origin || destination.pathname === location.pathname) return;
-      const receipt = {
-        actionId,
-        source: location.origin + location.pathname,
-        destination: destination.pathname,
-        taskId: this.task.id,
-        revision: this.task.revision,
-        expiresAt: Date.now() + 15e3
-      };
-      try {
-        sessionStorage.setItem(this.taskKey + ":activation", JSON.stringify(receipt));
-      } catch {
-      }
-    }
-    targetActivation() {
-      var _a, _b;
-      if (!this.taskKey) return;
-      try {
-        const key = this.taskKey + ":activation";
-        const receipt = JSON.parse(sessionStorage.getItem(key) ?? "null");
-        if (!receipt || receipt.expiresAt <= Date.now() || receipt.taskId !== ((_a = this.task) == null ? void 0 : _a.id) || receipt.destination !== location.pathname || receipt.revision !== ((_b = this.task) == null ? void 0 : _b.revision)) return;
-        return { actionId: receipt.actionId, source: receipt.source };
-      } catch {
-      }
-    }
-    clearTask() {
-      var _a, _b, _c;
-      (_a = this.executionRun) == null ? void 0 : _a.abort();
-      (_b = this.transition) == null ? void 0 : _b.abort();
-      this.queuedTaskEvent = void 0;
-      if (this.task) this.endHighlight();
-      (_c = this.taskRequest) == null ? void 0 : _c.abort();
-      window.clearTimeout(this.taskExpiry);
-      this.task = void 0;
-      this.dockIssue = "";
-      this.renderDock();
-      this.taskRoute = this.taskArrival = void 0;
-      try {
-        if (this.taskKey) {
-          sessionStorage.removeItem(this.taskKey);
-          sessionStorage.removeItem(this.taskKey + ":activation");
+      if (wasLive && !guidanceLive(status.state)) this.hasStartedGuidance = false;
+      if (!guidanceLive(status.state) && this.walkthroughTerminal !== status) {
+        const message = status.state === "failed" && status.failure === "missing_target" ? "I couldn’t find the next element." : guidanceMessage[status.state];
+        if (message) {
+          this.walkthroughTerminal = status;
+          this.tasks.showTerminal(message, status.state === "failed" || status.state === "expired" ? "blocked" : "completed");
         }
-      } catch {
-      }
-    }
-    armTaskExpiry() {
-      window.clearTimeout(this.taskExpiry);
-      if (this.task) this.taskExpiry = window.setTimeout(() => {
-        this.clearTask();
-        this.endHighlight();
-        this.renderGuidance();
-        this.updateControls();
-      }, Math.max(0, this.task.expiresAt - Date.now()));
-    }
-    startTask(action, requiresScreen) {
-      if (action.expiresAt <= Date.now()) {
-        this.setStatus("This recommendation expired. Ask for fresh guidance.");
-        return;
-      }
-      if (requiresScreen && this.screen.state !== "enabled") {
-        this.promptScreenAccess(() => this.startTask(action, true));
-        return;
-      }
-      void this.updateTask("accept", action, requiresScreen);
-    }
-    async updateTask(event, offer, requiresScreen = false, observedAction, operation) {
-      var _a, _b, _c, _d, _e, _f, _h;
-      const taskId = (offer == null ? void 0 : offer.actionId) ?? ((_a = this.task) == null ? void 0 : _a.id);
-      if (!taskId || this.destroyed || guidanceLive(this.guidance.state)) return;
-      const stopping = event === "cancel" || event === "pause" || event === "take_control";
-      if (stopping) (_b = this.executionRun) == null ? void 0 : _b.abort();
-      if (this.taskRequest && !this.taskRequest.signal.aborted) {
-        if (stopping) {
-          this.queuedTaskEvent = event;
-          (_c = this.transition) == null ? void 0 : _c.abort();
-          this.endHighlight(false);
-        }
-        return;
-      }
-      (_d = this.transition) == null ? void 0 : _d.abort();
-      const controller = new AbortController();
-      const url = location.href;
-      this.taskRequest = controller;
-      this.dockIssue = this.dockTerminal = "";
-      window.clearTimeout(this.dockTimer);
-      this.renderDock();
-      this.taskArrival = event === "arrive" ? url : void 0;
-      this.dismissScreenPrompt();
-      this.endHighlight(!["arrive", "continue", "observe", "extend"].includes(event));
-      let extend = false;
-      let automatic = false;
-      try {
-        const session = await this.authenticate();
-        if (!session.conversationId) return;
-        const identityToken = session.verified ? await ((_f = (_e = this.options).identityToken) == null ? void 0 : _f.call(_e)) : void 0;
-        const activation = event === "arrive" ? this.targetActivation() : void 0;
-        const send = async (revision = ((_g) => (_g = this.task) == null ? void 0 : _g.revision)()) => {
-          const requestId = observedAction || event === "extend" ? crypto.randomUUID() : void 0;
-          const capture = requestId ? await this.screen.capture(requestId, { conversationId: session.conversationId, token: session.token }, controller.signal) : void 0;
-          if (requestId && !capture) throw new Error("Screen observation unavailable");
-          const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId)}/task`, "POST", {
-            event,
-            taskId,
-            ...event !== "accept" && { revision },
-            ...(offer == null ? void 0 : offer.label) === "Allow Geo to act" && { executionConsent: true },
-            ...operation && { operationId: operation.id, ...operation.outcome && { outcome: operation.outcome } },
-            ...activation && { activation },
-            ...capture && { screen: capture.snapshot, requestId, ...observedAction && { actionId: observedAction } },
-            ...identityToken && { identityToken }
-          }, controller.signal, false, false, capture == null ? void 0 : capture.anchor);
-          return await response.json();
-        };
-        let state = await send();
-        if (controller.signal.aborted || url !== location.href || this.destroyed) return;
-        if (event === "arrive" && state.refreshRequired) {
-          if (((_h = this.task) == null ? void 0 : _h.id) === state.id) this.task = { ...this.task, revision: state.revision };
-          state = await send(state.revision);
-          if (controller.signal.aborted || url !== location.href || this.destroyed) return;
-          if (state.refreshRequired) throw new Error("Task changed during navigation");
-        }
-        if (state.screen || event === "arrive") this.syncScreen(state.screen, url, state.screenConsent);
-        this.taskRoute = url;
-        if (state.status === "completed" || state.status === "cancelled" || state.status === "expired") {
-          this.clearTask();
-          this.endHighlight();
-          this.dockTerminal = state.status === "expired" ? "Guidance expired." : state.status === "completed" ? "Guidance completed." : "Guidance cancelled.";
-          this.dockTimer = window.setTimeout(() => {
-            this.dockTerminal = "";
-            this.renderDock();
-          }, 3e3);
-          this.setStatus(state.instruction || this.dockTerminal);
-        } else {
-          this.task = state;
-          this.armTaskExpiry();
-          try {
-            if (this.taskKey) sessionStorage.setItem(this.taskKey, JSON.stringify({
-              session,
-              task: { id: state.id, revision: state.revision, expiresAt: state.expiresAt }
-            }));
-          } catch {
-          }
-          extend = state.needsObservation === true && event !== "extend" && this.screen.state === "enabled";
-          automatic = state.automatic === true;
-          if (!this.queuedTaskEvent && !automatic) this.resumeTaskPresentation();
-        }
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          if (offer && error instanceof GeoRequestError && error.code === "screen_unavailable" && this.screen.state === "off") {
-            this.promptScreenAccess(() => this.startTask(offer, true));
-          } else {
-            if (error instanceof GeoRequestError && (error.status === 404 || error.status === 401)) this.clearTask();
-            this.dockIssue = "Couldn’t verify the next step.";
-            this.setStatus("Couldn’t continue guidance on this page.");
-            if (event === "observe") this.resumeTaskPresentation();
-          }
-        }
-      } finally {
-        if (this.taskRequest === controller) {
-          this.taskRequest = void 0;
-          this.taskArrival = void 0;
-          if (!this.destroyed) {
-            this.renderGuidance();
-            this.render();
-            this.updateControls();
-            const queued = this.queuedTaskEvent;
-            this.queuedTaskEvent = void 0;
-            if (queued && this.task) void this.updateTask(queued);
-            else if (extend && this.task) void this.updateTask("extend");
-            else if (automatic && this.task) void this.executeCurrentStep();
-          }
-        }
-      }
-    }
-    async executeCurrentStep() {
-      var _a, _b, _c, _d;
-      const task = this.task;
-      if (!(task == null ? void 0 : task.automatic) || this.executionRun || this.screen.state !== "enabled" || this.taskRoute !== location.href) return;
-      const controller = this.executionRun = new AbortController();
-      const url = location.href;
-      const current = () => {
-        var _a2;
-        return !this.destroyed && !controller.signal.aborted && this.screen.state === "enabled" && ((_a2 = this.task) == null ? void 0 : _a2.id) === task.id && this.task.revision === task.revision && location.href === url;
-      };
-      const takeover = (event) => {
-        if (!event.isTrusted || event.composedPath().includes(this.host)) return;
-        controller.abort();
-        void this.updateTask("pause");
-      };
-      for (const event of ["pointerdown", "keydown", "input"]) {
-        document.addEventListener(event, takeover, { capture: true, signal: controller.signal });
-      }
-      this.renderDock();
-      let operation;
-      let outcome = "unknown";
-      try {
-        const [adapter, reader, session] = await Promise.all([(_b = (_a = this.options).loadExecutionAdapter) == null ? void 0 : _b.call(_a), this.screen.reader(), this.authenticate()]);
-        if (!adapter || !reader || !session.conversationId) throw new Error("Execution unavailable");
-        const identityToken = session.verified ? await ((_d = (_c = this.options).identityToken) == null ? void 0 : _d.call(_c)) : void 0;
-        if (!current()) return;
-        const response = await this.request(`/conversations/${encodeURIComponent(session.conversationId)}/task`, "POST", {
-          event: "claim_operation",
-          taskId: task.id,
-          revision: task.revision,
-          ...identityToken && { identityToken }
-        }, controller.signal);
-        operation = await response.json();
-        if (!current()) return;
-        outcome = await adapter(operation, reader, controller.signal, current);
-        if (outcome === "navigating" && current()) {
-          const destination = operation.target.destination;
-          await waitForTransition(controller.signal, () => location.pathname === destination, 3500);
-          if (current()) outcome = "unknown";
-        }
-      } catch {
-      } finally {
-        const valid = current();
-        controller.abort();
-        if (this.executionRun === controller) this.executionRun = void 0;
-        if (valid) {
-          if (operation && outcome === "observed") void this.updateTask("observe", void 0, false, operation.highlightActionId, { id: operation.id });
-          else if (operation) void this.updateTask(
-            "operation_result",
-            void 0,
-            false,
-            void 0,
-            { id: operation.id, outcome: outcome === "local" ? "verified" : "unknown" }
-          );
-          else {
-            this.dockIssue = "Geo could not authorize the interaction.";
-            void this.updateTask("pause");
-          }
-        }
-        this.renderDock();
       }
     }
     renderGuidance() {
@@ -1978,11 +2267,11 @@ input:focus-visible{outline-offset:-2px}
         this.guidancePanel.append(cancel);
       }
       this.renderDock();
-      if (this.highlightVisible && !this.task) {
+      if (this.highlightVisible && !this.tasks.task) {
         const dismiss = button(this.delivery.configuration.guidancePresentation ? "Dismiss guidance" : "Dismiss highlight");
         dismiss.addEventListener("click", () => {
           var _a;
-          (_a = this.transition) == null ? void 0 : _a.abort();
+          (_a = this.tasks.transition) == null ? void 0 : _a.abort();
           this.endHighlight();
         });
         this.guidancePanel.append(dismiss);
@@ -1991,55 +2280,37 @@ input:focus-visible{outline-offset:-2px}
     }
     renderDock() {
       if (this.destroyed || this.options.preview) return;
-      const task = this.task;
-      const working = !!this.executionRun && !this.executionRun.signal.aborted || !!this.taskRequest && !this.taskRequest.signal.aborted || !!this.transition && !this.transition.signal.aborted || !!task && this.actionPending;
-      const dockActive = !!task || working || !!this.dockTerminal;
-      const consentPrompt = !this.screenNotice.hidden || this.screenBusy;
-      this.launcher.hidden = dockActive;
-      this.dock.hidden = !dockActive || consentPrompt;
-      if (this.dock.hidden) return;
-      if (!this.panel.hidden) this.toggle(false, true);
-      const paused = (task == null ? void 0 : task.status) === "paused", blocked = (task == null ? void 0 : task.status) === "blocked", access = !!((task == null ? void 0 : task.highlight) || (task == null ? void 0 : task.needsObservation)) && this.screen.state !== "enabled";
-      const confirm = (task == null ? void 0 : task.status) === "guiding" && task.canConfirm && !working && !access;
-      const state = working ? "working" : !task ? "completed" : paused ? "paused" : blocked || this.dockIssue || access ? "blocked" : confirm ? "confirmation" : "guiding";
-      const message = working ? (task == null ? void 0 : task.execution) ? task.instruction || "Waiting for the interface…" : "Geo is working…" : !task ? this.dockTerminal : paused ? task.uncertain ? "Interaction unverified. Take control to check the result." : task.execution ? "Execution paused" : "Guidance paused" : access ? "Geo needs screen access" : blocked ? task.reason || task.instruction || "Couldn’t verify the next step" : this.dockIssue || (confirm ? task.highlight ? "Confirm when you’ve finished this step" : task.instruction || "Need your confirmation" : task.highlight ? `Geo${task.step ? ` · Step ${task.step}` : " is guiding"}` : task.instruction || "Geo is guiding you");
-      this.dock.dataset.state = state;
-      if (this.dockStatus.textContent !== message) this.dockStatus.textContent = message;
-      const controls = [];
-      if (task) {
-        if (paused && !working && !task.uncertain) controls.push([task.execution ? "Resume execution" : "Resume guidance", "play", () => void this.updateTask("resume")]);
-        else if (access && !working && this.screen.state !== "unavailable") controls.push(["Enable screen access", "pointer", () => this.promptScreenAccess(() => {
+      const walkthrough = guidanceLive(this.guidance.state);
+      const active = this.tasks.active || walkthrough;
+      this.launcher.hidden = active;
+      if (active && !this.panel.hidden) this.toggle(false, true);
+      if (walkthrough && (this.guidance.state === "navigate" || this.conflict)) {
+        this.dock.expanded.append(this.guidancePanel);
+      } else if (this.guidancePanel.parentNode === this.dock.expanded) {
+        this.panel.insertBefore(this.guidancePanel, this.panel.lastChild);
+      }
+      this.dock.render({
+        controller: this.tasks,
+        screen: this.screen,
+        prompting: this.screenNotice.parentNode === this.dock.expanded && (!this.screenNotice.hidden || this.screenBusy),
+        walkthrough: walkthrough ? this.guidance : void 0,
+        cancelWalkthrough: () => {
           var _a;
-          if (((_a = this.task) == null ? void 0 : _a.status) === "blocked") void this.updateTask("resume");
-          else this.resumeTaskPresentation();
-        })]);
-        else if (blocked && !working) controls.push(["Retry guidance", "retry", () => void this.updateTask("resume")]);
-        else if (confirm) controls.push(["Continue", "confirm", () => void this.updateTask("continue")]);
-        else if (!working && this.dockIssue && task.highlight) controls.push(["Retry highlight", "retry", () => {
-          this.dockIssue = "";
-          this.endHighlight(false);
-          this.resumeTaskPresentation();
-        }]);
-        if (!paused && !blocked) controls.push(["Pause guidance", "pause", () => void this.updateTask("pause")]);
-        if (this.screen.state === "enabled" || this.screen.siteConsent) controls.push(["Turn off screen access", "pointerOff", () => {
+          return (_a = this.options.guidance) == null ? void 0 : _a.cancel();
+        },
+        requestScreen: () => this.promptScreenAccess(() => {
+          var _a;
+          if (((_a = this.tasks.task) == null ? void 0 : _a.status) === "blocked") void this.tasks.updateTask("resume");
+          else this.tasks.resumeTaskPresentation();
+        }),
+        revokeScreen: () => {
           var _a;
           (_a = this.screenRequest) == null ? void 0 : _a.abort();
           this.screen.clear();
           this.persistScreenConsent();
-        }]);
-        if (task.execution) controls.push(["Take control", "pointer", () => void this.updateTask("take_control")]);
-        controls.push(["Cancel task", "cancel", () => void this.updateTask("cancel")]);
-      }
-      const key = controls.map(([label]) => label).join("|");
-      if (this.dockActions.dataset.key !== key) {
-        this.dockActions.dataset.key = key;
-        this.dockActions.replaceChildren(...controls.map(([label, icon, action]) => {
-          const control = button("");
-          setButtonIcon(control, label, icon);
-          control.addEventListener("click", action);
-          return control;
-        }));
-      }
+        },
+        highlighting: this.actionPending
+      });
     }
     endHighlight(reopenPanel = true) {
       var _a, _b;
@@ -2047,17 +2318,11 @@ input:focus-visible{outline-offset:-2px}
       (_a = this.highlight) == null ? void 0 : _a.abort();
       this.highlight = void 0;
       this.highlightVisible = false;
-      const reopen = !this.task && reopenPanel && this.collapsedForHighlight && ((_b = this.delivery.configuration.guidance) == null ? void 0 : _b.reopenOnEnd);
+      const reopen = !this.tasks.task && reopenPanel && this.collapsedForHighlight && ((_b = this.delivery.configuration.guidance) == null ? void 0 : _b.reopenOnEnd);
       if (reopenPanel) this.collapsedForHighlight = false;
       if (!this.destroyed && (hadHighlight || reopen)) {
         this.renderGuidance();
         if (reopen && this.panel.hidden) this.toggle(true, true);
-      }
-    }
-    resumeTaskPresentation() {
-      var _a, _b;
-      if (!((_a = this.task) == null ? void 0 : _a.automatic) && !this.highlight && !this.actionPending && this.taskRoute === location.href && this.screen.state === "enabled" && ((_b = this.task) == null ? void 0 : _b.status) === "guiding" && this.task.highlight) {
-        void this.startHighlight(this.task.highlight, this.task.instruction);
       }
     }
     waitForHighlight(show, signal, expiresAt) {
@@ -2100,21 +2365,21 @@ input:focus-visible{outline-offset:-2px}
       const controller = new AbortController();
       this.highlight = controller;
       this.actionPending = true;
-      this.dockIssue = "";
+      this.tasks.dockIssue = "";
       this.renderDock();
       this.setStatus("Finding the control…");
       this.render();
       const unavailable = () => {
-        if (this.transition && !this.transition.signal.aborted) {
+        if (this.tasks.transition && !this.tasks.transition.signal.aborted) {
           this.endHighlight(false);
           return;
         }
-        if (instruction && location.href !== this.taskRoute) {
+        if (instruction && location.href !== this.tasks.taskRoute) {
           this.endHighlight(false);
           return;
         }
         this.endHighlight();
-        this.dockIssue = "Couldn’t locate the next control.";
+        this.tasks.dockIssue = "Couldn’t locate the next control.";
         this.renderDock();
         this.setStatus("I couldn’t locate that control on this page. It may have moved or become unavailable.");
       };
@@ -2147,9 +2412,9 @@ input:focus-visible{outline-offset:-2px}
             var _a3;
             if (reason === "missing") unavailable();
             else {
-              if (this.task && !this.transition) this.dockIssue = "Highlight dismissed.";
-              (_a3 = this.transition) == null ? void 0 : _a3.abort();
-              this.endHighlight(!instruction || location.href === this.taskRoute);
+              if (this.tasks.task && !this.tasks.transition) this.tasks.dockIssue = "Highlight dismissed.";
+              (_a3 = this.tasks.transition) == null ? void 0 : _a3.abort();
+              this.endHighlight(!instruction || location.href === this.tasks.taskRoute);
               this.renderDock();
             }
           }, guidancePresentation || policy.canFollowClick || policy.observeAfterClick ? {
@@ -2160,29 +2425,9 @@ input:focus-visible{outline-offset:-2px}
             cursorDesign: guidanceCursor,
             mountFollower: this.options.mountGuidanceFollower,
             instruction: instruction ?? policy.instruction,
-            dismissOnTargetClick: !this.task && !instruction,
+            dismissOnTargetClick: !this.tasks.task && !instruction,
             ...(policy.canFollowClick || policy.observeAfterClick) && { onTargetClick: (element, event) => {
-              var _a3;
-              if (policy.canFollowClick) this.rememberTargetClick(action.actionId, element, event);
-              else if (!this.transition && this.task && this.screen.state === "enabled") {
-                const revision = this.task.revision, url = location.href;
-                const watch = this.transition = new AbortController();
-                this.renderDock();
-                const check = reader == null ? void 0 : reader.matchesTransition;
-                const candidates = check && ((_a3 = policy.transitionCandidates) == null ? void 0 : _a3.filter((target) => !check({ target }, watch.signal)));
-                const condition = check && (policy.transition ? () => check(policy.transition, watch.signal) : (candidates == null ? void 0 : candidates.length) ? () => candidates.some((target) => check({ target }, watch.signal)) : void 0);
-                void waitForTransition(watch.signal, condition).then((ready) => {
-                  var _a4;
-                  if (this.transition === watch) this.transition = void 0;
-                  if (watch.signal.aborted || ((_a4 = this.task) == null ? void 0 : _a4.revision) !== revision || this.screen.state !== "enabled" || url !== location.href) return;
-                  if (ready) void this.updateTask("observe", void 0, false, action.actionId);
-                  else {
-                    this.dockIssue = "Couldn’t verify the change. Try the highlighted control again.";
-                    this.renderDock();
-                    this.setStatus(this.dockIssue);
-                  }
-                });
-              }
+              this.tasks.targetClicked(action.actionId, element, event, policy, reader);
             } }
           } : void 0));
         };
@@ -2208,7 +2453,7 @@ input:focus-visible{outline-offset:-2px}
             const renewed = await accept();
             if (controller.signal.aborted) return;
             if (!renewed || renewed.page !== policy.page || renewed.revision !== policy.revision || renewed.instruction !== policy.instruction || renewed.canFollowClick !== policy.canFollowClick || renewed.observeAfterClick !== policy.observeAfterClick || JSON.stringify(renewed.transition) !== JSON.stringify(policy.transition) || JSON.stringify(renewed.transitionCandidates) !== JSON.stringify(policy.transitionCandidates) || JSON.stringify(renewed.target) !== JSON.stringify(policy.target)) unavailable();
-            else if (((_a2 = this.task) == null ? void 0 : _a2.status) === "guiding" && ((_b2 = this.task.highlight) == null ? void 0 : _b2.actionId) === action.actionId) {
+            else if (((_a2 = this.tasks.task) == null ? void 0 : _a2.status) === "guiding" && ((_b2 = this.tasks.task.highlight) == null ? void 0 : _b2.actionId) === action.actionId) {
               clearTimeout(expires);
               expires = expireAfter(renewed.expiresAt);
             }
@@ -2230,7 +2475,7 @@ input:focus-visible{outline-offset:-2px}
         this.renderDock();
         if (!this.destroyed) {
           this.render();
-          if (controller.signal.aborted && ((_d = (_c = this.task) == null ? void 0 : _c.highlight) == null ? void 0 : _d.actionId) !== action.actionId) this.resumeTaskPresentation();
+          if (controller.signal.aborted && ((_d = (_c = this.tasks.task) == null ? void 0 : _c.highlight) == null ? void 0 : _d.actionId) !== action.actionId) this.tasks.resumeTaskPresentation();
         }
       }
     }
@@ -2309,11 +2554,11 @@ input:focus-visible{outline-offset:-2px}
           if (turn.answer) {
             for (const action of completedActions(turn.answer.actions)) {
               if (action.type === "start_task") {
-                const guide2 = button(action.label, "guide-action");
-                guide2.disabled = !!this.task || !!this.taskRequest || guidanceLive(this.guidance.state) || action.expiresAt <= Date.now();
+                const guide2 = button(action.label === "Allow Geo to act" ? "Review execution" : action.label, "guide-action");
+                guide2.disabled = this.tasks.active || guidanceLive(this.guidance.state) || action.expiresAt <= Date.now();
                 guide2.addEventListener("click", () => {
                   var _a2;
-                  return this.startTask(action, ((_a2 = turn.answer) == null ? void 0 : _a2.requiresScreen) === true);
+                  return this.tasks.startTask(action, ((_a2 = turn.answer) == null ? void 0 : _a2.requiresScreen) === true);
                 });
                 actions.append(guide2);
                 continue;
@@ -2356,7 +2601,7 @@ input:focus-visible{outline-offset:-2px}
     }
     updateControls() {
       this.submitButton.disabled = Boolean(this.pending) || this.opening;
-      this.newButton.disabled = this.submitButton.disabled || guidanceLive(this.guidance.state) || !!this.task;
+      this.newButton.disabled = this.submitButton.disabled || guidanceLive(this.guidance.state) || !!this.tasks.task;
       this.cancelButton.hidden = !this.pending;
     }
   }
