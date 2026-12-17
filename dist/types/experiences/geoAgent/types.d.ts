@@ -44,6 +44,7 @@ export interface GeoAgentMountOptions extends GeoAgentOptions {
     preview?: boolean;
     mountGuidanceFollower?: MountGuidanceFollower;
     loadInterfaceReader?: () => Promise<import("../interfaceKnowledge/types").InterfaceReader>;
+    loadExecutionAdapter?(): Promise<import("./executionAdapter").ExecutionAdapter | null>;
     guidanceVisitor?: {
         token: string;
         verified: boolean;
@@ -77,7 +78,7 @@ export interface HighlightRecommendationAction {
 export type AdaptiveTaskAction = {
     type: "start_task";
     actionId: string;
-    label: "Guide me through this";
+    label: "Guide me through this" | "Allow Geo to act";
     expiresAt: number;
 };
 export type AdaptiveTaskView = {
@@ -98,6 +99,9 @@ export type AdaptiveTaskView = {
         consent: string;
         expiresAt: number;
     } | null;
+    execution?: boolean;
+    automatic?: boolean;
+    uncertain?: boolean;
     refreshRequired?: boolean;
     needsObservation?: boolean;
 };
