@@ -572,6 +572,9 @@
     if (role === "option" && element instanceof HTMLOptionElement) return element.selected;
   }
   const reader = {
+    resolveExecutionTarget(target, signal) {
+      return target.selectors.length && !target.discovered ? resolveHighlightTarget(target, signal, () => false) : null;
+    },
     matchesTransition(transition, signal) {
       const element = resolveHighlightTarget(transition.target, signal, walkInterface);
       return !!element && !!coarsePosition(element) && (!transition.selected || selectedState(element, transition.target.role) === true) && (!transition.expanded || element.getAttribute("aria-expanded") === "true");
