@@ -1,0 +1,183 @@
+import { expect, test } from "@playwright/test";
+
+const api = "http://127.0.0.1:4310";
+const origin = "https://interface-fixture.example";
+const start = "/interface-fixture/execute";
+const end = "/interface-fixture/result";
+
+test.skip(process.env.GEO_EXECUTION_ENABLED !== "true", "Requires the isolated Geo execution rollout");
+
+for (const loseObservation of [false, true]) {
+  test(loseObservation ? "pauses an uncertain interaction without retrying it" : "executes an approved browser workflow once and hands off the consequential step", async ({ page, context, request }) => {
+    let blockedAnalytics = 0;
+    const adapterRequests: string[] = [];
+    page.on("request", request => {
+      if (/\/(?:sdk-geo-execution|executionAdapter-)/.test(new URL(request.url()).pathname)) adapterRequests.push(request.url());
+    });
+    await context.route("https://interface-api.example/**", async route => {
+      const url = route.request().url().replace("https://interface-api.example", api);
+      if (route.request().method() === "POST" && new URL(url).pathname.endsWith("/events")) { blockedAnalytics++; return route.abort(); }
+      await route.fulfill({ response: await route.fetch({ url }) });
+    });
+    await context.route(`${origin}/**`, async route => {
+      const url = new URL(route.request().url());
+      if (![start, end].includes(url.pathname)) {
+        await route.fulfill({ response: await route.fetch({ url: url.href.replace(origin, "http://127.0.0.1:4179") }) });
+        return;
+      }
+      await route.fulfill({ contentType: "text/html", body: `<!doctype html><meta charset="utf-8"><title>Invoice fixture</title><main>${
+        url.pathname === start ? `<button type="button" data-testid="invoice-filter" aria-expanded="false">Invoice filter</button>
+        <div role="listbox" hidden><button type="button" data-testid="outstanding" role="option" aria-selected="false">Outstanding</button></div>
+        <input type="search" data-testid="invoice-search" aria-label="Invoice search"><a data-testid="billing-results" href="${end}">Billing results</a>`
+        : '<button type="button" data-testid="save-invoice">Save invoice</button>'}</main>
+        <script>
+        const filter = document.querySelector('[data-testid=invoice-filter]');
+        filter?.addEventListener('click', () => {
+          sessionStorage.setItem('first-interaction-at', String(Date.now()));
+          sessionStorage.setItem('filter-dispatches', String(Number(sessionStorage.getItem('filter-dispatches')) + 1));
+          filter.setAttribute('aria-expanded', 'true');
+          setTimeout(() => document.querySelector('[role=listbox]').hidden = false, 120);
+        });
+        document.querySelector('[role=option]')?.addEventListener('click', e => {
+          e.currentTarget.setAttribute('aria-selected', 'true'); sessionStorage.setItem('status', 'Outstanding');
+        });
+        document.querySelector('input')?.addEventListener('input', e => sessionStorage.setItem('search', e.target.value));
+        document.querySelector('[data-testid=save-invoice]')?.addEventListener('click', () => sessionStorage.setItem('saved', 'true'));
+        </script>
+        ${loseObservation ? '<script src="/dist/sdk.min.js"></script>' : ""}
+        <script type="module">
+        const initialize = ${loseObservation ? 'config => window.analytics.init(config)' : '(await import("/dist/sdk.esm.js")).createAnalytics'};
+        const id = new URL(location.href).searchParams.get("site") || sessionStorage.getItem("execution-site");
+        sessionStorage.setItem("execution-site", id);
+        initialize({siteId:id, endpoint:"https://interface-api.example", autocapture:{click:false,scroll:false,rageClick:false},queue:{maxWaitMs:100}});
+        </script>` });
+    });
+    const account = await request.post(api + "/auth/signup", { data: { email: `execute-${Date.now()}@example.test`, password: "correct-horse-battery-staple" } });
+    const headers = { authorization: `Bearer ${(await account.json()).accessToken}` };
+    const setup = await request.post(api + "/auth/onboarding", { headers, data: { workspaceName: "Geo execution", siteName: "Invoice fixture", domain: origin } });
+    expect(setup.status(), await setup.text()).toBe(201);
+    const { organization, site } = await setup.json();
+    const root = `${api}/orgs/${organization.id}/sites/${site.id}`;
+    await request.post(api + "/__test__/execution-site/" + site.id);
+    const control = (label: string, role: string, selector: string, description: string, destination?: string) => ({
+      id: crypto.randomUUID(), label, role, description, category: "Controls", readable: true, selectors: [`[data-testid="${selector}"]`], ...(destination && { destination }),
+    });
+    const filter = control("Invoice filter", "button", "invoice-filter", "Reveals the Outstanding option.");
+    const status = control("Outstanding", "option", "outstanding", "Filters the results shown on this page.");
+    const search = control("Invoice search", "textbox", "invoice-search", "Filters the displayed invoices.");
+    const billing = control("Billing results", "link", "billing-results", "Opens the results page.", end);
+    const save = control("Save invoice", "button", "save-invoice", "Persists an invoice.");
+    for (const [route, elements] of [[end, [save]], [start, [filter, status, search, billing]]] as const) {
+      const registered = await request.post(root + "/knowledge/interface/pages", { headers, data: { name: route === start ? "Invoice controls" : "Invoice results", route, url: origin + route } });
+      expect(registered.status(), await registered.text()).toBe(201);
+      const { page: entry } = await registered.json();
+      const endpoint = root + "/knowledge/interface/pages/" + entry.id;
+      const { page: { draft } } = await (await request.get(endpoint, { headers })).json();
+      const updated = await request.patch(endpoint, { headers, data: { version: 1, draft: { ...draft, liveEnabled: true, elements } } });
+      expect(updated.status(), await updated.text()).toBe(200);
+      const approved = await request.post(endpoint + "/approve", { headers, data: { version: 2 } });
+      expect(approved.status(), await approved.text()).toBe(200);
+    }
+    const workflowRoot = root + "/agent-skills/workflows";
+    const created = await request.post(workflowRoot, { headers, data: {
+      metadata: { name: "Invoice browser fixture", description: "Find invoice results", intentExamples: ["Run the authorized invoice fixture"] },
+      instructions: "Open the invoice filter, select Outstanding, filter with the approved search, open Billing results and ask the visitor to save.",
+      expectedOutcome: "The invoice results appear.", mode: "execute", pages: [start],
+      scope: [
+        [filter, "click", []], [status, "select", ["Outstanding"]], [search, "type", ["Acme"]], [billing, "navigate", []],
+      ].map(([target, operation, allowedValues]) => ({ page: start, targetId: (target as typeof filter).id, operation, allowedValues, reviewed: true })),
+    } });
+    expect(created.status(), await created.text()).toBe(201);
+    const { id } = await created.json();
+    const loadSkill = async () => (await (await request.get(root + "/agent-skills", { headers })).json()).skills.find((item: { id: string }) => item.id === id);
+    const approved = await request.put(`${workflowRoot}/${id}`, { headers, data: { action: "publish", draftRevision: (await loadSkill()).draftRevision } });
+    expect(approved.status(), await approved.text()).toBe(200);
+    await expect.poll(async () => (await loadSkill()).status, { timeout: 15_000 }).toBe("ready");
+    const agent = await request.post(root + "/experiences", { headers, data: { kind: "widget", widgetType: "geo_agent", name: "Geo", builderMode: "geo_agent" } });
+    expect(agent.status(), await agent.text()).toBe(201);
+    const widget = await agent.json();
+    widget.draftVersion.definition.geoAgent.skillIds = [id];
+    widget.draftVersion.definition.geoAgent.guidance = { enabled: true, collapseOnStart: true, reopenOnEnd: true };
+    const edited = await request.patch(`${root}/experiences/${widget.id}`, { headers, data: { definition: widget.draftVersion.definition, revision: widget.draftVersion.revision } });
+    expect(edited.status(), await edited.text()).toBe(200);
+    const { draftVersion } = await edited.json();
+    const published = await request.post(`${root}/experiences/${widget.id}/publish`, { headers, data: { draftVersionId: draftVersion.id, revision: draftVersion.revision } });
+    expect(published.status(), await published.text()).toBe(200);
+
+    const calls = async () => (await (await request.get(api + "/__test__/geo-model-calls")).json()).calls as number;
+    const operations: string[] = [];
+    let retryStatus = 0;
+    let staleStatus = 0;
+    let missingConsentStatus = 0;
+
+    let started = 0;
+    const requestCounts: Record<string, number> = {};
+    const claimLatencies: number[] = [];
+    await page.route("https://interface-api.example/**/task?*", async route => {
+      const body = route.request().postDataJSON();
+      const url = route.request().url().replace("https://interface-api.example", api);
+      requestCounts[body.event] = (requestCounts[body.event] ?? 0) + 1;
+      const sent = Date.now();
+      if (loseObservation && body.event === "observe") return route.abort();
+      if (body.event === "accept") {
+        const denied = await route.fetch({ url, postData: { ...body, executionConsent: undefined } });
+        missingConsentStatus = denied.status();
+      }
+      const response = await route.fetch({ url });
+      if (body.event === "claim_operation" && response.ok()) {
+        operations.push((await response.json()).action);
+        claimLatencies.push(Date.now() - sent);
+        if (operations.length === 1) {
+
+          staleStatus = (await route.fetch({ url, postData: { ...body, revision: body.revision + 1 } })).status();
+        }
+        if (operations.length === 1) retryStatus = (await route.fetch({ url: route.request().url().replace("https://interface-api.example", api) })).status();
+      }
+      await route.fulfill({ response });
+    });
+    await page.goto(`${origin}${start}?site=${site.siteId}`);
+    await page.getByRole("button", { name: "Chat with Geo Agent" }).click();
+    const composer = page.getByRole("textbox", { name: "Your message" });
+    const before = await calls();
+    await composer.fill("Run the authorized invoice fixture");
+    await composer.press("Enter");
+    await expect(page.getByRole("button", { name: "Allow Geo to act" })).toBeVisible();
+    const planned = await calls();
+    expect(adapterRequests).toEqual([]);
+    expect(await page.evaluate(() => sessionStorage.getItem("filter-dispatches"))).toBeNull();
+    await page.getByRole("button", { name: "Allow Geo to act" }).click();
+    const consent = page.getByRole("button", { name: "Allow for this website" });
+    started = Date.now();
+    await consent.click();
+    if (loseObservation) {
+      const dock = page.getByRole("region", { name: "Geo guidance dock" });
+      await expect(dock).toContainText("Couldn’t verify the next step.");
+      await dock.getByRole("button", { name: "Pause guidance" }).click();
+      await expect(dock).toContainText("Interaction unverified");
+      await expect(dock.getByRole("button", { name: "Resume execution" })).toHaveCount(0);
+      expect(await page.evaluate(() => sessionStorage.getItem("filter-dispatches"))).toBe("1");
+      expect(operations).toEqual(["click"]);
+      expect(adapterRequests).toHaveLength(1);
+      await dock.getByRole("button", { name: "Take control" }).click();
+      await expect(dock.getByRole("button", { name: "Take control" })).toHaveCount(0);
+      expect(await page.evaluate(() => sessionStorage.getItem("filter-dispatches"))).toBe("1");
+      await context.unrouteAll({ behavior: "wait" });
+      return;
+    }
+    await expect(page).toHaveURL(new RegExp(end + "$"));
+    await expect(page.locator("[data-movcues-guidance-instruction]")).toContainText("Save invoice");
+    expect(await page.evaluate(() => ({ count: sessionStorage.getItem("filter-dispatches"), status: sessionStorage.getItem("status"),
+      search: sessionStorage.getItem("search"), saved: sessionStorage.getItem("saved") }))).toEqual({ count: "1", status: "Outstanding", search: "Acme", saved: null });
+    expect(operations).toEqual(["click", "select", "type", "navigate"]);
+    expect(adapterRequests).toHaveLength(1);
+    expect(retryStatus).toBe(409);
+    expect(staleStatus).toBe(409);
+    expect(missingConsentStatus).toBe(403);
+    expect(await calls()).toBe(planned);
+    expect(blockedAnalytics).toBeGreaterThan(0);
+    const firstInteractionMs = (await page.evaluate(() => Number(sessionStorage.getItem("first-interaction-at")))) - started;
+    console.info("Execute fixture", { elapsedMs: Date.now() - started, firstInteractionMs, claimLatencies, requestCounts,
+      operations, blockedAnalytics, modelCalls: planned - before });
+    await context.unrouteAll({ behavior: "wait" });
+  });
+}
