@@ -73,6 +73,7 @@ export type AdaptiveTaskView = {
   highlight?: HighlightRecommendationAction;
   screen?: { page: string; revision: string };
   screenConsent?: { consent: string; expiresAt: number } | null;
+  clarification?: { id: string; prompt: string; choices: { id: string; label: string }[] };
   execution?: boolean; automatic?: boolean; uncertain?: boolean;
   refreshRequired?: boolean;
   needsObservation?: boolean;
