@@ -5,6 +5,12 @@ export type ScreenPolicy = {
     page: string;
     mode: "live" | "curated";
     discovery?: boolean;
+    ordinaryLabels?: string[];
+    excluded?: {
+        label: string;
+        role: string;
+        selectors: string[];
+    }[];
     elements: {
         id: string;
         label: string;
@@ -23,7 +29,11 @@ export type ScreenObservation = {
     discovered?: {
         label: string;
         role: string;
-        selector: string;
+        selector?: string;
+        ordinary?: true;
+        container?: "nav" | "main" | "aside" | "header" | "footer" | "form" | "fieldset" | "section";
+        selected?: boolean;
+        expanded?: boolean;
     }[];
     structure?: ("navigation" | "dialog" | "menu" | "form" | "table")[];
     elements: {
@@ -39,6 +49,7 @@ export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "
     parentLabel?: string;
     destination?: string;
     discovered?: boolean;
+    ordinary?: boolean;
 };
 export type InterfaceTransition = {
     target: HighlightTarget;
@@ -85,6 +96,7 @@ export type GuidancePresentationOptions = {
     onTargetClick?: (element: Element, event: MouseEvent) => void;
 };
 export type InterfaceReader = {
+    resolveExecutionTarget?(target: HighlightTarget, signal: AbortSignal): Element | null;
     matchesTransition?(transition: InterfaceTransition, signal: AbortSignal): boolean;
     capture(policy: ScreenPolicy, signal: AbortSignal): ScreenObservation | null;
     highlight?(target: HighlightTarget, color: string, signal: AbortSignal, onEnd: (reason: "dismissed" | "missing") => void, presentation?: GuidancePresentationOptions): boolean;
