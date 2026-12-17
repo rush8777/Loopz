@@ -1,0 +1,50 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { executeOperation, type ClaimedOperation } from "../src/experiences/geoAgent/executionAdapter";
+import { reader } from "../src/experiences/interfaceKnowledge/reader";
+
+const target = { label: "Invoice search", role: "textbox", selectors: ['[data-testid="invoice-search"]'] };
+const claim = (overrides: Partial<ClaimedOperation> = {}): ClaimedOperation => ({
+  id: "claim", expiresAt: Date.now() + 8000, highlightActionId: "highlight",
+  action: "type", target, expected: target, completion: "local_value", value: "Acme", ...overrides,
+});
+const dispatch = (op = claim(), signal = new AbortController().signal) => executeOperation(op, reader, signal, () => true);
+
+describe("Geo execution browser adapter", () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<input type="search" aria-label="Invoice search" data-testid="invoice-search">';
+    const field = document.querySelector("input")!;
+    Object.defineProperty(field, "scrollIntoView", { value: vi.fn() });
+    vi.spyOn(field, "getBoundingClientRect").mockReturnValue(new DOMRect(1, 1, 100, 20));
+    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => field });
+  });
+  afterEach(() => { vi.restoreAllMocks(); document.body.replaceChildren(); Reflect.deleteProperty(document, "elementFromPoint"); });
+
+  it("uses the native setter and verifies the authorized value after events", async () => {
+    const input = document.querySelector("input")!;
+    const fieldInput = vi.fn();
+    const fieldChange = vi.fn();
+    input.addEventListener("input", fieldInput);
+    input.addEventListener("change", fieldChange);
+    expect(await dispatch()).toBe("local");
+    expect(input.value).toBe("Acme");
+    expect(fieldInput).toHaveBeenCalledTimes(1);
+    expect(fieldChange).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["hidden", "disabled", "duplicate", "sensitive", "obstructed", "expired", "cancelled", "read-only"] as const)(
+    "leaves a %s target untouched", async issue => {
+      const input = document.querySelector("input")!;
+      const controller = new AbortController();
+      if (issue === "hidden") input.hidden = true;
+      if (issue === "disabled") input.disabled = true;
+      if (issue === "duplicate") document.body.append(input.cloneNode(true));
+      if (issue === "sensitive") input.type = "password";
+      if (issue === "obstructed") Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => document.body });
+      if (issue === "cancelled") controller.abort();
+      if (issue === "read-only") input.readOnly = true;
+      const operation = claim(issue === "expired" ? { expiresAt: Date.now() - 1 } : {});
+      expect(await dispatch(operation, controller.signal)).toBe("unknown");
+      expect(input.value).toBe("");
+    },
+  );
+});
