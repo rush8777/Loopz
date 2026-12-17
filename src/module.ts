@@ -41,6 +41,7 @@ const bundledRuntimeProviders: AnalyticsRuntimeProviders = {
       new ExperienceLoader(apiBase, siteId, session, trackEvent, geoAgent, async () => {
         const { createGeoGuidance, mountGeoAgent } = await import("./experiences/geoAgent/widget");
         return { mount: (delivery, options) => mountGeoAgent(delivery, { ...options,
+          loadExecutionAdapter: async () => (await import("./experiences/geoAgent/executionAdapter")).executeOperation,
           loadInterfaceReader: async () => (await import("./experiences/interfaceKnowledge/reader")).reader }), createGuidance: createGeoGuidance };
       }, loadSurveyRenderer),
   },
