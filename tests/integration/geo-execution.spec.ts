@@ -109,6 +109,7 @@ for (const loseObservation of [false, true]) {
     let retryStatus = 0;
     let staleStatus = 0;
     let missingConsentStatus = 0;
+    let invalidClarificationStatus = 0;
 
     let started = 0;
     const requestCounts: Record<string, number> = {};
@@ -122,6 +123,10 @@ for (const loseObservation of [false, true]) {
       if (body.event === "accept") {
         const denied = await route.fetch({ url, postData: { ...body, executionConsent: undefined } });
         missingConsentStatus = denied.status();
+      }
+      if (body.event === "clarify") {
+        const rejected = await route.fetch({ url, postData: { ...body, clarificationId: "another-task" } });
+        invalidClarificationStatus = rejected.status();
       }
       const response = await route.fetch({ url });
       if (body.event === "claim_operation" && response.ok()) {
@@ -139,18 +144,23 @@ for (const loseObservation of [false, true]) {
     await page.getByRole("button", { name: "Chat with Geo Agent" }).click();
     const composer = page.getByRole("textbox", { name: "Your message" });
     const before = await calls();
-    await composer.fill("Run the authorized invoice fixture");
+    await composer.fill(loseObservation ? "Run the authorized invoice fixture" : "Run and confirm the authorized invoice fixture");
     await composer.press("Enter");
-    await expect(page.getByRole("button", { name: "Allow Geo to act" })).toBeVisible();
+    const dock = page.getByRole("region", { name: "Geo guidance dock" });
+    const chat = page.getByRole("dialog", { name: "Geo Agent" });
+    await expect(page.getByRole("button", { name: "Review execution" })).toBeVisible();
     const planned = await calls();
     expect(adapterRequests).toEqual([]);
     expect(await page.evaluate(() => sessionStorage.getItem("filter-dispatches"))).toBeNull();
-    await page.getByRole("button", { name: "Allow Geo to act" }).click();
-    const consent = page.getByRole("button", { name: "Allow for this website" });
+    await page.getByRole("button", { name: "Review execution" }).click();
+    await expect(chat).toBeHidden();
+    await expect(page.getByRole("button", { name: "Chat with Geo Agent" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Allow for this website" })).toBeHidden();
+    await dock.getByRole("button", { name: "Allow Geo to act" }).click();
+    const consent = dock.getByRole("button", { name: "Allow for this website" });
     started = Date.now();
     await consent.click();
     if (loseObservation) {
-      const dock = page.getByRole("region", { name: "Geo guidance dock" });
       await expect(dock).toContainText("Couldn’t verify the next step.");
       await dock.getByRole("button", { name: "Pause guidance" }).click();
       await expect(dock).toContainText("Interaction unverified");
@@ -161,11 +171,28 @@ for (const loseObservation of [false, true]) {
       await dock.getByRole("button", { name: "Take control" }).click();
       await expect(dock.getByRole("button", { name: "Take control" })).toHaveCount(0);
       expect(await page.evaluate(() => sessionStorage.getItem("filter-dispatches"))).toBe("1");
+      await dock.getByRole("button", { name: "Cancel task" }).click();
+      await expect(dock).toContainText("Guidance cancelled.");
+      expect(operations).toEqual(["click"]);
       await context.unrouteAll({ behavior: "wait" });
       return;
     }
+    await expect(dock).toHaveAttribute("data-state", "clarification");
+    await expect(chat).toBeHidden();
+    expect(operations).toEqual(["click", "select"]);
+    expect(await page.evaluate(() => sessionStorage.getItem("search"))).toBeNull();
+    await dock.getByRole("button", { name: "Pause guidance" }).click();
+    await expect(dock).toHaveAttribute("data-state", "paused");
+    expect(operations).toEqual(["click", "select"]);
+    await dock.getByRole("button", { name: "Resume execution" }).click();
+    await expect(dock).toHaveAttribute("data-state", "clarification");
+    await dock.getByRole("button", { name: "Use “Acme”" }).click();
+    await expect(dock.getByRole("button", { name: "Use “Acme”" })).toBeHidden();
     await expect(page).toHaveURL(new RegExp(end + "$"));
     await expect(page.locator("[data-movcues-guidance-instruction]")).toContainText("Save invoice");
+    await expect(dock).toHaveAttribute("data-state", "intervention");
+    const handoffMs = Date.now() - started;
+    await expect(chat).toBeHidden();
     expect(await page.evaluate(() => ({ count: sessionStorage.getItem("filter-dispatches"), status: sessionStorage.getItem("status"),
       search: sessionStorage.getItem("search"), saved: sessionStorage.getItem("saved") }))).toEqual({ count: "1", status: "Outstanding", search: "Acme", saved: null });
     expect(operations).toEqual(["click", "select", "type", "navigate"]);
@@ -173,10 +200,16 @@ for (const loseObservation of [false, true]) {
     expect(retryStatus).toBe(409);
     expect(staleStatus).toBe(409);
     expect(missingConsentStatus).toBe(403);
+    expect(invalidClarificationStatus).toBe(409);
     expect(await calls()).toBe(planned);
+    await page.getByRole("button", { name: "Save invoice" }).click();
+    await dock.getByRole("button", { name: "Continue" }).click();
+    await expect(dock).toContainText("Guidance completed.");
+    await dock.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Chat with Geo Agent" })).toBeVisible();
     expect(blockedAnalytics).toBeGreaterThan(0);
     const firstInteractionMs = (await page.evaluate(() => Number(sessionStorage.getItem("first-interaction-at")))) - started;
-    console.info("Execute fixture", { elapsedMs: Date.now() - started, firstInteractionMs, claimLatencies, requestCounts,
+    console.info("Execute fixture", { elapsedMs: Date.now() - started, handoffMs, firstInteractionMs, claimLatencies, requestCounts,
       operations, blockedAnalytics, modelCalls: planned - before });
     await context.unrouteAll({ behavior: "wait" });
   });
