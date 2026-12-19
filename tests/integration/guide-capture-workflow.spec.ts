@@ -72,6 +72,10 @@ test("composes a Guide Skill from an on-site recording and publishes the reviewe
   await page.goto("/experiences/geo-agents/skills");
   await page.getByRole("button", { name: "New natural-language skill" }).click();
   await page.getByLabel("What should Geo help users accomplish?").fill("Show visitors how to find project features.");
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByRole("radio", { name: /Guide the visitor/ })).toBeChecked();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("radio", { name: /Demonstrate the workflow/ }).check();
   await page.getByRole("button", { name: "Start recording" }).click();
   await page.getByLabel("Recording start page").selectOption({ label: "start" });
   const opened = context.waitForEvent("page");
