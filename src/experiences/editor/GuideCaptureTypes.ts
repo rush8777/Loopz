@@ -19,6 +19,7 @@ export interface CapturedGuideTarget {
 export type CaptureObservation = { sequence: number } & (
   | { type: "target"; path: string; targetId: string }
   | { type: "click"; path: string; targetId?: string; control: "link" | "button" | "choice" }
+  | { type: "field_edit"; path: string; targetId: string }
   | { type: "route"; from: string; to: string; afterClick?: number }
   | { type: "ui"; path: string; surface: "dialog" | "menu" | "expanded"; afterClick?: number }
 );
@@ -34,6 +35,7 @@ export interface CaptureWorkflow {
 export interface GuideCaptureCheckpoint {
   mode: "select" | "navigate";
   targets: CapturedGuideTarget[];
+  paused?: true;
   observations?: CaptureObservation[];
   workflow?: CaptureWorkflow;
 }

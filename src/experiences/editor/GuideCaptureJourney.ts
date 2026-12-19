@@ -26,6 +26,7 @@ export class GuideCaptureJourney {
     this.active = true;
     this.path = previousPath ?? guideCapturePath();
     window.addEventListener("click", this.observeClick, { capture: true, passive: true });
+    window.addEventListener("change", this.observeFieldEdit, { capture: true, passive: true });
     this.routeChanged();
   }
 
@@ -36,6 +37,7 @@ export class GuideCaptureJourney {
     cancelAnimationFrame(this.frame);
     this.frame = 0;
     window.removeEventListener("click", this.observeClick, true);
+    window.removeEventListener("change", this.observeFieldEdit, true);
   }
 
   routeChanged(): void {
@@ -50,6 +52,18 @@ export class GuideCaptureJourney {
     }
     if (from !== to) this.recentClick = undefined;
   }
+
+  private observeFieldEdit = (event: Event): void => {
+    if (!event.isTrusted) return;
+    this.routeChanged();
+    const path = this.path;
+    const element = captureTargetFor(event.target);
+    if (!path || !element?.matches("input,textarea,select")) return;
+    const selected = this.targets().find(item => item.target.targetContext.pagePath === path && findTarget(item.target) === element);
+    if (!selected?.semantics || !["text_input", "dropdown", "checkbox"].includes(selected.semantics.kind)) return;
+    // Record the edit itself without reading a value, selected label, or form payload.
+    this.record({ type: "field_edit", path, targetId: selected.id });
+  };
 
   private observeClick = (event: MouseEvent): void => {
     if (!event.isTrusted) return;

@@ -106,9 +106,11 @@
         if (number === this.line) {
           if (line.length > 160) {
             let padding = 20;
-            let endColumn = typeof this.endColumn === "number" ? this.endColumn : this.column;
             let subLineStart = Math.max(0, this.column - padding);
-            let subLineEnd = Math.max(this.column + padding, endColumn + padding);
+            let subLineEnd = Math.max(
+              this.column + padding,
+              this.endColumn + padding
+            );
             let subLine = line.slice(subLineStart, subLineEnd);
             let spacing2 = aside(gutter.replace(/\d/g, " ")) + line.slice(0, Math.min(this.column - 1, padding - 1)).replace(/[^\t]/g, " ");
             return mark(">") + aside(gutter) + highlight(subLine) + "\n " + spacing2 + mark("^");
@@ -2134,10 +2136,8 @@
         while ((startIndex = this.css.indexOf(annotation, cursor)) !== -1) {
           let endIndex = this.css.indexOf("*/", startIndex + annotation.length);
           if (endIndex === -1) break;
-          if (endIndex + 2 === this.css.length || /[\t\n\f\r ]/.test(this.css[endIndex + 2])) {
-            while (startIndex > cursor && (this.css[startIndex - 1] === "\n" || this.css[startIndex - 1] === "\r")) {
-              startIndex--;
-            }
+          while (startIndex > cursor && this.css[startIndex - 1] === "\n") {
+            startIndex--;
           }
           css += this.css.slice(cursor, startIndex);
           cursor = endIndex + 2;
@@ -2413,15 +2413,14 @@
   const RE_WORD_END = /[\t\n\f\r !"#'():;@[\\\]{}]|\/(?=\*)/g;
   const RE_BAD_BRACKET = /.[\r\n"'(/\\]/;
   const RE_HEX_ESCAPE = /[\da-f]/i;
-  const RE_URL_NAME = /(^|[\t\n\f\r "'(),/:;[\]{}])url$/i;
-  const RE_QUOTED = /[\t\n\f\r ]*["']/y;
   var tokenize = function tokenizer2(input2, options = {}) {
     let css = input2.css.valueOf();
     let ignore = options.ignoreErrors;
     let code, content, escape2, next, quote;
-    let currentToken, escaped, escapePos;
+    let currentToken, escaped, escapePos, n, prev;
     let length = css.length;
     let pos = 0;
+    let buffer = [];
     let returned = [];
     let lastBadParen = -1;
     function position() {
@@ -2465,8 +2464,9 @@
           break;
         }
         case OPEN_PARENTHESES: {
-          RE_QUOTED.lastIndex = pos + 1;
-          if (RE_URL_NAME.test(css.substring(pos - 4, pos)) && !RE_QUOTED.test(css)) {
+          prev = buffer.length ? buffer.pop()[1] : "";
+          n = css.charCodeAt(pos + 1);
+          if (prev === "url" && n !== SINGLE_QUOTE && n !== DOUBLE_QUOTE && n !== SPACE && n !== NEWLINE && n !== TAB && n !== FEED && n !== CR) {
             next = pos;
             do {
               escaped = false;
@@ -2583,6 +2583,7 @@
               next = RE_WORD_END.lastIndex - 2;
             }
             currentToken = ["word", css.slice(pos, next + 1), pos, next];
+            buffer.push(currentToken);
             pos = next;
           }
           break;
@@ -3873,7 +3874,7 @@
   let Root$1 = root;
   let Processor$1 = class Processor {
     constructor(plugins = []) {
-      this.version = "8.5.33";
+      this.version = "8.5.32";
       this.plugins = this.normalize(plugins);
     }
     normalize(plugins) {
@@ -9601,6 +9602,8 @@ ${themeCss}`;
   </div>
   <div class="dock-group">
     ${dockTrigger("capture-status", "Capture status", '<span class="dock-status-text" data-checkpoint>Restoring?</span>', "data-capture-status")}
+    <button type="button" data-pause hidden>Pause</button>
+    <button type="button" data-finish-capture hidden>Finish recording</button>
     <button type="button" data-close aria-label="Close Guided Capture" title="Close Guided Capture">${dockIcon("close")}</button>
   </div>`;
   const capturePopups = dockPopup("targets", "Captured elements", `<div class="dock-pop-body">
@@ -9740,6 +9743,16 @@ ${themeCss}`;
       this.active = false;
       this.path = null;
       this.frame = 0;
+      this.observeFieldEdit = (event) => {
+        if (!event.isTrusted) return;
+        this.routeChanged();
+        const path = this.path;
+        const element = captureTargetFor(event.target);
+        if (!path || !(element == null ? void 0 : element.matches("input,textarea,select"))) return;
+        const selected = this.targets().find((item) => item.target.targetContext.pagePath === path && findTarget(item.target) === element);
+        if (!(selected == null ? void 0 : selected.semantics) || !["text_input", "dropdown", "checkbox"].includes(selected.semantics.kind)) return;
+        this.record({ type: "field_edit", path, targetId: selected.id });
+      };
       this.observeClick = (event) => {
         var _a;
         if (!event.isTrusted) return;
@@ -9771,6 +9784,7 @@ ${themeCss}`;
       this.active = true;
       this.path = previousPath ?? guideCapturePath();
       window.addEventListener("click", this.observeClick, { capture: true, passive: true });
+      window.addEventListener("change", this.observeFieldEdit, { capture: true, passive: true });
       this.routeChanged();
     }
     stop() {
@@ -9780,6 +9794,7 @@ ${themeCss}`;
       cancelAnimationFrame(this.frame);
       this.frame = 0;
       window.removeEventListener("click", this.observeClick, true);
+      window.removeEventListener("change", this.observeFieldEdit, true);
     }
     routeChanged() {
       if (!this.active) return;
@@ -9972,7 +9987,7 @@ ${themeCss}`;
         event.stopImmediatePropagation();
       };
       this.handleModeShortcut = (event) => {
-        if (this.state !== "capture" || this.busy || !event.cancelable || event.defaultPrevented || event.isComposing || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.key !== "Tab" && event.key !== "F8") return;
+        if (this.state !== "capture" || this.busy || this.checkpoint.paused || !event.cancelable || event.defaultPrevented || event.isComposing || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.key !== "Tab" && event.key !== "F8") return;
         const path = event.composedPath();
         if (path.some((node2) => node2 instanceof Element && isMovcuesSurface(node2))) return;
         if (event.key === "Tab") {
@@ -10000,6 +10015,14 @@ ${themeCss}`;
           return;
         }
         if (this.busy) return;
+        if ("pause" in action) {
+          this.checkpointChanged({ ...this.checkpoint, paused: this.checkpoint.paused ? void 0 : true });
+          return;
+        }
+        if ("finishCapture" in action) {
+          void this.finishCapture();
+          return;
+        }
         if ("reload" in action) {
           void this.restore();
           return;
@@ -10219,7 +10242,7 @@ ${themeCss}`;
     adopt(remote) {
       var _a;
       const fresh = remote.checkpointRevision === 0 && !remote.targets.length && !((_a = remote.observations) == null ? void 0 : _a.length) && !remote.workflow;
-      this.checkpoint = { mode: fresh ? "navigate" : remote.mode, targets: remote.targets, observations: remote.observations, workflow: remote.workflow };
+      this.checkpoint = { mode: fresh ? "navigate" : remote.mode, targets: remote.targets, paused: remote.paused, observations: remote.observations, workflow: remote.workflow };
       this.revision = remote.revision;
       this.checkpointRevision = remote.checkpointRevision;
       this.pending = false;
@@ -10243,7 +10266,7 @@ ${themeCss}`;
           pending: this.pending,
           sending: this.sending,
           prompt: this.prompt,
-          navigationPath: this.state === "capture" && this.checkpoint.mode === "navigate" ? guideCapturePath() : void 0
+          navigationPath: this.state === "capture" && this.checkpoint.mode === "navigate" && !this.checkpoint.paused ? guideCapturePath() : void 0
         };
         sessionStorage.setItem(this.key, JSON.stringify(local));
         this.localSaved = true;
@@ -10394,7 +10417,7 @@ ${themeCss}`;
       }).join("") : '<li class="muted">Select the first element in the workflow.</li>';
     }
     setMode(mode) {
-      if (this.state !== "capture" || this.busy || this.checkpoint.mode === mode) return;
+      if (this.state !== "capture" || this.busy || this.checkpoint.paused || this.checkpoint.mode === mode) return;
       if (mode === "navigate") this.replacement = void 0;
       else this.journey.routeChanged();
       this.checkpointChanged({ ...this.checkpoint, mode });
@@ -10416,6 +10439,15 @@ ${themeCss}`;
       if (field) field.value = "";
       this.message("");
       this.checkpointChanged({ mode: "navigate", targets: [] });
+    }
+    async finishCapture() {
+      this.busy = true;
+      this.update();
+      const saved = await this.syncCheckpoint();
+      if (this.destroyed) return;
+      this.busy = false;
+      if (saved) this.closed();
+      else this.update();
     }
     async discard() {
       this.busy = true;
@@ -10687,19 +10719,29 @@ ${themeCss}`;
       this.toggle("[data-retry]", this.checkpointError);
       this.toggle("[data-refresh]", this.checkpointError);
       this.toggle("[data-cancel]", Boolean(this.request));
-      const active = this.state === "capture" && this.checkpoint.mode === "select" && !this.busy;
+      const recording = this.state === "capture" && !this.checkpoint.paused && !this.busy;
+      const pause = this.root.querySelector("[data-pause]");
+      if (pause) {
+        pause.hidden = this.state !== "capture";
+        pause.textContent = this.checkpoint.paused ? "Resume" : "Pause";
+        pause.disabled = this.busy;
+      }
+      this.toggle("[data-finish-capture]", this.state === "capture" && total > 0);
+      const finish = this.root.querySelector("[data-finish-capture]");
+      if (finish) finish.disabled = this.busy || this.checkpointError;
+      const active = recording && this.checkpoint.mode === "select";
       (_b = this.selection) == null ? void 0 : _b.setEnabled(active);
       (_c = this.selection) == null ? void 0 : _c.setTargets(this.state === "capture" ? this.checkpoint.targets : []);
-      if (this.state === "capture" && this.checkpoint.mode === "navigate" && !this.busy) {
+      if (recording && this.checkpoint.mode === "navigate") {
         const path = this.navigationPath;
         this.navigationPath = void 0;
         this.journey.activate(path);
       } else this.journey.stop();
       const instructions = this.root.querySelector("[data-instructions]");
-      if (instructions) instructions.textContent = this.checkpoint.mode === "select" ? "Select Elements mode. Click the elements you want to capture." : "Navigate mode. Use your website as usual.";
+      if (instructions) instructions.textContent = this.checkpoint.paused ? "Recording is paused." : this.checkpoint.mode === "select" ? "Select Elements mode. Click the elements you want to capture." : "Navigate mode. Use your website as usual.";
       this.root.querySelectorAll("[data-mode]").forEach((button) => {
         button.setAttribute("aria-pressed", String(button.dataset.mode === this.checkpoint.mode));
-        button.disabled = this.busy;
+        button.disabled = this.busy || !!this.checkpoint.paused;
       });
       const checkpoint = this.root.querySelector("[data-checkpoint-details]");
       if (checkpoint) checkpoint.textContent = this.checkpointError ? this.localSaved ? "Saved in this tab. The server checkpoint needs attention." : "The latest selection could not be saved. Keep this tab open and retry." : this.inFlight || this.pending ? "Saving capture…" : this.checkpoint.targets.length ? "Capture saved" : "";
@@ -10732,7 +10774,7 @@ ${themeCss}`;
   }
   function sameCheckpoint(left, right) {
     const canonical = (state) => JSON.stringify(
-      { mode: state.mode, targets: state.targets, observations: state.observations, workflow: state.workflow },
+      { mode: state.mode, targets: state.targets, paused: state.paused, observations: state.observations, workflow: state.workflow },
       (_key, value) => value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]])) : value
     );
     return canonical(left) === canonical(right);

@@ -191,7 +191,7 @@ export class GuidedCaptureController {
   private adopt(remote: StoredGuideCapture): void {
     // The server seeds new captures with the legacy Select default. Saved modes are authoritative.
     const fresh = remote.checkpointRevision === 0 && !remote.targets.length && !remote.observations?.length && !remote.workflow;
-    this.checkpoint = { mode: fresh ? "navigate" : remote.mode, targets: remote.targets, observations: remote.observations, workflow: remote.workflow };
+    this.checkpoint = { mode: fresh ? "navigate" : remote.mode, targets: remote.targets, paused: remote.paused, observations: remote.observations, workflow: remote.workflow };
     this.revision = remote.revision;
     this.checkpointRevision = remote.checkpointRevision;
     this.pending = false;
@@ -210,7 +210,7 @@ export class GuidedCaptureController {
   private writeLocal(): void {
     try {
       const local: LocalCheckpoint = { checkpoint: this.checkpoint, baseRevision: this.checkpointRevision, pending: this.pending, sending: this.sending, prompt: this.prompt,
-        navigationPath: this.state === "capture" && this.checkpoint.mode === "navigate" ? guideCapturePath() : undefined };
+        navigationPath: this.state === "capture" && this.checkpoint.mode === "navigate" && !this.checkpoint.paused ? guideCapturePath() : undefined };
       sessionStorage.setItem(this.key, JSON.stringify(local));
       this.localSaved = true;
     } catch { this.localSaved = false; }
@@ -353,7 +353,7 @@ export class GuidedCaptureController {
   }
 
   private setMode(mode: GuideCaptureCheckpoint["mode"]): void {
-    if (this.state !== "capture" || this.busy || this.checkpoint.mode === mode) return;
+    if (this.state !== "capture" || this.busy || this.checkpoint.paused || this.checkpoint.mode === mode) return;
     if (mode === "navigate") this.replacement = undefined;
     else this.journey.routeChanged();
     this.checkpointChanged({ ...this.checkpoint, mode });
@@ -376,7 +376,7 @@ export class GuidedCaptureController {
   };
 
   private handleModeShortcut = (event: KeyboardEvent): void => {
-    if (this.state !== "capture" || this.busy || !event.cancelable || event.defaultPrevented || event.isComposing
+    if (this.state !== "capture" || this.busy || this.checkpoint.paused || !event.cancelable || event.defaultPrevented || event.isComposing
       || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey
       || (event.key !== "Tab" && event.key !== "F8")) return;
     const path = event.composedPath();
@@ -400,6 +400,11 @@ export class GuidedCaptureController {
     if ("close" in action) { if (!this.busy || this.request) { this.flushCheckpoint(); this.closed(); } return; }
     if ("cancel" in action) { this.request?.abort(); return; }
     if (this.busy) return;
+    if ("pause" in action) {
+      this.checkpointChanged({ ...this.checkpoint, paused: this.checkpoint.paused ? undefined : true });
+      return;
+    }
+    if ("finishCapture" in action) { void this.finishCapture(); return; }
     if ("reload" in action) { void this.restore(); return; }
     if ("refresh" in action) { this.plan = undefined; this.candidate = undefined; void this.restore(true); return; }
     if ("retry" in action) { void this.retryCheckpoint(); return; }
@@ -439,6 +444,16 @@ export class GuidedCaptureController {
     if (field) field.value = "";
     this.message("");
     this.checkpointChanged({ mode: "navigate", targets: [] });
+  }
+
+  private async finishCapture(): Promise<void> {
+    this.busy = true;
+    this.update();
+    const saved = await this.syncCheckpoint();
+    if (this.destroyed) return;
+    this.busy = false;
+    if (saved) this.closed();
+    else this.update();
   }
 
   private async discard(): Promise<void> {
@@ -742,21 +757,31 @@ export class GuidedCaptureController {
     this.toggle("[data-retry]", this.checkpointError);
     this.toggle("[data-refresh]", this.checkpointError);
     this.toggle("[data-cancel]", Boolean(this.request));
-    const active = this.state === "capture" && this.checkpoint.mode === "select" && !this.busy;
+    const recording = this.state === "capture" && !this.checkpoint.paused && !this.busy;
+    const pause = this.root.querySelector<HTMLButtonElement>("[data-pause]");
+    if (pause) {
+      pause.hidden = this.state !== "capture";
+      pause.textContent = this.checkpoint.paused ? "Resume" : "Pause";
+      pause.disabled = this.busy;
+    }
+    this.toggle("[data-finish-capture]", this.state === "capture" && total > 0);
+    const finish = this.root.querySelector<HTMLButtonElement>("[data-finish-capture]");
+    if (finish) finish.disabled = this.busy || this.checkpointError;
+    const active = recording && this.checkpoint.mode === "select";
     this.selection?.setEnabled(active);
     this.selection?.setTargets(this.state === "capture" ? this.checkpoint.targets : []);
-    if (this.state === "capture" && this.checkpoint.mode === "navigate" && !this.busy) {
+    if (recording && this.checkpoint.mode === "navigate") {
       const path = this.navigationPath;
       this.navigationPath = undefined;
       this.journey.activate(path);
     } else this.journey.stop();
     const instructions = this.root.querySelector("[data-instructions]");
-    if (instructions) instructions.textContent = this.checkpoint.mode === "select"
+    if (instructions) instructions.textContent = this.checkpoint.paused ? "Recording is paused." : this.checkpoint.mode === "select"
       ? "Select Elements mode. Click the elements you want to capture."
       : "Navigate mode. Use your website as usual.";
     this.root.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach(button => {
       button.setAttribute("aria-pressed", String(button.dataset.mode === this.checkpoint.mode));
-      button.disabled = this.busy;
+      button.disabled = this.busy || !!this.checkpoint.paused;
     });
     const checkpoint = this.root.querySelector("[data-checkpoint-details]");
     if (checkpoint) checkpoint.textContent = this.checkpointError
@@ -791,7 +816,7 @@ export class GuidedCaptureController {
 
 function sameCheckpoint(left: GuideCaptureCheckpoint, right: GuideCaptureCheckpoint): boolean {
   const canonical = (state: GuideCaptureCheckpoint) => JSON.stringify(
-    { mode: state.mode, targets: state.targets, observations: state.observations, workflow: state.workflow },
+    { mode: state.mode, targets: state.targets, paused: state.paused, observations: state.observations, workflow: state.workflow },
     (_key, value) => value && typeof value === "object" && !Array.isArray(value)
       ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
       : value,

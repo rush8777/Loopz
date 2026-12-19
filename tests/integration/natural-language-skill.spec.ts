@@ -30,6 +30,8 @@ test("creates, reviews and publishes a standalone Guide skill from the dashboard
   await expect(page).toHaveURL(/\/analytics$/);
   await page.goto("/experiences/geo-agents/skills");
   await page.getByRole("button", { name: "New natural-language skill" }).click();
+  await page.getByRole("button", { name: "Enter details manually" }).click();
+  await page.getByText("Advanced settings", { exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill("Find outstanding invoices");
   await page.getByLabel("Description", { exact: true }).fill("Find invoices with an unpaid balance.");
   await page.getByLabel("Instructions", { exact: true }).fill("Open Billing and select the Outstanding filter.");
@@ -39,7 +41,7 @@ test("creates, reviews and publishes a standalone Guide skill from the dashboard
   await page.getByRole("button", { name: "Save skill draft" }).click();
   await expect(page.getByRole("checkbox", { name: /Find outstanding invoices Draft/ })).toBeDisabled();
 
-  await page.getByRole("button", { name: "Edit skill" }).click();
+  await expect(page.getByText("Draft saved.")).toBeVisible();
   await page.getByRole("button", { name: "Publish saved draft" }).click();
   await expect.poll(async () => {
     const response = await request.get(`${root}/agent-skills`, { headers });
@@ -51,10 +53,9 @@ test("creates, reviews and publishes a standalone Guide skill from the dashboard
   await selection.check();
   await expect(selection).toBeChecked();
 
-  await page.getByRole("button", { name: "Edit skill" }).click();
   await page.getByRole("combobox", { name: "Mode", exact: true }).selectOption("execute");
   await page.getByRole("button", { name: "Save skill draft" }).click();
-  await page.getByRole("button", { name: "Edit skill" }).click();
+  await expect(page.getByText("Draft saved.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Publish saved draft" })).toBeDisabled();
   const { skills } = await (await request.get(`${root}/agent-skills`, { headers })).json();
   expect(skills[0]).toMatchObject({ enabled: true, workflow: { mode: "guide" }, draft: { mode: "execute" } });

@@ -21,6 +21,114 @@ async function rename(page: Page, name: string) {
 
 test.skip(process.env.GUIDE_CAPTURE_ENABLED !== "true", "Enable the isolated Guided Capture provider for this workflow");
 
+test("composes a Guide Skill from an on-site recording and publishes the reviewed draft", async ({ page, context, request }) => {
+  const origin = "https://interface-fixture.example";
+  const apiOrigin = "https://interface-api.example";
+  await context.route(apiOrigin + "/**", async route =>
+    route.fulfill({ response: await route.fetch({ url: route.request().url().replace(apiOrigin, api) }) }));
+  await context.route(origin + "/**", async route => {
+    const url = route.request().url().replace(origin, host);
+    const response = await route.fetch({ url });
+    if (route.request().isNavigationRequest() || new URL(url).searchParams.has("html-proxy")) {
+      await route.fulfill({ response, body: (await response.text()).replace(api, apiOrigin) });
+    } else await route.fulfill({ response });
+  });
+  const email = `compose-capture-${Date.now()}@example.test`;
+  const password = "correct-horse-battery-staple";
+  const account = await (await request.post(`${api}/auth/signup`, { data: { email, password } })).json();
+  const headers = { authorization: `Bearer ${account.accessToken}` };
+  const setup = await request.post(`${api}/auth/onboarding`, { headers, data: { workspaceName: "Skill Composer QA", siteName: "Project workspace", domain: origin } });
+  expect(setup.status(), await setup.text()).toBe(201);
+  const { organization, site } = await setup.json();
+  const root = `${api}/orgs/${organization.id}/sites/${site.id}`;
+  await request.post(`${api}/auth/onboarding/skip`, { headers });
+  await context.addInitScript(({ origin, siteId }) => {
+    if (location.origin === origin) sessionStorage.setItem("integration-site", siteId);
+  }, { origin, siteId: site.siteId });
+  for (const [slug, label, role] of [["feature", "Projects", "heading"], ["start", "Features", "button"]]) {
+    const route = `/integration/${slug}`;
+    const registration = await request.post(root + "/knowledge/interface/pages", { headers, data: { route, url: origin + route, name: slug } });
+    expect(registration.status(), await registration.text()).toBe(201);
+    const endpoint = root + "/knowledge/interface/pages/" + (await registration.json()).page.id;
+    const { page: { draft } } = await (await request.get(endpoint, { headers })).json();
+    const edit = await request.patch(endpoint, { headers, data: { version: 1, draft: { ...draft, liveEnabled: true,
+      elements: [{ id: crypto.randomUUID(), label, role, category: "Controls", readable: true, description: "",
+        selectors: [`[data-testid="${role === "button" ? "features" : "project-details"}"]`], }],
+    } } });
+    expect(edit.status(), await edit.text()).toBe(200);
+    const approve = await request.post(endpoint + "/approve", { headers, data: { version: 2 } });
+    expect(approve.status(), await approve.text()).toBe(200);
+  }
+  const agent = await request.post(root + "/experiences", { headers, data: {
+    name: "Project assistant", kind: "widget", widgetType: "geo_agent", builderMode: "geo_agent",
+  } });
+  expect(agent.status(), await agent.text()).toBe(201);
+
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/analytics$/);
+  await page.goto("/experiences/geo-agents/skills");
+  await page.getByRole("button", { name: "New natural-language skill" }).click();
+  await page.getByLabel("What should Geo help users accomplish?").fill("Show visitors how to find project features.");
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await page.getByLabel("Recording start page").selectOption({ label: "start" });
+  const opened = context.waitForEvent("page");
+  await page.getByRole("button", { name: "Open Guided Capture" }).click();
+  const editor = await opened;
+  const panel = capture(editor);
+  await expect(panel.getByRole("button", { name: "Navigate", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await panel.getByRole("button", { name: "Select", exact: true }).click();
+  await editor.locator("#nav-feature").click();
+  await panel.getByRole("button", { name: "Pause", exact: true }).click();
+  await editor.reload();
+  await expect(panel.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: "Resume", exact: true }).click();
+  await panel.getByRole("button", { name: "Navigate", exact: true }).click();
+  await editor.locator("#nav-feature").click();
+  await expect(editor).toHaveURL(/\/integration\/feature$/);
+  await panel.getByRole("button", { name: "Select", exact: true }).click();
+  await editor.locator("#feature-card h2").click();
+  await expect(panel.locator("[data-capture-count]")).toHaveText("2 elements");
+  await editor.locator("#feature-card").evaluate(element => {
+    element.insertAdjacentHTML("beforeend", '<label>Quantity<input id="quantity-demo" type="number"></label><label>Password<input id="secret-demo" type="password"></label>');
+  });
+  await editor.locator("#quantity-demo").click();
+  await editor.locator("#secret-demo").click();
+  await expect(panel.locator("[data-capture-count]")).toHaveText("3 elements");
+  const observations = editor.waitForRequest(request => {
+    if (!request.url().endsWith("/guide-capture") || request.method() !== "PUT") return false;
+    return Boolean(request.postDataJSON().observations?.some((item: { type: string }) => item.type === "field_edit"));
+  });
+  await panel.getByRole("button", { name: "Navigate", exact: true }).click();
+  await editor.locator("#quantity-demo").fill("8427");
+  await editor.locator("#quantity-demo").press("Tab");
+  await editor.locator("#secret-demo").fill("example-private-value");
+  await editor.locator("#secret-demo").press("Tab");
+  const checkpoint = (await observations).postData() ?? "";
+  expect(checkpoint).not.toContain("8427");
+  expect(checkpoint).not.toContain("secret-demo");
+  expect(checkpoint).not.toContain("example-private-value");
+  await panel.getByRole("button", { name: "Finish recording" }).click();
+  await expect(panel).toHaveCount(0);
+
+  const generation = page.waitForResponse(response => response.url().endsWith("/workflows/generate"));
+  await page.getByRole("button", { name: "Generate from recording" }).click();
+  const generated = await generation;
+  expect(generated.status(), await generated.text()).toBe(200);
+  expect(await generated.json()).toMatchObject({
+    draft: { mode: "guide", pages: ["/integration/start", "/integration/feature"], scope: [] },
+    metrics: { modelCalls: 1, inputTokens: 310, outputTokens: 92 },
+  });
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Find project features");
+  if (process.env.MOVCUES_SKILL_EVIDENCE) await page.getByRole("group", { name: "Review Skill" }).screenshot({ path: process.env.MOVCUES_SKILL_EVIDENCE, animations: "disabled" });
+  await page.getByRole("button", { name: "Save skill draft" }).click();
+  await expect(page.getByText("Draft saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Publish saved draft" }).click();
+  await expect(page.getByText("Skill published.")).toBeVisible();
+});
+
 test("captures across pages, edits generated widgets and verifies reviewed visitor playback", async ({ page, context, request }) => {
   test.setTimeout(120_000);
   const email = `capture-${Date.now()}@example.test`;

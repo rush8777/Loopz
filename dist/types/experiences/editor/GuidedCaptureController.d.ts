@@ -64,6 +64,7 @@ export declare class GuidedCaptureController {
     private handleClick;
     private removeTarget;
     private restart;
+    private finishCapture;
     private discard;
     private handleInput;
     private handleChange;

@@ -15,6 +15,7 @@ export declare class GuideCaptureJourney {
     activate(previousPath?: string | null): void;
     stop(): void;
     routeChanged(): void;
+    private observeFieldEdit;
     private observeClick;
 }
 export {};

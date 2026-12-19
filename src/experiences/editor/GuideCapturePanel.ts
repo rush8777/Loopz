@@ -22,6 +22,8 @@ export const captureControls = `
   </div>
   <div class="dock-group">
     ${dockTrigger("capture-status", "Capture status", '<span class="dock-status-text" data-checkpoint>Restoring?</span>', 'data-capture-status')}
+    <button type="button" data-pause hidden>Pause</button>
+    <button type="button" data-finish-capture hidden>Finish recording</button>
     <button type="button" data-close aria-label="Close Guided Capture" title="Close Guided Capture">${dockIcon("close")}</button>
   </div>`;
 

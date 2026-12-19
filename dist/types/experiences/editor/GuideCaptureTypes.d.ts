@@ -30,6 +30,10 @@ export type CaptureObservation = {
     targetId?: string;
     control: "link" | "button" | "choice";
 } | {
+    type: "field_edit";
+    path: string;
+    targetId: string;
+} | {
     type: "route";
     from: string;
     to: string;
@@ -50,6 +54,7 @@ export interface CaptureWorkflow {
 export interface GuideCaptureCheckpoint {
     mode: "select" | "navigate";
     targets: CapturedGuideTarget[];
+    paused?: true;
     observations?: CaptureObservation[];
     workflow?: CaptureWorkflow;
 }

@@ -1,8 +1,8 @@
-import { b as dockTrigger, g as geoDockMark, d as dockIcon, c as dockPopup, E as EditorDock, a as dockPanelStyles } from "./EditorDockPanelStyles-uO30sV6T.js";
-import { C as ChecklistRenderer, e as applyThemeStyles, h as setChecklistProgress, l as loadSdkBundle, j as surveyBundleUrl, k as defaultThemeLayoutKey, f as computeElementRole, n as computeElementLabel, S as SensitiveElementDetector, o as findTarget, R as RouteObserver, E as ExperienceRenderer, q as builderLinkUrlIsSafe, r as builderImageUrlIsSafe, t as sanitizeBuilderHtml, u as builderPreviewCss, v as exchangeEditorSession, w as clearEditorContinuation, x as isChecklistDefinition, i as isGuideDefinition, y as ordinaryButtonActionsFor, z as EXPERIENCE_PRESETS, A as resolvedTheme, B as authoringThemeSnapshot, D as guideStepRequiresTarget, F as guideInteractionTarget, G as matchesGuideTargetPage, H as readEditorContinuation, I as getBuilderWidgetPresentation, J as getGuideStepPattern, K as guideStepConfigurationErrors, L as resolveBuilderPresentation, M as matchesGuideRoute, N as storeEditorContinuation } from "./module-fUE8GAXo.js";
-import { i as isSourceAuthored, o as onsiteDocumentFromBuilder, c as cloneOnsite, s as sourceContext, l as listBlocks, a as sanitizeRichText, v as validateOnsiteDocument, b as applyOnsiteDocument, p as postcss, d as validateSourceMarkup, e as applySourceMarkup, f as checklistCopy, g as parentCell, h as sourceComponentKind, j as sourceElement, k as findCell, S as SourceStyles, m as onsiteId, n as compileOnsiteDocument, q as emptyCell, r as createBlock, t as remapSourceSelector, O as ONSITE_LIMITS, u as onsiteImageSourceIsSafe, w as findBlock, x as resizeSiblings, y as migrateV1Builder, Q as QUESTION_TYPES, z as validateOnsiteSurveyDocument, A as validateOnsiteChecklistDocument, B as cellForBlock, C as insertAdjacentCell, D as duplicateCell, E as splitCell, F as insertEdgeCell, G as duplicateChecklistCell, H as duplicateSurveyCell, I as removeCell, J as moveCell, K as newSurveyQuestion, L as surveyQuestionErrors, M as aiDocumentContext, N as duplicateDocument, P as remapWidgetStyle, R as createOnsiteDocument } from "./SurveyEditing-Bm7312An.js";
-import { b as surveyBranchErrors } from "./SurveyLogic-DS_yDjv7.js";
-import { a as applyEditorAiProposal, g as guideAiContext, e as editorAiContext, b as applyGuideAiProposal } from "./AiEditing-B3uLa7cG.js";
+import { b as dockTrigger, g as geoDockMark, d as dockIcon, c as dockPopup, E as EditorDock, a as dockPanelStyles } from "./EditorDockPanelStyles-C-ifms_P.js";
+import { C as ChecklistRenderer, e as applyThemeStyles, h as setChecklistProgress, l as loadSdkBundle, j as surveyBundleUrl, k as defaultThemeLayoutKey, f as computeElementRole, n as computeElementLabel, S as SensitiveElementDetector, o as findTarget, R as RouteObserver, E as ExperienceRenderer, q as builderLinkUrlIsSafe, r as builderImageUrlIsSafe, t as sanitizeBuilderHtml, u as builderPreviewCss, v as exchangeEditorSession, w as clearEditorContinuation, x as isChecklistDefinition, i as isGuideDefinition, y as ordinaryButtonActionsFor, z as EXPERIENCE_PRESETS, A as resolvedTheme, B as authoringThemeSnapshot, D as guideStepRequiresTarget, F as guideInteractionTarget, G as matchesGuideTargetPage, H as readEditorContinuation, I as getBuilderWidgetPresentation, J as getGuideStepPattern, K as guideStepConfigurationErrors, L as resolveBuilderPresentation, M as matchesGuideRoute, N as storeEditorContinuation } from "./module-0UzSeLrP.js";
+import { i as isSourceAuthored, o as onsiteDocumentFromBuilder, c as cloneOnsite, s as sourceContext, l as listBlocks, a as sanitizeRichText, v as validateOnsiteDocument, b as applyOnsiteDocument, p as postcss, d as validateSourceMarkup, e as applySourceMarkup, f as checklistCopy, g as parentCell, h as sourceComponentKind, j as sourceElement, k as findCell, S as SourceStyles, m as onsiteId, n as compileOnsiteDocument, q as emptyCell, r as createBlock, t as remapSourceSelector, O as ONSITE_LIMITS, u as onsiteImageSourceIsSafe, w as findBlock, x as resizeSiblings, y as migrateV1Builder, Q as QUESTION_TYPES, z as validateOnsiteSurveyDocument, A as validateOnsiteChecklistDocument, B as cellForBlock, C as insertAdjacentCell, D as duplicateCell, E as splitCell, F as insertEdgeCell, G as duplicateChecklistCell, H as duplicateSurveyCell, I as removeCell, J as moveCell, K as newSurveyQuestion, L as surveyQuestionErrors, M as aiDocumentContext, N as duplicateDocument, P as remapWidgetStyle, R as createOnsiteDocument } from "./SurveyEditing-CyfOSKfg.js";
+import { b as surveyBranchErrors } from "./SurveyLogic-tBHPXudV.js";
+import { a as applyEditorAiProposal, g as guideAiContext, e as editorAiContext, b as applyGuideAiProposal } from "./AiEditing-BZzVvLIH.js";
 function panelIcon(name) {
   const paths = {
     properties: '<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
@@ -1334,6 +1334,8 @@ const captureControls = `
   </div>
   <div class="dock-group">
     ${dockTrigger("capture-status", "Capture status", '<span class="dock-status-text" data-checkpoint>Restoring?</span>', "data-capture-status")}
+    <button type="button" data-pause hidden>Pause</button>
+    <button type="button" data-finish-capture hidden>Finish recording</button>
     <button type="button" data-close aria-label="Close Guided Capture" title="Close Guided Capture">${dockIcon("close")}</button>
   </div>`;
 const capturePopups = dockPopup("targets", "Captured elements", `<div class="dock-pop-body">
@@ -1473,6 +1475,16 @@ class GuideCaptureJourney {
     this.active = false;
     this.path = null;
     this.frame = 0;
+    this.observeFieldEdit = (event) => {
+      if (!event.isTrusted) return;
+      this.routeChanged();
+      const path = this.path;
+      const element = captureTargetFor(event.target);
+      if (!path || !(element == null ? void 0 : element.matches("input,textarea,select"))) return;
+      const selected = this.targets().find((item) => item.target.targetContext.pagePath === path && findTarget(item.target) === element);
+      if (!(selected == null ? void 0 : selected.semantics) || !["text_input", "dropdown", "checkbox"].includes(selected.semantics.kind)) return;
+      this.record({ type: "field_edit", path, targetId: selected.id });
+    };
     this.observeClick = (event) => {
       var _a;
       if (!event.isTrusted) return;
@@ -1504,6 +1516,7 @@ class GuideCaptureJourney {
     this.active = true;
     this.path = previousPath ?? guideCapturePath();
     window.addEventListener("click", this.observeClick, { capture: true, passive: true });
+    window.addEventListener("change", this.observeFieldEdit, { capture: true, passive: true });
     this.routeChanged();
   }
   stop() {
@@ -1513,6 +1526,7 @@ class GuideCaptureJourney {
     cancelAnimationFrame(this.frame);
     this.frame = 0;
     window.removeEventListener("click", this.observeClick, true);
+    window.removeEventListener("change", this.observeFieldEdit, true);
   }
   routeChanged() {
     if (!this.active) return;
@@ -1705,7 +1719,7 @@ class GuidedCaptureController {
       event.stopImmediatePropagation();
     };
     this.handleModeShortcut = (event) => {
-      if (this.state !== "capture" || this.busy || !event.cancelable || event.defaultPrevented || event.isComposing || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.key !== "Tab" && event.key !== "F8") return;
+      if (this.state !== "capture" || this.busy || this.checkpoint.paused || !event.cancelable || event.defaultPrevented || event.isComposing || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.key !== "Tab" && event.key !== "F8") return;
       const path = event.composedPath();
       if (path.some((node) => node instanceof Element && isMovcuesSurface(node))) return;
       if (event.key === "Tab") {
@@ -1733,6 +1747,14 @@ class GuidedCaptureController {
         return;
       }
       if (this.busy) return;
+      if ("pause" in action) {
+        this.checkpointChanged({ ...this.checkpoint, paused: this.checkpoint.paused ? void 0 : true });
+        return;
+      }
+      if ("finishCapture" in action) {
+        void this.finishCapture();
+        return;
+      }
       if ("reload" in action) {
         void this.restore();
         return;
@@ -1952,7 +1974,7 @@ class GuidedCaptureController {
   adopt(remote) {
     var _a;
     const fresh = remote.checkpointRevision === 0 && !remote.targets.length && !((_a = remote.observations) == null ? void 0 : _a.length) && !remote.workflow;
-    this.checkpoint = { mode: fresh ? "navigate" : remote.mode, targets: remote.targets, observations: remote.observations, workflow: remote.workflow };
+    this.checkpoint = { mode: fresh ? "navigate" : remote.mode, targets: remote.targets, paused: remote.paused, observations: remote.observations, workflow: remote.workflow };
     this.revision = remote.revision;
     this.checkpointRevision = remote.checkpointRevision;
     this.pending = false;
@@ -1976,7 +1998,7 @@ class GuidedCaptureController {
         pending: this.pending,
         sending: this.sending,
         prompt: this.prompt,
-        navigationPath: this.state === "capture" && this.checkpoint.mode === "navigate" ? guideCapturePath() : void 0
+        navigationPath: this.state === "capture" && this.checkpoint.mode === "navigate" && !this.checkpoint.paused ? guideCapturePath() : void 0
       };
       sessionStorage.setItem(this.key, JSON.stringify(local));
       this.localSaved = true;
@@ -2127,7 +2149,7 @@ class GuidedCaptureController {
     }).join("") : '<li class="muted">Select the first element in the workflow.</li>';
   }
   setMode(mode) {
-    if (this.state !== "capture" || this.busy || this.checkpoint.mode === mode) return;
+    if (this.state !== "capture" || this.busy || this.checkpoint.paused || this.checkpoint.mode === mode) return;
     if (mode === "navigate") this.replacement = void 0;
     else this.journey.routeChanged();
     this.checkpointChanged({ ...this.checkpoint, mode });
@@ -2149,6 +2171,15 @@ class GuidedCaptureController {
     if (field) field.value = "";
     this.message("");
     this.checkpointChanged({ mode: "navigate", targets: [] });
+  }
+  async finishCapture() {
+    this.busy = true;
+    this.update();
+    const saved = await this.syncCheckpoint();
+    if (this.destroyed) return;
+    this.busy = false;
+    if (saved) this.closed();
+    else this.update();
   }
   async discard() {
     this.busy = true;
@@ -2420,19 +2451,29 @@ class GuidedCaptureController {
     this.toggle("[data-retry]", this.checkpointError);
     this.toggle("[data-refresh]", this.checkpointError);
     this.toggle("[data-cancel]", Boolean(this.request));
-    const active = this.state === "capture" && this.checkpoint.mode === "select" && !this.busy;
+    const recording = this.state === "capture" && !this.checkpoint.paused && !this.busy;
+    const pause = this.root.querySelector("[data-pause]");
+    if (pause) {
+      pause.hidden = this.state !== "capture";
+      pause.textContent = this.checkpoint.paused ? "Resume" : "Pause";
+      pause.disabled = this.busy;
+    }
+    this.toggle("[data-finish-capture]", this.state === "capture" && total > 0);
+    const finish = this.root.querySelector("[data-finish-capture]");
+    if (finish) finish.disabled = this.busy || this.checkpointError;
+    const active = recording && this.checkpoint.mode === "select";
     (_b = this.selection) == null ? void 0 : _b.setEnabled(active);
     (_c = this.selection) == null ? void 0 : _c.setTargets(this.state === "capture" ? this.checkpoint.targets : []);
-    if (this.state === "capture" && this.checkpoint.mode === "navigate" && !this.busy) {
+    if (recording && this.checkpoint.mode === "navigate") {
       const path = this.navigationPath;
       this.navigationPath = void 0;
       this.journey.activate(path);
     } else this.journey.stop();
     const instructions = this.root.querySelector("[data-instructions]");
-    if (instructions) instructions.textContent = this.checkpoint.mode === "select" ? "Select Elements mode. Click the elements you want to capture." : "Navigate mode. Use your website as usual.";
+    if (instructions) instructions.textContent = this.checkpoint.paused ? "Recording is paused." : this.checkpoint.mode === "select" ? "Select Elements mode. Click the elements you want to capture." : "Navigate mode. Use your website as usual.";
     this.root.querySelectorAll("[data-mode]").forEach((button) => {
       button.setAttribute("aria-pressed", String(button.dataset.mode === this.checkpoint.mode));
-      button.disabled = this.busy;
+      button.disabled = this.busy || !!this.checkpoint.paused;
     });
     const checkpoint = this.root.querySelector("[data-checkpoint-details]");
     if (checkpoint) checkpoint.textContent = this.checkpointError ? this.localSaved ? "Saved in this tab. The server checkpoint needs attention." : "The latest selection could not be saved. Keep this tab open and retry." : this.inFlight || this.pending ? "Saving capture…" : this.checkpoint.targets.length ? "Capture saved" : "";
@@ -2465,7 +2506,7 @@ class GuidedCaptureController {
 }
 function sameCheckpoint(left, right) {
   const canonical = (state) => JSON.stringify(
-    { mode: state.mode, targets: state.targets, observations: state.observations, workflow: state.workflow },
+    { mode: state.mode, targets: state.targets, paused: state.paused, observations: state.observations, workflow: state.workflow },
     (_key, value) => value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]])) : value
   );
   return canonical(left) === canonical(right);
@@ -8246,4 +8287,4 @@ function checklistEditorAdapter(value) {
 export {
   EditorModeController
 };
-//# sourceMappingURL=EditorModeController-DMR_qBzS.js.map
+//# sourceMappingURL=EditorModeController-Bd16cDvV.js.map
