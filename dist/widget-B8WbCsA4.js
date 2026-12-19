@@ -1,5 +1,5 @@
-import { w as waitForTransition } from "./transition-DNG-KAzY.js";
-import { l as loadSdkBundle, a as sdkBundleUrl, b as localEntry, i as isGuideDefinition, d as canRestoreGuidance, e as applyThemeStyles, m as mountThemePresentation } from "./module-PABjX8Ht.js";
+import { w as waitForTransition } from "./transition-C9OBduuM.js";
+import { l as loadSdkBundle, a as sdkBundleUrl, b as localEntry, i as isGuideDefinition, d as canRestoreGuidance, e as applyThemeStyles, m as mountThemePresentation } from "./module-fUE8GAXo.js";
 const taskDockCss = `
 .geo-dock{position:fixed;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;max-width:calc(100vw - 24px);width:max-content;padding:4px 6px;border-radius:22px;background:var(--bg);color:var(--ink);border:1px solid var(--border);box-shadow:0 6px 24px #11182722;pointer-events:auto;font:13px/1.35 system-ui,sans-serif;z-index:2}
 .geo-dock[hidden]{display:none}.geo-dock-mark{display:grid;place-items:center;flex:none;background:var(--brand);color:var(--on-brand);width:24px;height:24px;border-radius:50%;font-weight:700}.geo-dock-status{min-width:0;max-width:170px;overflow-wrap:anywhere;font-size:12px}.geo-dock-actions{display:flex;flex:none;gap:1px;align-items:center}.geo-dock button{display:grid;place-items:center;flex:none;width:28px;height:28px;min-height:28px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted)}.geo-dock button svg{width:16px;height:16px}.geo-dock button:hover{background:var(--surface);color:var(--ink)}.geo-dock[data-state="working"] .geo-dock-mark{animation:geo-dock-pulse 1.3s ease-in-out infinite}@keyframes geo-dock-pulse{50%{opacity:.55}}@media(prefers-reduced-motion:reduce){.geo-dock-mark{animation:none!important}}@media(max-width:480px){.geo-dock{bottom:max(76px,calc(env(safe-area-inset-bottom) + 60px));gap:4px}.geo-dock-status{max-width:min(170px,42vw)}.geo-dock button{width:32px;height:32px}}
@@ -355,7 +355,7 @@ class GeoTaskController {
     this.resumeTaskPresentation();
   }
   async updateTask(event, offer, observedAction, operation, clarification) {
-    var _a, _b, _c, _d, _e, _f, _h;
+    var _a, _b, _c, _d, _e, _f, _h, _i;
     const taskId = (offer == null ? void 0 : offer.actionId) ?? ((_a = this.task) == null ? void 0 : _a.id);
     if (!taskId || this.destroyed || this.runtime.walkthroughActive()) return;
     const stopping = event === "cancel" || event === "pause" || event === "take_control";
@@ -385,27 +385,33 @@ class GeoTaskController {
       if (!session.conversationId) return;
       const identityToken = session.verified ? await ((_f = (_e = this.runtime).identityToken) == null ? void 0 : _f.call(_e)) : void 0;
       const activation = event === "arrive" ? this.targetActivation() : void 0;
-      const send = async (revision = ((_g) => (_g = this.task) == null ? void 0 : _g.revision)()) => {
-        const requestId = observedAction || event === "extend" ? crypto.randomUUID() : void 0;
+      const send = async (revision = ((_g) => (_g = this.task) == null ? void 0 : _g.revision)(), reconcile = false) => {
+        const requestId = !reconcile && (observedAction || event === "extend") ? crypto.randomUUID() : void 0;
         const capture = requestId ? await this.screen.capture(requestId, { conversationId: session.conversationId, token: session.token }, controller.signal) : void 0;
         if (requestId && !capture) throw new Error("Screen observation unavailable");
         const response = await this.runtime.request(`/conversations/${encodeURIComponent(session.conversationId)}/task`, "POST", {
-          event,
+          event: reconcile ? "sync" : event,
           taskId,
-          ...clarification,
+          ...!reconcile && clarification,
           ...event !== "accept" && { revision },
-          ...(offer == null ? void 0 : offer.label) === "Allow Geo to act" && { executionConsent: true },
-          ...operation && { operationId: operation.id, ...operation.outcome && { outcome: operation.outcome } },
-          ...activation && { activation },
+          ...!reconcile && (offer == null ? void 0 : offer.label) === "Allow Geo to act" && { executionConsent: true },
+          ...!reconcile && operation && { operationId: operation.id, ...operation.outcome && { outcome: operation.outcome } },
+          ...!reconcile && activation && { activation },
           ...capture && { screen: capture.snapshot, requestId, ...observedAction && { actionId: observedAction } },
           ...identityToken && { identityToken }
         }, controller.signal, false, false, capture == null ? void 0 : capture.anchor);
         return await response.json();
       };
-      let state = await send();
+      let state;
+      try {
+        state = await send();
+      } catch (error) {
+        if (event === "accept" || !(error instanceof GeoRequestError) || error.code !== "task_revision_changed" || controller.signal.aborted) throw error;
+        state = await send((_h = this.task) == null ? void 0 : _h.revision, true);
+      }
       if (controller.signal.aborted || url !== location.href || this.destroyed) return;
       if (event === "arrive" && state.refreshRequired) {
-        if (((_h = this.task) == null ? void 0 : _h.id) === state.id) this.task = { ...this.task, revision: state.revision };
+        if (((_i = this.task) == null ? void 0 : _i.id) === state.id) this.task = { ...this.task, revision: state.revision };
         state = await send(state.revision);
         if (controller.signal.aborted || url !== location.href || this.destroyed) return;
         if (state.refreshRequired) throw new Error("Task changed during navigation");
@@ -527,14 +533,15 @@ class GeoTaskController {
     }
   }
   targetClicked(actionId, element, event, policy, reader) {
-    var _a;
+    var _a, _b;
+    if (((_a = policy.transition) == null ? void 0 : _a.expectedValue) !== void 0) return;
     if (policy.canFollowClick) this.rememberTargetClick(actionId, element, event);
     else if (!this.transition && this.task && this.screen.state === "enabled") {
       const revision = this.task.revision, url = location.href;
       const watch = this.transition = new AbortController();
       this.runtime.changed();
       const check = reader == null ? void 0 : reader.matchesTransition;
-      const candidates = check && ((_a = policy.transitionCandidates) == null ? void 0 : _a.filter((target) => !check({ target }, watch.signal)));
+      const candidates = check && ((_b = policy.transitionCandidates) == null ? void 0 : _b.filter((target) => !check({ target }, watch.signal)));
       const condition = check && (policy.transition ? () => check(policy.transition, watch.signal) : (candidates == null ? void 0 : candidates.length) ? () => candidates.some((target) => check({ target }, watch.signal)) : void 0);
       void waitForTransition(watch.signal, condition).then((ready) => {
         var _a2;
@@ -548,6 +555,12 @@ class GeoTaskController {
         }
       });
     }
+  }
+  targetValueChanged(actionId, policy, reader) {
+    var _a;
+    if (this.taskRequest || !this.task || this.screen.state !== "enabled" || ((_a = policy.transition) == null ? void 0 : _a.expectedValue) === void 0 || !(reader == null ? void 0 : reader.matchesTransition)) return;
+    const signal = new AbortController().signal;
+    if (reader.matchesTransition(policy.transition, signal)) void this.updateTask("observe", void 0, actionId);
   }
 }
 const revoked = () => new DOMException("Screen access ended", "AbortError");
@@ -2157,8 +2170,8 @@ class GeoAgentWidget {
         this.collapsedForHighlight = true;
       }
       const show = () => {
-        var _a2;
-        return Boolean((_a2 = reader == null ? void 0 : reader.highlight) == null ? void 0 : _a2.call(reader, policy.target, themeColor, controller.signal, (reason) => {
+        var _a2, _b2;
+        return Boolean((_b2 = reader == null ? void 0 : reader.highlight) == null ? void 0 : _b2.call(reader, policy.target, themeColor, controller.signal, (reason) => {
           var _a3;
           if (reason === "missing") unavailable();
           else {
@@ -2178,7 +2191,8 @@ class GeoAgentWidget {
           dismissOnTargetClick: !this.tasks.task && !instruction,
           ...(policy.canFollowClick || policy.observeAfterClick) && { onTargetClick: (element, event) => {
             this.tasks.targetClicked(action.actionId, element, event, policy, reader);
-          } }
+          } },
+          ...((_a2 = policy.transition) == null ? void 0 : _a2.expectedValue) !== void 0 && { onTargetChange: () => this.tasks.targetValueChanged(action.actionId, policy, reader) }
         } : void 0));
       };
       const shown = show() || Boolean(instruction && await this.waitForHighlight(show, controller.signal, policy.expiresAt));
@@ -2362,4 +2376,4 @@ export {
   createGeoGuidance,
   mountGeoAgent
 };
-//# sourceMappingURL=widget-D7bSGYIu.js.map
+//# sourceMappingURL=widget-B8WbCsA4.js.map

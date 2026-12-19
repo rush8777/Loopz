@@ -1,3 +1,4 @@
+export declare const descriptionFailure: (reason?: string) => string;
 export type ScanDescription = {
     id: string;
     label: string;
@@ -44,6 +45,10 @@ export declare function scanDescriptionClient(endpoint: string, access: ScanExch
     enrich(ids: string[], signal: AbortSignal, waiting: (seconds: number) => void, regenerate?: boolean): Promise<{
         suggestions: ScanSuggestion[];
         uncertain: string[];
+        diagnostics?: {
+            id: string;
+            reason: string;
+        }[];
         tokens: number;
     }>;
     save(changes: {

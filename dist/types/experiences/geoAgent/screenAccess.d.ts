@@ -39,7 +39,7 @@ export declare class ScreenAccess {
     confirmLocation(task: NonNullable<HighlightGrant["locationTask"]>, actionId: string, identityToken: string | null | undefined, signal: AbortSignal): Promise<void>;
     reader(): Promise<InterfaceReader | null>;
     dispose(revoke: boolean): void;
-    capture(requestId: string, credential: ScreenCredential, sendSignal: AbortSignal): Promise<{
+    capture(requestId: string, credential: ScreenCredential, sendSignal: AbortSignal, question?: string): Promise<{
         snapshot: ScreenObservation & {
             ticket: string;
         };
