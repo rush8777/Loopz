@@ -786,16 +786,8 @@
       }
     };
   }
-  const reasons = {
-    no_relevant_knowledge: "No relevant product knowledge found. Add or sync public documentation.",
-    insufficient_evidence: "Geo found documentation but could not confidently match it to this control.",
-    ambiguous_control: "Multiple controls match the evidence. Review the control context.",
-    conflicting_evidence: "Product documentation conflicts. Review the sources.",
-    retrieval_unavailable: "Knowledge retrieval did not finish. Try again.",
-    grounding_rejected: "The suggested description could not be verified against its source.",
-    knowledge_not_indexed: "Public knowledge is not indexed. Sync it in Knowledge first."
-  };
-  const descriptionFailure = (reason) => reasons[reason ?? ""] ?? "Geo couldn’t verify a description. Review or edit it manually.";
+  const suggestionStatus = (kind) => kind === "inferred" ? "AI-inferred · review" : kind === "observed" ? "Interface-based · review" : kind ? "Knowledge-informed · review" : "AI-generated";
+  const descriptionFailure = (_reason) => "No new suggestion was received. Your current description is still editable.";
   class ScanRequestError extends Error {
     constructor(status, message, retryAfter) {
       super(message);
@@ -1069,7 +1061,7 @@
       }
       const describeStatus = (record) => {
         var _a, _b;
-        return ((_a = record.saved) == null ? void 0 : _a.goals) ? "AI-generated" : ((_b = record.saved) == null ? void 0 : _b.manuallyEdited) ? "Manually edited" : "Needs review";
+        return ((_a = record.saved) == null ? void 0 : _a.goals) ? suggestionStatus(record.saved.provenance) : ((_b = record.saved) == null ? void 0 : _b.manuallyEdited) ? "Manually edited" : "Needs review";
       };
       function updateDescriptionRow(record) {
         record.detailStatus.textContent = describeStatus(record);
@@ -1116,11 +1108,11 @@
         info.textContent = message;
       }
       function renderEditor(record, suggestion) {
-        var _a;
+        var _a, _b;
         editText.value = (suggestion == null ? void 0 : suggestion.description) ?? record.description;
-        find("[data-description-state]").textContent = record.facts.role + " · " + (suggestion ? "AI-generated" : describeStatus(record));
+        find("[data-description-state]").textContent = record.facts.role + " · " + (suggestion ? suggestionStatus((_a = suggestion.semantic.evidence) == null ? void 0 : _a.kind) : describeStatus(record));
         const phrases = find("[data-description-goals]");
-        const goals = (suggestion == null ? void 0 : suggestion.semantic.goals) ?? ((_a = record.saved) == null ? void 0 : _a.goals) ?? [];
+        const goals = (suggestion == null ? void 0 : suggestion.semantic.goals) ?? ((_b = record.saved) == null ? void 0 : _b.goals) ?? [];
         phrases.hidden = !goals.length;
         phrases.querySelector("ul").replaceChildren(...goals.map((text) => {
           const item = document.createElement("li");
@@ -1243,7 +1235,7 @@
         const task = generation = new AbortController();
         cancelGeneration.hidden = false;
         cancelGeneration.disabled = false;
-        let saved = 0, processed = 0, uncertain = 0;
+        let saved = 0, processed = 0, uncertain = 0, interfaceBased = 0;
         progressMessage("Preparing controls in the draft…");
         try {
           const staged = await stage(selection, task.signal);
@@ -1271,13 +1263,14 @@
               const updates = await client.save(result.suggestions.map(({ id, description, semantic, proof }) => ({ id, description, ai: { semantic, proof } })));
               for (const element of updates) remember(ids.get(element.id), element);
               saved += updates.length;
+              interfaceBased += updates.filter((element) => element.provenance === "observed").length;
             }
             uncertain += result.uncertain.length;
             processed += result.suggestions.length + result.uncertain.length;
           }
-          progressMessage(`${task.signal.aborted ? "Generation cancelled. " : ""}${saved} AI descriptions saved to draft · ${uncertain} need review. Approve changes in Knowledge.`);
+          progressMessage(`${task.signal.aborted ? "Generation cancelled. " : ""}${saved} descriptions saved to draft${interfaceBased ? ` · ${interfaceBased} interface-based` : ""}${uncertain ? ` · ${uncertain} unavailable` : ""}. Review and approve in Knowledge.`);
         } catch (error) {
-          progressMessage(task.signal.aborted ? `Generation cancelled. ${saved} AI descriptions saved to draft.` : `${saved} AI descriptions saved. ${error instanceof Error ? error.message : "Generation could not finish."}`);
+          progressMessage(task.signal.aborted ? `Generation cancelled. ${saved} descriptions saved to draft.` : `${saved} descriptions saved. ${error instanceof Error ? error.message : "Generation could not finish."}`);
         } finally {
           generation = void 0;
           cancelGeneration.hidden = true;
@@ -1297,7 +1290,7 @@
           return;
         }
         busy(true);
-        editorMessage(regenerate ? "Generating a grounded suggestion…" : "Saving to draft…");
+        editorMessage(regenerate ? "Generating a description suggestion…" : "Saving to draft…");
         const close = find("[data-close-description]");
         close.disabled = !regenerate;
         const task = selected.task = regenerate ? new AbortController() : void 0;

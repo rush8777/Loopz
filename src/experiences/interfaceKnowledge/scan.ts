@@ -8,7 +8,7 @@ import { scanControls, scanDescriptionPanel, scanDescriptionStyles, scanReview }
 import { resolveHighlightTarget } from "./highlight";
 import { moveReviewPanel } from "./scanPanel";
 import { scanHighlight } from "./scanHighlight";
-import { descriptionFailure, scanDescriptionClient, type ScanDescription, type ScanExchange, type ScanSuggestion } from "./scanDescriptions";
+import { descriptionFailure, suggestionStatus, scanDescriptionClient, type ScanDescription, type ScanExchange, type ScanSuggestion } from "./scanDescriptions";
 import type { ScanRuntime } from "./types";
 
 const noLabels = new Set<string>();
@@ -222,7 +222,7 @@ export const scanner: ScanRuntime = {
       step();
     }
 
-    const describeStatus = (record: Candidate) => record.saved?.goals ? "AI-generated"
+    const describeStatus = (record: Candidate) => record.saved?.goals ? suggestionStatus(record.saved.provenance)
       : record.saved?.manuallyEdited ? "Manually edited" : "Needs review";
 
     function updateDescriptionRow(record: Candidate) {
@@ -275,7 +275,7 @@ export const scanner: ScanRuntime = {
 
     function renderEditor(record: Candidate, suggestion?: ScanSuggestion) {
       editText.value = suggestion?.description ?? record.description;
-      find("[data-description-state]").textContent = record.facts.role + " · " + (suggestion ? "AI-generated" : describeStatus(record));
+      find("[data-description-state]").textContent = record.facts.role + " · " + (suggestion ? suggestionStatus(suggestion.semantic.evidence?.kind) : describeStatus(record));
       const phrases = find("[data-description-goals]");
       const goals = suggestion?.semantic.goals ?? record.saved?.goals ?? [];
       phrases.hidden = !goals.length;
@@ -396,7 +396,7 @@ export const scanner: ScanRuntime = {
       const task = generation = new AbortController();
       cancelGeneration.hidden = false;
       cancelGeneration.disabled = false;
-      let saved = 0, processed = 0, uncertain = 0;
+      let saved = 0, processed = 0, uncertain = 0, interfaceBased = 0;
       progressMessage("Preparing controls in the draft…");
       try {
         const staged = await stage(selection, task.signal);
@@ -424,14 +424,15 @@ export const scanner: ScanRuntime = {
               ({ id, description, ai: { semantic, proof } })));
             for (const element of updates) remember(ids.get(element.id)!, element);
             saved += updates.length;
+            interfaceBased += updates.filter(element => element.provenance === "observed").length;
           }
           uncertain += result.uncertain.length;
           processed += result.suggestions.length + result.uncertain.length;
         }
-        progressMessage(`${task.signal.aborted ? "Generation cancelled. " : ""}${saved} AI descriptions saved to draft · ${uncertain} need review. Approve changes in Knowledge.`);
+        progressMessage(`${task.signal.aborted ? "Generation cancelled. " : ""}${saved} descriptions saved to draft${interfaceBased ? ` · ${interfaceBased} interface-based` : ""}${uncertain ? ` · ${uncertain} unavailable` : ""}. Review and approve in Knowledge.`);
       } catch (error) {
-        progressMessage(task.signal.aborted ? `Generation cancelled. ${saved} AI descriptions saved to draft.`
-          : `${saved} AI descriptions saved. ${error instanceof Error ? error.message : "Generation could not finish."}`);
+        progressMessage(task.signal.aborted ? `Generation cancelled. ${saved} descriptions saved to draft.`
+          : `${saved} descriptions saved. ${error instanceof Error ? error.message : "Generation could not finish."}`);
       } finally {
         generation = undefined;
         cancelGeneration.hidden = true;
@@ -448,7 +449,7 @@ export const scanner: ScanRuntime = {
       const activePreview = selected.preview?.description === description ? selected.preview : undefined;
       if (!regenerate && record.saved && description === record.description && !activePreview) { dialog.close(); return; }
       busy(true);
-      editorMessage(regenerate ? "Generating a grounded suggestion…" : "Saving to draft…");
+      editorMessage(regenerate ? "Generating a description suggestion…" : "Saving to draft…");
       const close = find<HTMLButtonElement>("[data-close-description]");
       close.disabled = !regenerate;
       const task = selected.task = regenerate ? new AbortController() : undefined;

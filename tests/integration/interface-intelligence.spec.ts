@@ -189,16 +189,16 @@ test("curates a page on site and answers a permitted live state with a bounded p
   await generate.click();
   await pausedRequest;
   await results.getByRole("button", { name: "Cancel generation" }).click();
-  await expect(results.getByText(/Generation cancelled. 0 AI descriptions saved/)).toBeVisible();
+  await expect(results.getByText(/Generation cancelled. 0 descriptions saved/)).toBeVisible();
   releasePausedRequest();
   await scan.unroute(enrichUrl);
   const enriched = scan.waitForResponse(response => response.url().endsWith("/public/interface-editor/enrich") &&
     response.request().method() === "POST");
   await generate.click();
   const enrichment = await (await enriched).json();
-  expect(enrichment.tokens).toBe(345); // synthesis plus independent goal verification
+  expect(enrichment.tokens).toBe(245); // one description-generation call
   expect(enrichment.suggestions).toHaveLength(1);
-  await expect(results.getByText(/1 AI descriptions saved to draft/)).toBeVisible();
+  await expect(results.getByText(/1 descriptions saved to draft/)).toBeVisible();
   await editInvite.last().click();
   const inviteCard = scan.getByRole("dialog", { name: "🧑🏽‍💻 Invite member" });
   await expect(inviteCard.getByRole("textbox", { name: "Description" })).toHaveValue(inviteDescription);
