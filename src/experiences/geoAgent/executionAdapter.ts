@@ -1,5 +1,6 @@
 import type { InterfaceReader, HighlightTarget } from "../interfaceKnowledge/types";
 import { waitForTransition } from "./transition";
+import { ExecutionCursor } from "./executionCursor";
 
 export type ClaimedOperation = {
   id: string; expiresAt: number; highlightActionId: string;
@@ -38,56 +39,86 @@ export async function executeOperation(operation: ClaimedOperation, reader: Inte
   const initial = resolve?.(operation.target, signal);
   if (!(initial instanceof HTMLElement) || !canDispatch()) return "unknown";
   initial.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
-  const target = resolve?.(operation.target, signal);
-  if (!(target instanceof HTMLElement) || target !== initial || !unobstructed(initial) || signal.aborted || !canDispatch() ||
-    Date.now() >= operation.expiresAt || target.closest('[aria-busy="true"],[data-movcues-editor]')) return "unknown";
+  const target = initial;
+  const valid = () => !signal.aborted && canDispatch() && Date.now() < operation.expiresAt &&
+    resolve?.(operation.target, signal) === initial && unobstructed(initial) &&
+    !initial.closest('[aria-busy="true"],[data-movcues-editor]');
+  if (!valid()) return "unknown";
 
-  if (operation.action === "navigate" && target instanceof HTMLAnchorElement && operation.target.destination &&
-    !target.hasAttribute("download") && (!target.target || target.target === "_self") && (!document.querySelector("base[target]") || target.target === "_self")) {
-    const destination = new URL(target.href);
-    if (destination.origin !== location.origin || destination.search || destination.hash || destination.pathname !== operation.target.destination ||
-      destination.pathname === location.pathname) return "unknown";
-    target.click();
-    return "navigating";
-  }
-  if (operation.action === "click" && nonSubmitting(target) && reader.matchesTransition &&
-    (operation.completion === "expanded" || operation.completion === "visible")) {
-    const check = () => reader.matchesTransition!({ target: operation.expected, expanded: operation.completion === "expanded" }, signal);
-    if (check() || operation.completion === "expanded" && target.getAttribute("aria-expanded") !== "false") return "unknown";
-    const result = waitForTransition(signal, check, 3500);
-    target.click();
-    return await result ? "observed" : "unknown";
-  }
-  const value = operation.value;
-  if (typeof value !== "string" || operation.completion !== "local_value") return "unknown";
-  let check: (() => boolean) | undefined;
-  if (operation.action === "type" && target instanceof HTMLInputElement && target.type === "number" &&
-      !target.readOnly && !target.matches(":disabled")) {
-    // Validate the exact reviewed value on a detached input before dispatching any events.
-    const candidate = target.cloneNode() as HTMLInputElement;
-    candidate.value = value;
-    if (!value || candidate.value !== value || !Number.isFinite(candidate.valueAsNumber) || !candidate.validity.valid) return "unknown";
-    if (target.value !== value && !setValue(target, value)) return "unknown";
-    check = () => target.value === value && target.validity.valid;
-  } else if (operation.action === "type" && target instanceof HTMLInputElement && ["search", "text"].includes(target.type) &&
-    !target.readOnly && !target.disabled && !target.form && (target.maxLength < 0 || value.length <= target.maxLength)) {
-    if (target.value !== value && !setValue(target, value)) return "unknown";
-    check = () => target.value === value;
-  } else if (operation.action === "select" && target instanceof HTMLSelectElement && !target.multiple && !target.disabled &&
-      Array.from(target.options).filter(option => option.value === value && !option.disabled && !option.closest("optgroup[disabled]")).length === 1) {
-    if (target.value !== value && !setValue(target, value)) return "unknown";
-    check = () => target.value === value;
-  } else if (operation.action === "select" && target instanceof HTMLInputElement && ["radio", "checkbox"].includes(target.type) &&
-      target.value === value && !target.disabled) {
-    if (!target.checked) target.click();
-    check = () => target.checked;
-  } else if (operation.action === "select" && operation.target.role === "option" && value === operation.target.label && nonSubmitting(target)) {
-    if (target.getAttribute("aria-selected") !== "true") target.click();
-    check = () => target.getAttribute("aria-selected") === "true";
-  }
-  if (!check) return "unknown";
-  await new Promise<void>(resolveFrame => requestAnimationFrame(() => resolveFrame()));
-  return !signal.aborted && canDispatch() && resolve?.(operation.target, signal) === target && check() ? "local" : "unknown";
+  const cursor = new ExecutionCursor(signal);
+  let navigating = false;
+  try {
+    if (!await cursor.move(initial, () => !signal.aborted && canDispatch() && Date.now() < operation.expiresAt) || !valid()) return "unknown";
+    // Focus can cause application handlers to replace or disable the input.
+    // Recheck the exact authorized target and constraints before any mutation.
+    const focus = () => { initial.focus({ preventScroll: true }); return valid(); };
+    const dispatch = () => cursor.dispatch(initial);
+    const verified = async (outcome: "local" | "observed") => {
+      if (!signal.aborted && canDispatch()) await cursor.verified(initial);
+      return !signal.aborted && canDispatch() ? outcome : "unknown";
+    };
+
+    if (operation.action === "navigate" && target instanceof HTMLAnchorElement && operation.target.destination &&
+      !target.hasAttribute("download") && (!target.target || target.target === "_self") && (!document.querySelector("base[target]") || target.target === "_self")) {
+      const destination = new URL(target.href);
+      if (destination.origin !== location.origin || destination.search || destination.hash || destination.pathname !== operation.target.destination ||
+        destination.pathname === location.pathname) return "unknown";
+      cursor.dispatch(target, true);
+      target.click();
+      navigating = true;
+      return "navigating";
+    }
+    if (operation.action === "click" && nonSubmitting(target) && reader.matchesTransition &&
+      (operation.completion === "expanded" || operation.completion === "visible")) {
+      const check = () => reader.matchesTransition!({ target: operation.expected, expanded: operation.completion === "expanded" }, signal);
+      if (check() || operation.completion === "expanded" && target.getAttribute("aria-expanded") !== "false") return "unknown";
+      const result = waitForTransition(signal, check, 3500);
+      dispatch();
+      target.click();
+      if (!await result) return "unknown";
+      const outcome = await verified("observed");
+      return outcome === "observed" && check() ? "observed" : "unknown";
+    }
+    const value = operation.value;
+    if (typeof value !== "string" || operation.completion !== "local_value") return "unknown";
+    let check: (() => boolean) | undefined;
+    if (operation.action === "type" && target instanceof HTMLInputElement && target.type === "number" &&
+        !target.readOnly && !target.matches(":disabled")) {
+      // Validate the exact reviewed value on a detached input before dispatching any events.
+      const candidate = target.cloneNode() as HTMLInputElement;
+      candidate.value = value;
+      if (!value || candidate.value !== value || !Number.isFinite(candidate.valueAsNumber) || !candidate.validity.valid || !focus()) return "unknown";
+      const reviewed = target.cloneNode() as HTMLInputElement;
+      reviewed.value = value;
+      if (target.type !== "number" || target.readOnly || target.matches(":disabled") || reviewed.value !== value || !reviewed.validity.valid) return "unknown";
+      if (target.value !== value) { dispatch(); if (!setValue(target, value)) return "unknown"; }
+      check = () => target.value === value && target.validity.valid;
+    } else if (operation.action === "type" && target instanceof HTMLInputElement && ["search", "text"].includes(target.type) &&
+      !target.readOnly && !target.disabled && !target.form && (target.maxLength < 0 || value.length <= target.maxLength)) {
+      if (!focus() || !["search", "text"].includes(target.type) || target.readOnly || target.matches(":disabled") || target.form ||
+        target.maxLength >= 0 && value.length > target.maxLength) return "unknown";
+      if (target.value !== value) { dispatch(); if (!setValue(target, value)) return "unknown"; }
+      check = () => target.value === value;
+    } else if (operation.action === "select" && target instanceof HTMLSelectElement && !target.multiple && !target.disabled &&
+        Array.from(target.options).filter(option => option.value === value && !option.disabled && !option.closest("optgroup[disabled]")).length === 1) {
+      if (target.value !== value) { dispatch(); if (!setValue(target, value)) return "unknown"; }
+      check = () => target.value === value;
+    } else if (operation.action === "select" && target instanceof HTMLInputElement && ["radio", "checkbox"].includes(target.type) &&
+        target.value === value && !target.disabled) {
+      if (!target.checked) { dispatch(); target.click(); }
+      check = () => target.checked;
+    } else if (operation.action === "select" && operation.target.role === "option" && value === operation.target.label && nonSubmitting(target)) {
+      if (target.getAttribute("aria-selected") !== "true") { dispatch(); target.click(); }
+      check = () => target.getAttribute("aria-selected") === "true";
+    }
+    if (!check) return "unknown";
+    await new Promise<void>(resolveFrame => requestAnimationFrame(() => resolveFrame()));
+    if (!signal.aborted && canDispatch() && resolve?.(operation.target, signal) === target && check()) {
+      const result = await verified("local");
+      return result === "local" && resolve?.(operation.target, signal) === target && check() ? "local" : "unknown";
+    }
+    return "unknown";
+  } finally { if (!navigating) cursor.dispose(); }
 }
 
 export type ExecutionAdapter = typeof executeOperation;

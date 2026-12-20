@@ -9,5 +9,5 @@ export type ClaimedOperation = {
     expected: HighlightTarget;
     value?: string;
 };
-export declare function executeOperation(operation: ClaimedOperation, reader: InterfaceReader, signal: AbortSignal, canDispatch: () => boolean): Promise<"unknown" | "navigating" | "observed" | "local">;
+export declare function executeOperation(operation: ClaimedOperation, reader: InterfaceReader, signal: AbortSignal, canDispatch: () => boolean): Promise<"unknown" | "navigating" | "local" | "observed">;
 export type ExecutionAdapter = typeof executeOperation;

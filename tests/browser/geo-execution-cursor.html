@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Geo execution cursor fixture</title>
+<style>
+body{margin:0;background:#f5f7fb;font:16px system-ui;color:#1d2f4b}
+main{max-width:650px;margin:80px auto;background:white;border:1px solid #dce3ef;padding:32px;border-radius:18px}
+h1{font-size:24px;margin:0 0 24px}label{display:block;margin:20px 0 6px;font-weight:600}
+input,select{font:inherit;padding:10px 14px;width:100%;box-sizing:border-box;border:1px solid #c6d1e1;border-radius:8px;background:white}
+</style>
+<main><h1>Invoice filters</h1>
+<label for="search">Search</label><input id="search" data-testid="search" type="search">
+<label for="quantity">Quantity</label><input id="quantity" data-testid="quantity" type="number" min="1" max="100">
+<label for="status">Status</label><select id="status" data-testid="status"><option value="all">All invoices</option><option value="open">Open invoices</option></select>
+</main></html>
