@@ -1,0 +1,4 @@
+/** Original Movcues landing-page assets, embedded in the lazy Geo bundle. */
+export declare function createGeoMark(className?: string): HTMLSpanElement;
+export declare function setGeoMarkWorking(mark: HTMLElement, working: boolean): void;
+export declare const companionCss = "\n.geo-mark{position:relative;display:inline-grid;place-items:center;flex:none;width:34px;height:34px;color:var(--brand);vertical-align:middle}\n.geo-mark picture,.geo-mark img{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain;border-radius:0}\n.geo-mark img{opacity:0}.geo-mark[data-loaded] img{opacity:1}.geo-mark[data-loaded] .geo-mark-fallback{visibility:hidden}\n.geo-mark-fallback{display:grid;place-items:center;width:70%;height:70%;border-radius:50%;background:var(--brand);color:var(--on-brand);font-size:13px;font-weight:700}.geo-mark-fallback::before{content:\"G\"}\n";

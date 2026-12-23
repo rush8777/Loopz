@@ -272,7 +272,7 @@ test("curates a page on site and answers a permitted live state with a bounded p
     if (req.url().includes("/screen-access") || req.postData()?.includes('"screen"')) network.push({ path: req.url(), body: req.postData() });
   });
   await visitor.goto(siteOrigin + "/interface-fixture/customer-27341?site=" + site.siteId + "&nodes=10000&email=fixture-private#fixture-secret");
-  await visitor.getByRole("button", { name: "Chat with Geo Agent" }).click();
+  await visitor.getByRole("button", { name: "Explore with Geo Agent" }).click();
   const screenOn = visitor.getByRole("button", { name: "Turn off screen access" });
   const eye = visitor.getByRole("button", { name: "Turn on screen access" });
   await expect(eye).toBeEnabled();
@@ -354,7 +354,7 @@ test("curates a page on site and answers a permitted live state with a bounded p
   const approveLinks = await request.post(`${pages}/${pageId}/approve`, { headers, data: { version: project.version + 1 } });
   expect(approveLinks.status(), await approveLinks.text()).toBe(200);
   await visitor.goto(siteOrigin + "/interface-fixture/example?site=" + site.siteId);
-  await visitor.getByRole("button", { name: "Chat with Geo Agent" }).click();
+  await visitor.getByRole("button", { name: "Explore with Geo Agent" }).click();
   await expect(screenOn).toHaveAttribute("aria-pressed", "true");
   const childResponse = visitor.waitForResponse(response => response.url().includes("/messages?") && response.request().method() === "POST");
   await ask("Where is Assign variant inside Smart onboarding?");

@@ -65,11 +65,11 @@ test("one canonical lifecycle for a location, incremental trigger selection and 
     if (req.url().includes("/task?") && req.method() === "POST") taskRequests.push(req.postDataJSON());
   });
   const chat = page.getByRole("dialog", { name: "Geo Agent" });
-  const open = async () => { if (!(await chat.isVisible())) await page.getByRole("button", { name: "Chat with Geo Agent" }).click(); };
+  const open = async () => { if (!(await chat.isVisible())) await page.getByRole("button", { name: "Explore with Geo Agent" }).click(); };
   const input = page.getByRole("textbox", { name: "Your message" });
   const follower = page.locator("[data-movcues-guidance-instruction]");
   const dock = page.getByRole("region", { name: "Geo guidance dock" });
-  const launcher = page.getByRole("button", { name: "Chat with Geo Agent" });
+  const launcher = page.getByRole("button", { name: "Explore with Geo Agent" });
   const ask = async (question: string, label = "Guide me through this") => {
     await open(); await input.fill(question); const start = Date.now(); const prior = await calls();
     await input.press("Enter");
@@ -172,6 +172,7 @@ test("one canonical lifecycle for a location, incremental trigger selection and 
   expect(await calls()).toBe(blocked.prior + 2);
   await expect(chat).toBeHidden();
   await expect(launcher).toBeHidden();
+  await dock.getByRole("button", { name: "More task controls" }).click();
   await dock.getByRole("button", { name: "Turn off screen access" }).click();
   await expect(dock).toContainText("Geo needs screen access");
   await expect(follower).toHaveCount(0);

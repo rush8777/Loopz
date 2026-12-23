@@ -49,7 +49,7 @@ test("overlaps the initial manifest and runtime download, and renders without a 
     expect(manifests).toBe(1);
     releaseGeo();
     await expect(page.getByText("Ordinary widget")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Chat with Geo Agent" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Explore with Geo Agent" })).toHaveCount(0);
   } finally {
     releaseRuntime();
     releaseGeo();
@@ -94,7 +94,7 @@ test("keeps an open tab conversation across SPA navigation, a transient manifest
     return route.fulfill({ status: 204 });
   });
   await page.goto("/runtime-delivery/start");
-  const launcher = page.getByRole("button", { name: "Chat with Geo Agent" });
+  const launcher = page.getByRole("button", { name: "Explore with Geo Agent" });
   const composer = page.getByRole("textbox", { name: "Your message" });
   const log = page.getByRole("log", { name: "Chat messages" });
   await launcher.click();

@@ -77,7 +77,7 @@ test("trusted unscanned page discovers documented ordinary controls and continue
     for (const name of element.getAttributeNames()) if (name.startsWith("data-movcues-")) element.removeAttribute(name);
     element.textContent = "Export report";
   });
-  const launcher = page.getByRole("button", { name: "Chat with Geo Agent" });
+  const launcher = page.getByRole("button", { name: "Explore with Geo Agent" });
   await launcher.click();
   await page.getByRole("button", { name: "Turn on screen access" }).click();
   await page.getByRole("button", { name: "Allow for this website" }).click();

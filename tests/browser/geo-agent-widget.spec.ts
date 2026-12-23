@@ -46,10 +46,14 @@ test("Geo Agent fits a mobile viewport and keeps its chat controls accessible du
   const attribution = panel.getByRole("link", { name: "Movcues", exact: true });
   await expect(panel).toHaveCount(0);
   await expect(launcher).toHaveText("Ask Geo");
-  await expect(launcher).toHaveAccessibleName("Ask Geo · Chat with Geo Agent");
-  await expect(launcher.locator("svg")).toBeVisible();
+  await expect(launcher).toHaveAccessibleName("Ask Geo · Explore with Geo Agent");
+  await expect(launcher.locator(".geo-mark img")).toBeVisible();
   await launcher.click();
   await expect(input).toBeFocused();
+  await expect(panel.getByRole("button", { name: "Explore this page" })).toBeVisible();
+  await panel.getByRole("button", { name: "Do it for me" }).click();
+  await expect(input).toHaveValue("Do this for me: ");
+  await input.clear();
   await expect(launcher).toHaveAttribute("aria-expanded", "true");
   await expect(launcher).toHaveAttribute("inert", "");
   await expect(launcher).toBeHidden();
@@ -85,7 +89,7 @@ test("Geo Agent fits a mobile viewport and keeps its chat controls accessible du
     return {
       panelDisplay: getComputedStyle(root.querySelector("section")!).display,
       keyframes: (animation?.effect as KeyframeEffect | undefined)?.getKeyframes(),
-      labelAnimations: launcher.querySelector("span")?.getAnimations().length,
+      labelAnimations: launcher.querySelector(".launcher-label")?.getAnimations().length,
     };
   });
   expect(collapseAnimation.panelDisplay).toBe("none");

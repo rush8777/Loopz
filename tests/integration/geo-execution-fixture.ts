@@ -155,7 +155,7 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
       await route.fulfill({ response });
     });
     await page.goto(`${origin}${start}?site=${site.siteId}`);
-    await page.getByRole("button", { name: "Chat with Geo Agent" }).click();
+    await page.getByRole("button", { name: "Explore with Geo Agent" }).click();
     const composer = page.getByRole("textbox", { name: "Your message" });
     const before = await calls();
     await composer.fill(loseObservation ? "Run the authorized invoice fixture" : crossPage ? "Run and confirm the cross-page authorized invoice fixture" : "Run and confirm the authorized invoice fixture");
@@ -170,7 +170,7 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
     expect(await page.evaluate(() => sessionStorage.getItem("filter-dispatches"))).toBeNull();
     await page.getByRole("button", { name: "Review execution" }).click();
     await expect(chat).toBeHidden();
-    await expect(page.getByRole("button", { name: "Chat with Geo Agent" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Explore with Geo Agent" })).toBeHidden();
     await expect(page.getByRole("button", { name: "Allow for this website" })).toBeHidden();
     await dock.getByRole("button", { name: "Allow Geo to act" }).click();
     const consent = dock.getByRole("button", { name: "Allow for this website" });
@@ -232,7 +232,7 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
     await expect(dock).toContainText("Guidance completed.");
     await expect(cursor).toHaveCount(0);
     await dock.getByRole("button", { name: "Dismiss", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Chat with Geo Agent" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Explore with Geo Agent" })).toBeVisible();
     expect(blockedAnalytics).toBeGreaterThan(0);
     const firstInteractionMs = (await page.evaluate(() => Number(sessionStorage.getItem("first-interaction-at")))) - started;
     console.info("Execute fixture", { elapsedMs: Date.now() - started, handoffMs, firstInteractionMs, claimLatencies, requestCounts,

@@ -1,3 +1,4 @@
+import { companionCss, createGeoMark, setGeoMarkWorking } from "./companion";
 import { GeoTaskDock, taskDockCss } from "./taskDock";
 import { GeoTaskController } from "./taskController";
 import { GeoRequestError, tokenPayload, usable, type StoredSession } from "./session";
@@ -12,6 +13,7 @@ interface Answer { schemaVersion: number; messageId: string; message: string; ci
 interface Turn { requestId: string; question: string; answer?: Answer; partial?: string; feedback?: string; error?: string }
 
 const styles = `
+${companionCss}
 ${taskDockCss}
 
 :host{all:initial;position:fixed;bottom:max(16px,env(safe-area-inset-bottom));right:16px;display:grid;justify-items:end;pointer-events:none;z-index:2147481000;color-scheme:light;font:14px/1.45 system-ui,sans-serif;--bg:#fff;--ink:#18181b;--muted:#55555f;--border:#e4e4e7;--surface:#f4f4f5;color:var(--ink)}
@@ -32,26 +34,28 @@ a{color:inherit}
 img{object-fit:cover;border-radius:50%}
 svg{display:block;flex:none}
 .launcher,section{grid-area:1/1;align-self:end;pointer-events:auto}
-.launcher{display:flex;align-items:center;justify-content:center;gap:8px;min-width:52px;min-height:52px;max-width:min(344px,calc(100vw - 32px));padding:10px 14px;border-radius:12px;background:var(--brand);color:var(--on-brand);border:none;box-shadow:0 4px 14px #11182730;font-weight:600;text-align:start}
+.launcher{display:flex;align-items:center;justify-content:center;gap:7px;min-width:46px;min-height:46px;max-width:min(344px,calc(100vw - 32px));padding:5px 11px 5px 6px;border-radius:999px;background:#253044;color:#f5f7fc;border:1px solid #ffffff24;box-shadow:0 6px 22px #172e5940;font-weight:550;text-align:start}.launcher .geo-mark{width:34px;height:34px}.launcher:has(.geo-mark:only-child){padding:5px}.launcher-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .launcher[aria-expanded="true"]{opacity:0;visibility:hidden;transform:translateY(6px) scale(.96);pointer-events:none}
-section{position:relative;width:min(344px,calc(100vw - 32px));height:min(432px,calc(100vh - 32px));height:min(432px,calc(100dvh - 16px - max(16px,env(safe-area-inset-bottom))));display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;overflow:visible;background:var(--bg);border:1px solid var(--border);border-radius:var(--movcues-theme-radius,12px);box-shadow:var(--movcues-theme-shadow,0 12px 34px #11182724);transform-origin:bottom right}
+section{position:relative;width:min(344px,calc(100vw - 32px));height:min(492px,calc(100vh - 32px));height:min(492px,calc(100dvh - 16px - max(16px,env(safe-area-inset-bottom))));display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;overflow:visible;background:var(--bg);border:1px solid var(--border);border-radius:var(--movcues-theme-radius,20px);box-shadow:var(--movcues-theme-shadow,0 12px 34px #11182724);transform-origin:bottom right}
 :host([data-side="bottom-left"]) section{transform-origin:bottom left}
 section[hidden]{display:none;opacity:0;transform:translateY(8px) scale(.98);pointer-events:none}
 section[hidden]:not(.preview){transition:none}
-header{display:flex;align-items:center;gap:6px;padding:12px 12px 12px 16px}
+header{display:flex;align-items:center;gap:8px;padding:12px 12px 6px 16px}.geo-header-mark{width:38px;height:38px}.header-title{flex:1;min-width:0}.header-title h2{font-size:16px}.header-title small{display:block;font-size:11px;color:var(--muted)}
 h2{margin:0;min-width:0;flex:1;font-size:18px;font-weight:600;overflow-wrap:anywhere}
-.header-controls{position:absolute;top:-12px;right:-8px;display:flex;align-items:center;padding:2px;border:1px solid var(--border);border-radius:999px;background:var(--bg);box-shadow:0 2px 8px #1118270d}
+.header-controls{display:flex;align-items:center;gap:1px;flex:none}
 .header-controls .icon-button{width:28px;min-height:28px;border-radius:50%}
 .header-controls .screen-access[aria-pressed="true"]{color:var(--movcues-primary-bg,var(--brand));box-shadow:none}
-@media(hover:hover){.header-controls{opacity:0;pointer-events:none}section:hover .header-controls,.header-controls:focus-within{opacity:1;pointer-events:auto}}
+
 .icon-button{display:grid;place-items:center;flex:none;width:36px;min-height:36px;padding:0;border:0;border-radius:10px;background:transparent;color:var(--muted)}
 .icon-button:enabled:hover,.suggestions button:enabled:hover{background:var(--surface)}
 .messages{overflow:auto;overscroll-behavior:contain;scrollbar-width:none;padding:var(--movcues-theme-spacing,16px);display:flex;flex-direction:column;gap:14px}
 .messages::-webkit-scrollbar{display:none}
 .messages p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.suggestions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0}
-.suggestions button{font-size:12px;text-align:start;max-width:100%}
-.question{align-self:flex-end;max-width:88%;padding:8px 10px;border-radius:10px;background:var(--surface)}
+.discovery{display:grid;gap:8px}.discovery h3{font-size:20px;line-height:1.25;letter-spacing:-.035em;margin:0;font-weight:650}.discovery-welcome{font-size:12px;color:var(--muted)}
+.discovery-actions,.suggestions{display:grid;gap:6px}.discovery-label{font-size:11px;font-weight:650;color:var(--muted);margin-top:4px!important}
+.discovery-action,.suggestions button{display:flex;align-items:center;gap:9px;width:100%;min-height:36px;padding:8px 10px;background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:11px;text-align:start;line-height:1.4;font-size:12px}
+.discovery-action:hover,.suggestions button:hover{border-color:var(--brand)}.discovery-action svg{color:var(--brand);width:18px;height:18px}.discovery-action>span{flex:1;min-width:0}.discovery-action strong{display:block;font-size:13px;font-weight:650}.discovery-action small{display:block;color:var(--muted);font-size:11px}.discovery-action .discovery-arrow{color:var(--muted);width:13px;height:13px}.suggestions button{background:var(--bg);justify-content:space-between}.suggestions button::after{content:"↗";color:var(--muted)}
+.question{background:transparent;border-left:2px solid var(--brand);align-self:stretch;max-width:100%;padding:5px 10px;font-weight:600;border-radius:0}
 .response{align-self:flex-start;max-width:100%;font-size:1em;line-height:1.55}
 [data-current-response]:empty::before{content:"";display:block;width:24px;height:14px;background:radial-gradient(circle closest-side,currentColor 94%,transparent) left center/6px 6px repeat-x;opacity:.45}
 .sources{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;font-size:12px;color:var(--muted)}
@@ -62,9 +66,9 @@ h2{margin:0;min-width:0;flex:1;font-size:18px;font-weight:600;overflow-wrap:anyw
 .actions .rating[aria-pressed="true"]{color:var(--brand);background:var(--surface);box-shadow:none}
 [aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--brand)}
 footer{padding:4px 16px 10px}
-form{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--border);padding-bottom:4px}
+form{display:flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:14px;padding:3px 6px;background:var(--surface)}
 form:focus-within{border-color:var(--movcues-focus,var(--brand))}
-input{width:100%;min-width:0;border:0;background:var(--movcues-input-bg,var(--bg));color:var(--movcues-input-fg,var(--ink));border-radius:var(--movcues-input-radius,6px);min-height:var(--movcues-input-height,38px);padding:6px 4px}
+input{width:100%;min-width:0;border:0;background:var(--movcues-input-bg,var(--surface));color:var(--movcues-input-fg,var(--ink));border-radius:var(--movcues-input-radius,6px);min-height:var(--movcues-input-height,38px);padding:6px 4px}
 input::placeholder{color:var(--muted);opacity:1}
 input:focus-visible{outline-offset:-2px}
 .status{margin:0;font-size:12px;color:var(--muted)}
@@ -103,6 +107,11 @@ function button(text: string, className?: string) {
 }
 
 const iconPaths = {
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  expand: "m6 15 6-6 6 6",
+  compass: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM16 8l-2.5 5.5L8 16l2.5-5.5L16 8Z",
+  bolt: "m13 2-9 12h7l-1 8 10-12h-7l1-8Z",
+  arrow: "M5 12h14m-6-6 6 6-6 6",
   chat: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2zM12 11h.01M16 11h.01M8 11h.01",
   newChat: "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z",
   pointer: "m4 4 7.07 17a.5.5 0 0 0 .92 0l2.05-5.02a2 2 0 0 1 1.09-1.09l5.02-2.05a.5.5 0 0 0 0-.92L4 4z",
@@ -195,6 +204,7 @@ function onBrand(color: string) {
 class GeoAgentWidget implements GeoAgentRuntime {
   private host = create("div");
   private launcher = button("", "launcher");
+  private headerMark = createGeoMark("geo-header-mark");
   private panel = create("section");
   private messages = create("div", undefined, "messages");
   private status = create("p", "", "status");
@@ -290,9 +300,11 @@ class GeoAgentWidget implements GeoAgentRuntime {
     }
     const style = create("style", styles);
     const launcherText = appearance.launcher === "label" ? appearance.launcherLabel.trim() : "";
-    const launcherLabel = `Chat with ${appearance.name}`;
-    setButtonIcon(this.launcher, launcherText ? `${launcherText} · ${launcherLabel}` : launcherLabel, "chat");
-    if (launcherText) this.launcher.append(create("span", launcherText));
+    const launcherLabel = `Explore with ${appearance.name}`;
+    this.launcher.setAttribute("aria-label", launcherText ? `${launcherText} · ${launcherLabel}` : launcherLabel);
+    this.launcher.title = launcherLabel;
+    this.launcher.append(createGeoMark());
+    if (launcherText) this.launcher.append(create("span", launcherText, "launcher-label"));
     this.setLauncherExpanded(Boolean(options.preview));
     this.launcher.setAttribute("aria-controls", "geo-agent-panel");
     this.launcher.addEventListener("click", () => this.toggle(this.panel.hidden));
@@ -311,7 +323,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
       avatar.alt = "";
       avatar.width = avatar.height = 26;
       header.append(avatar);
-    }
+    } else header.append(this.headerMark);
     const title = create("h2", appearance.name);
     title.id = "geo-agent-title";
     setButtonIcon(this.newButton, "New chat", "newChat");
@@ -326,6 +338,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.screenNotice.append(create("p", "Allow Geo to read approved controls and their permitted state on eligible pages of this website during this session? You can turn access off at any time. Geo reads neither screenshots nor form contents."),
       button("Allow for this website"), button("Keep off"));
     const [allow, deny] = this.screenNotice.querySelectorAll("button");
+    allow.classList.add("geo-primary");
     allow.addEventListener("click", () => void this.enableScreen());
     deny.addEventListener("click", () => {
       if (this.tasks.preparing) this.tasks.cancelOffer();
@@ -347,13 +360,15 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.renderScreen();
     const controls = create("div", undefined, "header-controls");
     controls.append(this.screenButton, this.newButton, close);
-    header.append(title, controls);
+    const headingTitle = create("div", undefined, "header-title");
+    headingTitle.append(title, create("small", "Your in-app companion"));
+    header.append(headingTitle, controls);
     this.messages.setAttribute("role", "log");
     this.messages.setAttribute("aria-label", "Chat messages");
     this.messages.setAttribute("aria-live", "off");
     this.guidancePanel.hidden = true;
     this.status.setAttribute("role", "status");
-    this.input.placeholder = appearance.placeholder;
+    this.input.placeholder = /^(write|type|send) a message[.…]*$/i.test(appearance.placeholder.trim()) ? "What would you like to accomplish?" : appearance.placeholder;
     this.input.maxLength = 1000;
     this.input.required = true;
     this.input.setAttribute("aria-label", "Your message");
@@ -401,6 +416,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
         answer: { schemaVersion: 1, messageId: "preview", message: "Open Billing and create a new invoice.", citations: [] } }];
     }
     this.render();
+    document.addEventListener("visibilitychange", () => { this.dock.refreshMark(); this.updateControls(); }, { signal: this.lifecycle.signal });
     if (options.guidance) this.guidanceChanged(options.guidance.status(), false);
     root.append(style, this.panel, this.launcher, this.dock.element);
     this.renderDock();
@@ -564,7 +580,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private toggle(open: boolean, automatic = false) {
     if (!automatic) this.collapsedForHighlight = false;
     this.launcher.getAnimations().forEach(animation => animation.cancel());
-    this.launcher.querySelector("span")?.getAnimations().forEach(animation => animation.cancel());
+    this.launcher.querySelector(".launcher-label")?.getAnimations().forEach(animation => animation.cancel());
     if (!open) {
       this.dismissScreenPrompt();
       this.setLauncherExpanded(false);
@@ -582,13 +598,13 @@ class GeoAgentWidget implements GeoAgentRuntime {
       }
     } else {
       if (!this.launcher.hidden && window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
-        const label = this.launcher.querySelector("span");
+        const label = this.launcher.querySelector(".launcher-label");
         const width = this.launcher.getBoundingClientRect().width;
         this.launcher.animate([
           { opacity: 0, width: "52px", borderRadius: "26px", offset: 0, easing: "ease-out" },
           { opacity: 1, width: "52px", borderRadius: "26px", offset: 0.3, easing: "ease-in-out" },
-          { opacity: 1, width: `${width}px`, borderRadius: "12px", offset: 0.8 },
-          { opacity: 1, width: `${width}px`, borderRadius: "12px", offset: 1 },
+          { opacity: 1, width: `${width}px`, borderRadius: "26px", offset: 0.8 },
+          { opacity: 1, width: `${width}px`, borderRadius: "26px", offset: 1 },
         ].map(frame => ({ ...frame, overflow: "hidden", justifyContent: "flex-start" })), { duration: 500 });
         label?.animate([
           { opacity: 0, whiteSpace: "nowrap", flexShrink: "0", offset: 0 },
@@ -926,6 +942,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
       controller: this.tasks, screen: this.screen,
       prompting: this.screenNotice.parentNode === this.dock.expanded && (!this.screenNotice.hidden || this.screenBusy),
       walkthrough: walkthrough ? this.guidance : undefined,
+      walkthroughPrompt: walkthrough && (this.guidance.state === "navigate" || !!this.conflict),
       cancelWalkthrough: () => this.options.guidance?.cancel(),
       requestScreen: () => this.promptScreenAccess(() => {
         if (this.tasks.task?.status === "blocked") void this.tasks.updateTask("resume");
@@ -1094,16 +1111,37 @@ class GeoAgentWidget implements GeoAgentRuntime {
     const appearance = this.delivery.configuration.appearance;
     this.messages.replaceChildren();
     if (!this.turns.length) {
-      this.messages.append(create("p", appearance.welcome));
+      const discovery = create("div", undefined, "discovery");
+      discovery.append(create("h3", "What are we doing today?"), create("p", appearance.welcome, "discovery-welcome"));
+      const capabilities = create("div", undefined, "discovery-actions");
+      const addCapability = (title: string, description: string, icon: keyof typeof iconPaths, action: () => void) => {
+        const control = button("", "discovery-action");
+        setButtonIcon(control, title, icon);
+        const content = create("span");
+        content.append(create("strong", title), create("small", description));
+        control.append(content);
+        const arrow = button(""); setButtonIcon(arrow, "", "arrow");
+        const glyph = arrow.firstElementChild!; glyph.classList.add("discovery-arrow"); control.append(glyph);
+        control.disabled = Boolean(this.options.preview);
+        control.addEventListener("click", action);
+        capabilities.append(control);
+      };
+      const compose = (prefix: string) => { this.input.value = prefix; this.input.focus(); this.input.setSelectionRange(prefix.length, prefix.length); };
+      addCapability("Explore this page", "Discover what you can do here", "compass", () => void this.send("What can I do on this page? Show me the relevant available features and tasks."));
+      addCapability("Guide me", "Get step-by-step directions", "pointer", () => compose("Guide me through "));
+      addCapability("Do it for me", "Request a supported task", "bolt", () => compose("Do this for me: "));
+      discovery.append(capabilities);
       if (appearance.suggestions.length) {
+        discovery.append(create("p", "Suggested tasks", "discovery-label"));
         const suggestions = create("div", undefined, "suggestions");
         for (const question of appearance.suggestions) {
           const suggested = button(question);
           suggested.addEventListener("click", () => void this.send(question));
           suggestions.append(suggested);
         }
-        this.messages.append(suggestions);
+        discovery.append(suggestions);
       }
+      this.messages.append(discovery);
     }
     for (const turn of this.turns) {
       const question = create("p", turn.question, "question");
@@ -1174,6 +1212,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private setStatus(text: string) { if (!this.destroyed) this.status.textContent = text; }
   private updateControls() {
     this.submitButton.disabled = Boolean(this.pending) || this.opening;
+    setGeoMarkWorking(this.headerMark, Boolean(this.pending || this.opening) && !this.panel.hidden);
     this.newButton.disabled = this.submitButton.disabled || guidanceLive(this.guidance.state) || !!this.tasks.task;
     this.cancelButton.hidden = !this.pending;
   }

@@ -103,7 +103,7 @@ test("automatically restores guidance across navigation and reload with explicit
     if (/\/(?:screen-access|highlight)(?:\/ticket)?\?/.test(req.url())) screenRequests.push(new URL(req.url()).pathname);
   });
   await page.goto(siteOrigin + "/interface-fixture/example?site=" + site.siteId);
-  const launcher = page.getByRole("button", { name: "Chat with Geo Agent" });
+  const launcher = page.getByRole("button", { name: "Explore with Geo Agent" });
   const open = () => launcher.click();
   const chat = page.getByRole("dialog", { name: "Geo Agent" });
   const dock = page.getByRole("region", { name: "Geo guidance dock" });
@@ -123,7 +123,9 @@ test("automatically restores guidance across navigation and reload with explicit
   await expect(dock).toBeVisible();
   await expect(chat).toBeHidden();
   await dock.getByRole("button", { name: "Allow for this website" }).click();
-  await expect(page.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
+  await dock.getByRole("button", { name: "More task controls" }).click();
+  await expect(dock.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
+  await dock.getByRole("button", { name: "More task controls" }).click();
   await expect(page.locator("[data-movcues-target-highlight]")).toBeAttached();
   const follower = page.locator("[data-movcues-guidance-instruction]");
   await expect(follower).toContainText("Open Workspace settings.");
@@ -169,7 +171,9 @@ test("automatically restores guidance across navigation and reload with explicit
   expect(await (await clickedArrival).json()).toMatchObject({ step: 3, instruction: "Find Subscription settings." });
   await expect(chat).toBeHidden();
   await expect(launcher).toBeHidden();
+  await dock.getByRole("button", { name: "More task controls" }).click();
   await expect(dock.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
+  await dock.getByRole("button", { name: "More task controls" }).click();
   await expect(page.locator("[data-movcues-guidance-instruction]")).toHaveCount(0);
   await expect(page.getByText("Find Subscription settings.", { exact: true })).toBeVisible();
   const confirm = dock.getByRole("button", { name: "Continue", exact: true });

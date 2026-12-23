@@ -1,14 +1,16 @@
+import { createGeoMark, setGeoMarkWorking } from "./companion";
 import type { ScreenAccess } from "./screenAccess";
 import type { GeoTaskController } from "./taskController";
 import type { GuidanceStatus } from "./types";
 
-type DockIcon = "play" | "pointer" | "retry" | "confirm" | "pause" | "pointerOff" | "cancel";
+type DockIcon = "play" | "pointer" | "retry" | "confirm" | "pause" | "pointerOff" | "cancel" | "more" | "expand";
 type Controls = [label: string, icon: DockIcon, run: () => void][];
 type DockOptions = {
   controller: GeoTaskController;
   screen: ScreenAccess;
   prompting: boolean;
   walkthrough?: GuidanceStatus;
+  walkthroughPrompt?: boolean;
   cancelWalkthrough(): void;
   requestScreen(): void;
   revokeScreen(): void;
@@ -16,15 +18,23 @@ type DockOptions = {
 };
 
 export const taskDockCss = `
-.geo-dock{position:fixed;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;max-width:calc(100vw - 24px);width:max-content;padding:4px 6px;border-radius:22px;background:var(--bg);color:var(--ink);border:1px solid var(--border);box-shadow:0 6px 24px #11182722;pointer-events:auto;font:13px/1.35 system-ui,sans-serif;z-index:2}
-.geo-dock[hidden]{display:none}.geo-dock-mark{display:grid;place-items:center;flex:none;background:var(--brand);color:var(--on-brand);width:24px;height:24px;border-radius:50%;font-weight:700}.geo-dock-status{min-width:0;max-width:170px;overflow-wrap:anywhere;font-size:12px}.geo-dock-actions{display:flex;flex:none;gap:1px;align-items:center}.geo-dock button{display:grid;place-items:center;flex:none;width:28px;height:28px;min-height:28px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted)}.geo-dock button svg{width:16px;height:16px}.geo-dock button:hover{background:var(--surface);color:var(--ink)}.geo-dock[data-state="working"] .geo-dock-mark{animation:geo-dock-pulse 1.3s ease-in-out infinite}@keyframes geo-dock-pulse{50%{opacity:.55}}@media(prefers-reduced-motion:reduce){.geo-dock-mark{animation:none!important}}@media(max-width:480px){.geo-dock{bottom:max(76px,calc(env(safe-area-inset-bottom) + 60px));gap:4px}.geo-dock-status{max-width:min(170px,42vw)}.geo-dock button{width:32px;height:32px}}
-.geo-dock{display:block}.geo-dock-row{display:flex;align-items:center;gap:6px}.geo-dock-expanded{max-width:min(330px,calc(100vw - 48px))}
-.geo-dock-expanded:not([hidden]){margin:4px 6px 7px;padding:5px 0;border-bottom:1px solid var(--border)}
-.geo-dock-expanded p{margin:0 0 6px;font-size:12px;overflow-wrap:anywhere}
-.geo-dock-expanded button{display:inline-flex;width:auto;padding:4px 9px;border:1px solid var(--border);border-radius:8px;margin:2px 4px 2px 0}
-.geo-dock-expanded .guidance{padding:0;border:0;margin:0}
-.geo-dock[data-state="intervention"] .geo-dock-mark{background:var(--surface);color:var(--ink);outline:1px solid var(--border)}
-.geo-dock[data-state="executing"] .geo-dock-mark,.geo-dock[data-state="observing"] .geo-dock-mark{animation:geo-dock-pulse 1.3s ease-in-out infinite}
+.geo-dock{position:fixed;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);pointer-events:none;z-index:2;font:13px/1.35 system-ui,sans-serif;--dock-bg:#253044;--dock-ink:#f5f7fc;--dock-muted:#c7d0df}
+.geo-dock[hidden]{display:none}
+.geo-dock-row{display:flex;align-items:center;gap:7px;padding:4px 6px;min-height:42px;border:1px solid #ffffff24;border-radius:24px;background:var(--dock-bg);color:var(--dock-ink);box-shadow:0 6px 22px #172e5940;pointer-events:auto}
+.geo-dock-mark{width:32px;height:32px}.geo-dock-status{min-width:0;max-width:185px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:550}
+.geo-dock-actions{display:flex;flex:none;gap:2px;align-items:center}.geo-dock-row button{display:grid;place-items:center;flex:none;width:32px;height:32px;min-height:32px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--dock-muted)}
+.geo-dock-row button svg{width:16px;height:16px}.geo-dock-row button:hover,.geo-dock-row button[aria-expanded=true]{background:#ffffff20;color:#fff}
+.geo-dock-expanded,.geo-dock-menu{position:absolute;bottom:calc(100% + 9px);left:50%;transform:translateX(-50%);width:min(310px,calc(100vw - 24px));max-height:min(340px,calc(100dvh - 100px));overflow:auto;overscroll-behavior:contain;padding:12px;border:1px solid var(--border);border-radius:18px;background:var(--bg);color:var(--ink);box-shadow:0 12px 36px #11182725;pointer-events:auto}
+.geo-dock-expanded p{margin:0 0 10px;font-size:13px;line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}
+.geo-dock-expanded .geo-prompt-label{font-size:11px;font-weight:650;color:var(--muted);margin-bottom:6px}
+.geo-dock-expanded button,.geo-dock-menu button{display:flex;align-items:center;justify-content:space-between;width:100%;height:auto;min-height:38px;text-align:start;font-size:12px;line-height:1.35;padding:9px 11px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--ink);margin:0;white-space:normal;overflow-wrap:anywhere}
+.geo-dock-expanded button+button,.geo-dock-menu button+button{margin-top:6px}.geo-dock-expanded button:hover,.geo-dock-menu button:hover{border-color:var(--brand)}
+.geo-dock-expanded button.geo-primary{background:var(--brand);color:var(--on-brand);border-color:transparent;font-weight:600}
+.geo-dock-expanded .guidance{padding:0;border:0;margin:0}.geo-dock-expanded .guidance button{margin:6px 0 0}.geo-dock-expanded .guidance p{margin-bottom:8px}
+.geo-dock-menu{width:min(220px,calc(100vw - 24px));padding:6px}
+.geo-dock-menu button{border:none;background:transparent}.geo-dock-menu button:hover{background:var(--surface)}
+.geo-dock[data-state="completed"] .geo-dock-status{color:#a3edc2}
+@media(max-width:480px){.geo-dock{bottom:max(16px,env(safe-area-inset-bottom))}.geo-dock-row{gap:4px}.geo-dock-status{max-width:min(145px,35vw)}.geo-dock-row button{width:34px;height:34px;min-height:34px}.geo-dock-expanded,.geo-dock-menu{max-height:calc(100dvh - 90px)}}
 `;
 
 export class GeoTaskDock {
@@ -33,6 +43,14 @@ export class GeoTaskDock {
   private status = document.createElement("span");
   private actions = document.createElement("div");
   private prompt = document.createElement("div");
+  private mark = createGeoMark("geo-dock-mark");
+  private menu = document.createElement("div");
+  private menuToggle: HTMLButtonElement;
+  private promptToggle: HTMLButtonElement;
+  private promptDismissed = false;
+  private panelKey = "";
+  private currentWorking = false;
+  private controlsKey = "";
 
   constructor(
     private icon: (control: HTMLButtonElement, label: string, icon: DockIcon) => void,
@@ -50,19 +68,58 @@ export class GeoTaskDock {
     this.actions.className = "geo-dock-actions";
     const row = document.createElement("div");
     row.className = "geo-dock-row";
-    const mark = document.createElement("span");
-    mark.className = "geo-dock-mark";
-    mark.textContent = "G";
-    mark.setAttribute("aria-hidden", "true");
-    row.append(mark, this.status, this.actions);
+    this.expanded.id = "geo-task-prompt";
+    this.expanded.setAttribute("role", "group");
+    this.expanded.setAttribute("aria-label", "Geo task input");
+    this.expanded.hidden = true;
+    this.menu.className = "geo-dock-menu";
+    this.menu.id = "geo-task-options";
+    this.menu.hidden = true;
+    this.menuToggle = this.button("");
+    this.icon(this.menuToggle, "More task controls", "more");
+    this.menuToggle.setAttribute("aria-controls", this.menu.id);
+    this.menuToggle.setAttribute("aria-expanded", "false");
+    this.menuToggle.addEventListener("click", () => {
+      const open = this.menu.hidden;
+      this.setMenuOpen(open);
+      this.syncPrompt();
+    });
+    this.promptToggle = this.button("");
+    this.icon(this.promptToggle, "Task details", "expand");
+    this.promptToggle.setAttribute("aria-controls", this.expanded.id);
+    this.promptToggle.hidden = true;
+    this.promptToggle.addEventListener("click", () => {
+      this.promptDismissed = !this.expanded.hidden;
+      this.setMenuOpen(false);
+      this.syncPrompt();
+    });
+    this.element.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !this.menu.hidden) {
+        event.stopPropagation(); this.setMenuOpen(false); this.syncPrompt(); this.menuToggle.focus();
+      }
+    });
+    row.append(this.mark, this.status, this.promptToggle, this.actions);
     this.expanded.append(this.prompt);
-    this.element.append(this.expanded, row);
+    this.element.append(this.expanded, this.menu, row);
   }
 
-  render({ controller, screen, prompting, walkthrough, cancelWalkthrough, requestScreen, revokeScreen, highlighting }: DockOptions) {
+  refreshMark() { setGeoMarkWorking(this.mark, this.currentWorking && !this.element.hidden); }
+
+  private setMenuOpen(open: boolean) {
+    this.menu.hidden = !open;
+    this.menuToggle.setAttribute("aria-expanded", String(open));
+  }
+
+  private syncPrompt() {
+    this.expanded.hidden = !this.panelKey || this.promptDismissed || !this.menu.hidden;
+    this.promptToggle.hidden = !this.panelKey;
+    this.promptToggle.setAttribute("aria-expanded", String(!this.expanded.hidden));
+  }
+
+  render({ controller, screen, prompting, walkthrough, walkthroughPrompt, cancelWalkthrough, requestScreen, revokeScreen, highlighting }: DockOptions) {
     const task = controller.task;
     this.element.hidden = !controller.active && !walkthrough;
-    if (this.element.hidden) return;
+    if (this.element.hidden) { this.currentWorking = false; this.refreshMark(); this.setMenuOpen(false); this.panelKey = ""; this.promptDismissed = false; this.syncPrompt(); return; }
     const working = controller.working || !!task && highlighting;
     const paused = task?.status === "paused";
     const blocked = task?.status === "blocked";
@@ -77,7 +134,7 @@ export class GeoTaskDock {
     const controls: Controls = [];
     if (walkthrough) {
       message = walkthrough.step && walkthrough.total ? `Walkthrough · Step ${walkthrough.step} of ${walkthrough.total}` : "Walkthrough in progress";
-      if (walkthrough.state !== "navigate") controls.push(["Cancel walkthrough", "cancel", cancelWalkthrough]);
+      if (!walkthroughPrompt) controls.push(["Cancel walkthrough", "cancel", cancelWalkthrough]);
     } else if (approval || prompting || controller.preparing && !task) {
       state = "preparing";
       message = approval ? "Review execution" : prompting ? "Geo needs screen access" : controller.dockIssue || "Preparing your task…";
@@ -116,43 +173,71 @@ export class GeoTaskDock {
     if (prompting && task && !controls.some(([label]) => label === "Cancel task")) {
       controls.push(["Cancel task", "cancel", () => void controller.updateTask("cancel")]);
     }
-    const key = controls.map(([label]) => label).join("|");
-    if (this.actions.dataset.key !== key) {
-      this.actions.dataset.key = key;
-      this.actions.replaceChildren(...controls.map(([label, glyph, run]) => {
-        const button = this.button("");
-        this.icon(button, label, glyph);
-        button.addEventListener("click", run);
-        return button;
+    // Keep task interruption controls visible; secondary controls stay accessible.
+    const cancel = controls.find(([label]) => /^(Cancel|Dismiss)/.test(label));
+    const primary = controls.find(([label]) => !/^(Cancel|Dismiss|Turn off|Pause|Take control)/.test(label))
+      ?? controls.find(([label]) => label === "Take control")
+      ?? controls.find(([label]) => label === "Pause guidance");
+    const pause = !clarification && controls.find(([label]) => label === "Pause guidance");
+    const direct = [...new Set([clarification ? undefined : primary, pause || undefined, cancel].filter((item): item is Controls[number] => !!item))];
+    const secondary = controls.filter(item => !direct.includes(item));
+    const key = JSON.stringify([direct.map(item => item[0]), secondary.map(item => item[0])]);
+    if (this.controlsKey !== key) {
+      this.controlsKey = key;
+      this.setMenuOpen(false);
+      this.actions.replaceChildren(...direct.map(([label, glyph, run]) => {
+        const control = this.button("");
+        this.icon(control, label, glyph);
+        control.addEventListener("click", run);
+        return control;
       }));
+      this.menu.replaceChildren(...secondary.map(([label, , run]) => {
+        const control = this.button(label);
+        control.addEventListener("click", () => { this.setMenuOpen(false); this.syncPrompt(); run(); });
+        return control;
+      }));
+      if (secondary.length) this.actions.insertBefore(this.menuToggle, this.actions.lastChild);
     }
-    const promptKey = approval ? "approval" : clarification ? JSON.stringify(clarification) : intervention ? task?.instruction ?? "" : unknown ? "unknown" : "";
+    const detailsOnly = !approval && !clarification && !intervention && !unknown && !prompting && !walkthroughPrompt && message.length > 24;
+    const promptKey = approval ? "approval" : clarification ? JSON.stringify(clarification) : intervention ? task?.instruction ?? "" : unknown ? "unknown" : detailsOnly ? `detail:${message}` : "";
     if (this.prompt.dataset.key !== promptKey) {
       this.prompt.dataset.key = promptKey;
       this.prompt.replaceChildren();
       if (promptKey) {
+        const heading = document.createElement("p");
+        heading.className = "geo-prompt-label";
+        heading.textContent = approval ? "Execution approval" : clarification ? "Geo needs your input" : "Task details";
+        this.prompt.append(heading);
         const text = document.createElement("p");
         text.textContent = approval ? "Allow Geo to perform the approved steps for this task?"
-          : clarification ? clarification.prompt : unknown ? "The previous interaction may already have happened." : task?.instruction ?? "";
+          : clarification ? clarification.prompt : unknown ? "The previous interaction may already have happened." : detailsOnly ? message : task?.instruction ?? "";
         this.prompt.append(text);
         if (approval) {
           const allow = this.button("Allow Geo to act");
+          allow.classList.add("geo-primary");
           const deny = this.button("Cancel");
           allow.addEventListener("click", () => controller.authorizeOffer());
           deny.addEventListener("click", () => controller.cancelOffer());
           this.prompt.append(allow, deny);
           queueMicrotask(() => { if (allow.isConnected) allow.focus(); });
         }
-        if (clarification) for (const choice of clarification.choices) {
+        if (!approval && clarification) for (const choice of clarification.choices) {
           const button = this.button(choice.label);
-          button.addEventListener("click", () => void controller.answerClarification(clarification.id, choice.id));
+          button.disabled = working;
+          button.addEventListener("click", () => { button.disabled = true; void controller.answerClarification(clarification.id, choice.id); });
           this.prompt.append(button);
         }
         if (clarification) queueMicrotask(() => this.prompt.querySelector("button")?.focus());
       }
     }
-    this.expanded.hidden = !(promptKey || prompting || walkthrough?.state === "navigate");
+    if (clarification && !approval) this.prompt.querySelectorAll("button").forEach(control => { control.disabled = working; });
+    const panelKey = [promptKey, prompting ? "screen-access" : "", walkthroughPrompt ? "walkthrough-navigation" : ""].filter(Boolean).join("|");
+    if (panelKey !== this.panelKey) { this.panelKey = panelKey; this.promptDismissed = detailsOnly; this.setMenuOpen(false); }
+    this.syncPrompt();
+    this.currentWorking = working || state === "preparing" && !approval && !prompting;
+    this.refreshMark();
     this.element.dataset.state = state;
+    this.status.title = message;
     if (this.status.textContent !== message) this.status.textContent = message;
   }
 }

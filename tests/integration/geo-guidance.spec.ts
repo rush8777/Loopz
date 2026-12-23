@@ -72,7 +72,7 @@ test("asks for consent, resumes the published guide across navigation, and recor
   const moduleRequests: string[] = [];
   page.on("request", request => { if (/\/dist\/(widget-|sdk-geo-agent)/.test(request.url())) moduleRequests.push(request.url()); });
   await page.goto(data.url);
-  const launcher = page.getByRole("button", { name: "Chat with Geo Agent" });
+  const launcher = page.getByRole("button", { name: "Explore with Geo Agent" });
   await launcher.click();
   const chat = page.getByRole("dialog", { name: "Geo Agent" });
   const composer = chat.getByRole("textbox", { name: "Your message" });
@@ -116,7 +116,7 @@ test("asks for consent, resumes the published guide across navigation, and recor
 test("leaves a seen Continue step when the next authored page is reached", async ({ page, request }) => {
   const data = await fixture(request, false, false, true);
   await page.goto(data.url);
-  await page.getByRole("button", { name: "Chat with Geo Agent" }).click();
+  await page.getByRole("button", { name: "Explore with Geo Agent" }).click();
   const chat = page.getByRole("dialog", { name: "Geo Agent" });
   await chat.getByRole("textbox", { name: "Your message" }).fill("I need to bill a customer");
   await chat.getByRole("textbox", { name: "Your message" }).press("Enter");
@@ -135,7 +135,7 @@ test("leaves a seen Continue step when the next authored page is reached", async
 test("reports a missing target and lets visitors cancel accepted navigation", async ({ page, request }) => {
   const data = await fixture(request, true);
   await page.goto(data.url);
-  await page.getByRole("button", { name: "Chat with Geo Agent" }).click();
+  await page.getByRole("button", { name: "Explore with Geo Agent" }).click();
   const chat = page.getByRole("dialog", { name: "Geo Agent" });
   const composer = chat.getByRole("textbox", { name: "Your message" });
   const ask = async () => {
@@ -149,7 +149,7 @@ test("reports a missing target and lets visitors cancel accepted navigation", as
   await expect(dock).toContainText("The walkthrough was cancelled.");
   await expect(page).toHaveURL(/\/guidance\/home/);
   await dock.getByRole("button", { name: "Dismiss", exact: true }).click();
-  await page.getByRole("button", { name: "Chat with Geo Agent" }).click();
+  await page.getByRole("button", { name: "Explore with Geo Agent" }).click();
   await ask();
   await page.getByRole("region", { name: "Geo guidance dock" }).getByRole("button", { name: "Go to start page" }).click();
   await expect(page).toHaveURL(/\/guidance\/invoices$/);
@@ -163,7 +163,7 @@ test("revalidates a guide when the chat launcher is absent on the entry page", a
   const data = await fixture(request, false, true);
   await page.clock.install();
   await page.goto(data.url);
-  await page.getByRole("button", { name: "Chat with Geo Agent" }).click();
+  await page.getByRole("button", { name: "Explore with Geo Agent" }).click();
   const chat = page.getByRole("dialog", { name: "Geo Agent" });
   const composer = chat.getByRole("textbox", { name: "Your message" });
   await composer.fill("I need to bill a customer");

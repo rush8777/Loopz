@@ -41,7 +41,7 @@ test("continues one objective across three pages and two verified same-page inte
     if (req.url().includes("/geo-agent/") && req.method() !== "OPTIONS") requests.push(req.method() + " " + new URL(req.url()).pathname.split("/").at(-1));
   });
   await page.goto(origin + "/interface-fixture/entry?site=" + site.siteId);
-  await page.getByRole("button", { name: "Chat with Geo Agent" }).click();
+  await page.getByRole("button", { name: "Explore with Geo Agent" }).click();
   const input = page.getByRole("textbox", { name: "Your message" });
   await input.fill("Go to automation and select the task completion trigger"); await input.press("Enter");
   await page.getByRole("button", { name: "Guide me through this" }).click();
@@ -49,7 +49,7 @@ test("continues one objective across three pages and two verified same-page inte
   const follower = page.locator("[data-movcues-guidance-instruction]");
   const dock = page.getByRole("region", { name: "Geo guidance dock" });
   const chat = page.getByRole("dialog", { name: "Geo Agent" });
-  const launcher = page.getByRole("button", { name: "Chat with Geo Agent" });
+  const launcher = page.getByRole("button", { name: "Explore with Geo Agent" });
   await expect(follower).toContainText("Workspace settings");
   const initialCalls = await calls(); expect(initialCalls).toBe(3);
   await expect(chat).toBeHidden();
