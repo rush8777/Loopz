@@ -43,6 +43,7 @@ section{position:relative;width:min(344px,calc(100vw - 32px));height:min(492px,c
 /* The shared conversation is a child of the dock shell, never a second floating surface. */
 .geo-dock .geo-dock-conversation,.geo-dock .geo-dock-conversation[hidden]{display:grid!important;position:relative;width:100%;height:min(430px,max(0px,calc(100dvh - max(var(--geo-dock-offset,16px),env(safe-area-inset-bottom)) - 68px)));min-height:0;overflow:hidden;background:transparent;background-image:none;border:0;border-radius:0;box-shadow:none;transform:none;opacity:1;pointer-events:auto;transition:none;--bg:transparent;--ink:var(--dock-ink);--muted:var(--dock-muted);--surface:color-mix(in srgb,var(--dock-ink) 7%,transparent);--border:var(--dock-line,#ffffff24);--movcues-secondary-bg:var(--surface);--movcues-secondary-fg:var(--ink)}
 .geo-dock .geo-dock-conversation[hidden]{pointer-events:none}
+.geo-dock[data-resource-open="true"] .geo-dock-conversation[hidden]{display:none!important}
 .geo-dock-conversation .messages{min-height:0;overflow-y:auto;font-size:13px}
 .geo-dock-conversation header{padding:12px 16px 6px}
 .geo-dock-conversation footer{padding:0 12px 8px}

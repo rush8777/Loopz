@@ -147,7 +147,15 @@
 @media(prefers-reduced-motion:reduce){.geo-resource-grid button{transition:none}}
 .geo-dock .geo-resources:not([hidden]){position:relative;left:auto;bottom:auto;transform:none;width:100%;height:min(430px,max(0px,calc(100dvh - max(var(--geo-dock-offset,16px),env(safe-area-inset-bottom)) - 68px)));max-height:none;border:0;border-radius:0;box-shadow:none;background:transparent;backdrop-filter:none}
 .geo-dock[data-resource-open="true"] .geo-dock-conversation{display:none!important}
-@media(max-width:560px){.geo-resource-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.geo-resources{padding:12px}}@media(max-width:340px){.geo-resource-grid{grid-template-columns:1fr}}
+/* A compact single-column list keeps titles legible at dock width. */
+.geo-resource-body{scrollbar-width:none;-ms-overflow-style:none}.geo-resource-body::-webkit-scrollbar{display:none}
+.geo-resource-grid{display:flex;flex-direction:column;gap:6px}
+.geo-resource-grid button{display:flex;flex-direction:row;align-items:center;min-height:46px;padding:11px 14px;border-radius:11px;gap:8px}
+.geo-resource-grid button strong{flex:1;min-width:0;line-height:1.4}
+.geo-resource-grid button::after{content:"→";color:var(--resource-muted,var(--muted));font-size:15px}
+.geo-resource-grid button:hover{transform:none;background:color-mix(in srgb,var(--resource-ink,var(--ink)) 12%,transparent)}
+@media(max-width:560px){.geo-resources{padding:16px}}
+
 `;
   class GeoResourceCenter {
     constructor(request, submit, onClose) {
@@ -167,7 +175,7 @@
       this.element.setAttribute("role", "region");
       this.element.setAttribute("aria-label", "Geo resource center");
       const heading = node("div", "", "geo-resource-heading");
-      heading.append(this.title, this.back, button$1("Close", () => this.close()));
+      heading.append(this.title, this.back);
       this.search.placeholder = "Search skills and docs";
       this.search.setAttribute("aria-label", "Search resources");
       this.search.addEventListener("input", () => this.renderGrid());
@@ -233,7 +241,8 @@
       const card = (kind, title, description, action) => {
         if (!(title + " " + description).toLowerCase().includes(term)) return;
         const el = button$1("", action);
-        el.append(node("span", kind, "geo-resource-kind"), node("strong", title), node("small", description));
+        el.append(node("strong", title));
+        el.setAttribute("aria-label", title);
         grid.append(el);
       };
       if (this.filter !== "documents") for (const skill of this.catalog.skills) card(skill.mode === "execute" ? "Action" : "Skill", skill.name, skill.description, () => {
@@ -1773,6 +1782,7 @@ section{position:relative;width:min(344px,calc(100vw - 32px));height:min(492px,c
 /* The shared conversation is a child of the dock shell, never a second floating surface. */
 .geo-dock .geo-dock-conversation,.geo-dock .geo-dock-conversation[hidden]{display:grid!important;position:relative;width:100%;height:min(430px,max(0px,calc(100dvh - max(var(--geo-dock-offset,16px),env(safe-area-inset-bottom)) - 68px)));min-height:0;overflow:hidden;background:transparent;background-image:none;border:0;border-radius:0;box-shadow:none;transform:none;opacity:1;pointer-events:auto;transition:none;--bg:transparent;--ink:var(--dock-ink);--muted:var(--dock-muted);--surface:color-mix(in srgb,var(--dock-ink) 7%,transparent);--border:var(--dock-line,#ffffff24);--movcues-secondary-bg:var(--surface);--movcues-secondary-fg:var(--ink)}
 .geo-dock .geo-dock-conversation[hidden]{pointer-events:none}
+.geo-dock[data-resource-open="true"] .geo-dock-conversation[hidden]{display:none!important}
 .geo-dock-conversation .messages{min-height:0;overflow-y:auto;font-size:13px}
 .geo-dock-conversation header{padding:12px 16px 6px}
 .geo-dock-conversation footer{padding:0 12px 8px}
