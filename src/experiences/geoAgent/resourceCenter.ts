@@ -15,6 +15,25 @@ export const resourceCss = `
 .geo-resource-tools{display:flex;gap:8px;flex-wrap:wrap}.geo-resource-tools input{flex:1 1 130px;border:1px solid var(--border);padding:7px 12px;border-radius:10px}.geo-resource-tabs{display:flex;gap:3px;align-items:center}.geo-resource-tabs button{font-size:12px;border:0;background:var(--surface);padding:6px 10px}
 .geo-resource-body{overflow:auto;min-height:0;overscroll-behavior:contain}.geo-resource-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.geo-resource-grid button{display:flex;flex-direction:column;align-items:start;gap:6px;text-align:start;min-height:119px;border-radius:14px;padding:12px;background:var(--surface);border:1px solid var(--border);color:var(--ink)}.geo-resource-grid button:hover{border-color:var(--brand)}.geo-resource-grid strong{font-size:13px;overflow-wrap:anywhere}.geo-resource-grid small{font-size:11px;color:var(--muted)}.geo-resource-kind{font-size:10px;font-weight:650;color:var(--brand);text-transform:uppercase;letter-spacing:.03em}
 .geo-resource-article{display:grid;gap:12px}.geo-resource-article h3{font-size:16px;margin:0}.geo-resource-article p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.65}.geo-resource-article-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.geo-resource-article-bar strong{flex:1}.geo-resource-article-bar button{background:var(--brand);color:var(--on-brand);border:0;font-weight:600}.geo-resource-article a{font-size:12px;color:var(--brand)}
+
+/* Resource center follows the configured dock finish and accent. */
+.geo-resources{background:var(--resource-bg,var(--bg));color:var(--resource-ink,var(--ink));border-color:var(--resource-border,var(--border));border-radius:var(--geo-resource-radius,22px);padding:22px;gap:16px}
+.geo-resources[data-preset="dark"]{--resource-bg:#253044;--resource-ink:#f5f7fc;--resource-muted:#c7d0df;--resource-border:#ffffff24;--resource-card:#ffffff0d}
+.geo-resources[data-preset="gradient"]{--resource-bg:linear-gradient(115deg,#253044,#314a79);--resource-ink:#f5f7fc;--resource-muted:#c7d0df;--resource-border:#ffffff35;--resource-card:#ffffff0d}
+.geo-resources[data-preset="glass"]{--resource-bg:#233149e8;--resource-ink:#f5f7fc;--resource-muted:#c7d0df;--resource-border:#ffffff35;--resource-card:#ffffff0d;backdrop-filter:blur(18px)}
+.geo-resources[data-preset="light"]{--resource-bg:#fff;--resource-ink:#172033;--resource-muted:#54647d;--resource-border:#d7deea;--resource-card:#f4f6fa}
+.geo-resource-heading h2{font-size:20px;font-weight:650}.geo-resource-heading button{background:var(--resource-card,var(--surface));color:var(--resource-ink,var(--ink));border-color:var(--resource-border,var(--border))}
+.geo-resource-tools input{background:var(--resource-card,var(--surface));color:var(--resource-ink,var(--ink));border-color:var(--resource-border,var(--border))}
+.geo-resource-tools input::placeholder{color:var(--resource-muted,var(--muted))}
+.geo-resource-tabs button{color:var(--resource-muted,var(--muted));background:transparent;border-radius:999px}
+.geo-resource-tabs button[aria-pressed="true"]{background:var(--resource-card,var(--surface));color:var(--resource-ink,var(--ink));box-shadow:inset 0 0 0 1px var(--resource-border,var(--border))}
+.geo-resource-grid{gap:12px}.geo-resource-grid button{min-height:142px;padding:16px;gap:10px;border-radius:16px;background:var(--resource-card,var(--surface));border-color:var(--resource-border,var(--border));color:var(--resource-ink,var(--ink));transition:border-color 150ms ease,transform 150ms ease}
+.geo-resource-grid button:hover{transform:translateY(-2px);border-color:var(--brand)}.geo-resource-grid small{color:var(--resource-muted,var(--muted));line-height:1.5}.geo-resource-grid strong{font-size:14px}
+.geo-resource-article{gap:16px;max-width:65ch;margin:auto}.geo-resource-article p{font-size:14px;line-height:1.75;color:var(--resource-ink,var(--ink))}.geo-resource-article h3{font-size:17px;margin:8px 0 0}.geo-resource-article-bar{padding-bottom:14px;border-bottom:1px solid var(--resource-border,var(--border))}
+.geo-resource-article-bar button{border-radius:999px;padding:9px 16px}.geo-resource-article a{display:inline-flex;justify-self:start;padding:8px 12px;border:1px solid var(--resource-border,var(--border));border-radius:10px;color:var(--resource-ink,var(--ink));text-decoration:none}
+@media(prefers-reduced-motion:reduce){.geo-resource-grid button{transition:none}}
+.geo-dock .geo-resources:not([hidden]){position:relative;left:auto;bottom:auto;transform:none;width:100%;height:min(430px,max(0px,calc(100dvh - max(var(--geo-dock-offset,16px),env(safe-area-inset-bottom)) - 68px)));max-height:none;border:0;border-radius:0;box-shadow:none;background:transparent;backdrop-filter:none}
+.geo-dock[data-resource-open="true"] .geo-dock-conversation{display:none!important}
 @media(max-width:560px){.geo-resource-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.geo-resources{padding:12px}}@media(max-width:340px){.geo-resource-grid{grid-template-columns:1fr}}
 `;
 
@@ -87,7 +106,9 @@ export class GeoResourceCenter {
       bar.append(node("strong", "Documentation"), button("Guide me", () => { this.close(); void this.submit("Guide me using the documentation: " + article.title).catch(() => {}); }));
       content.append(bar);
       let heading = "";
-      for (const section of article.sections) { if (section.heading && section.heading !== heading) { heading = section.heading; content.append(node("h3", heading)); } content.append(node("p", section.content)); }
+      for (const section of article.sections) { if (section.heading && section.heading !== heading) { heading = section.heading; content.append(node("h3", heading)); } for (const paragraph of section.content.split(/\n\s*\n/)) {
+        if (paragraph.trim()) content.append(node("p", paragraph.trim()));
+      } }
       if (article.truncated) content.append(node("p", "This preview is limited. Open the original article for the full content."));
       if (article.url) { try { const url = new URL(article.url); if (["https:", "http:"].includes(url.protocol) && !url.username && !url.password) { const link = node("a", "Open original article"); link.href = url.href; link.target = "_blank"; link.rel = "noopener noreferrer"; content.append(link); } } catch { /* Invalid URL */ } }
       this.body.replaceChildren(content); this.body.scrollTop = 0;

@@ -48,7 +48,7 @@ export const taskDockCss = `
 .geo-dock[data-state="idle"][data-preset="light"] .geo-dock-shell{border-color:#d7deea}
 .geo-dock[data-state="idle"][data-preset="glass"] .geo-dock-shell{background:#233149cc;backdrop-filter:blur(18px);border-color:#ffffff44}
 .geo-dock[data-state="idle"][data-preset="gradient"] .geo-dock-shell{background:linear-gradient(115deg,#253044,#314a79);border-color:#ffffff40}
-.geo-dock-command{flex:1;display:flex;align-items:center;min-width:0;gap:4px}.geo-dock-row .geo-dock-command{border:0;padding:0;background:transparent}.geo-dock-row .geo-dock-command input{background:transparent;color:var(--dock-ink);min-height:36px;padding:4px 2px;flex:1;font-size:13px;outline-offset:0}.geo-dock-row .geo-dock-command input::placeholder{color:var(--dock-muted)}
+.geo-dock-command{flex:1;display:flex;align-items:center;min-width:0;gap:4px}.geo-dock-row .geo-dock-command{border:0;padding:0;background:transparent}.geo-dock-row .geo-dock-command input{background:transparent;color:var(--dock-ink);min-height:36px;padding:4px 2px;flex:1;font-size:13px;outline-offset:0}.geo-dock-row .geo-dock-command input:focus-visible{outline:0;box-shadow:inset 0 -1px 0 currentColor}.geo-dock-row .geo-dock-command input::placeholder{color:var(--dock-muted)}
 .geo-dock-row .geo-dock-command .geo-command-send{background:var(--brand);color:var(--on-brand);width:34px;height:34px}
 .geo-dock[data-state="idle"][data-preset="light"] .geo-dock-row button:not(.geo-command-send):hover{background:#e9eef7;color:#172033}
 .geo-dock[data-state="completed"] .geo-dock-status{color:#a3edc2}

@@ -87,6 +87,7 @@ input:focus-visible{outline-offset:-2px}
 .status:not(:empty){margin-top:6px}
 .attribution{margin:10px 0 0;text-align:center;font-size:11px;line-height:1.5;color:var(--muted)}
 .attribution a{display:inline-block;padding:3px 1px;color:var(--ink);font-weight:600;text-underline-offset:2px}
+.geo-dock-conversation #geo-screen-consent{margin:8px 12px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
 .guidance{padding:8px 12px;border-top:1px solid var(--border);font-size:.82em}
 .guidance p{margin:0 0 5px}.guidance button{margin:2px 4px 2px 0}
 .guide-action{background:var(--movcues-primary-bg,var(--brand));color:var(--movcues-primary-fg,var(--on-brand));border-radius:var(--movcues-primary-radius,var(--movcues-button-radius,7px));min-height:var(--movcues-primary-height,auto)}
@@ -371,7 +372,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.screenNotice.id = "geo-screen-consent";
     this.screenNotice.hidden = true;
     this.screenButton.setAttribute("aria-controls", this.screenNotice.id);
-    this.screenNotice.append(create("p", "Allow Geo to read approved controls and their permitted state on eligible pages of this website during this session? You can turn access off at any time. Geo reads neither screenshots nor form contents."),
+    this.screenNotice.append(create("p", "Allow Geo to read approved page controls? You can turn this off anytime."),
       button("Allow for this website"), button("Keep off"));
     const [allow, deny] = this.screenNotice.querySelectorAll("button");
     allow.classList.add("geo-primary");
@@ -442,7 +443,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.announcement.setAttribute("role", "status");
     this.announcement.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
     if (!this.dockMode) footer.append(form);
-    footer.append(this.status, attribution, this.announcement);
+    footer.append(this.status, this.announcement);
     const heading = create("div");
     heading.append(header, this.screenNotice);
     this.panel.append(heading, this.messages, this.guidancePanel, footer);
@@ -470,10 +471,23 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.host.style.setProperty("--geo-resource-offset", `${appearance.dock?.offset ?? 16}px`);
     this.panel.dataset.presentation = this.dockMode ? "dock" : "side";
     this.resources = new GeoResourceCenter((path, signal) => this.request(path, "GET", undefined, signal),
-      question => this.submitCommand(question), () => {});
+      question => this.submitCommand(question), () => {
+        this.dock.element.dataset.resourceOpen = "false";
+        if (this.panel.hidden) this.dock.setConversationOpen(false);
+      });
+    this.resources.element.dataset.preset = appearance.dock?.preset ?? "dark";
+    this.resources.element.style.setProperty("--geo-resource-radius", `${appearance.dock?.radius ?? 24}px`);
     if (this.dockMode) this.dock.configureIdle(appearance, {
       submit: question => this.submitCommand(question),
-      resources: () => { if (!this.resources.element.hidden) this.resources.close(); else { if (!this.panel.hidden) this.toggle(false, true); void this.resources.open(); } },
+      resources: () => {
+        if (!this.resources.element.hidden) this.resources.close();
+        else {
+          if (!this.panel.hidden) this.toggle(false, true);
+          this.dock.element.dataset.resourceOpen = "true";
+          this.dock.setConversationOpen(true);
+          void this.resources.open();
+        }
+      },
       open: () => { if (this.panel.hidden && !this.options.preview) this.toggle(true, true); },
       screen: this.screenButton,
       cancel: () => this.cancel(),
@@ -484,12 +498,13 @@ class GeoAgentWidget implements GeoAgentRuntime {
       this.panel.classList.add("geo-dock-conversation");
       this.panel.setAttribute("role", "region");
       this.dock.attachConversation(this.panel);
+      this.dock.attachConversation(this.resources.element);
       this.input.addEventListener("keydown", event => {
         if (event.key === "Escape" && !this.panel.hidden) { event.preventDefault(); event.stopPropagation(); this.toggle(false); }
       });
       this.dock.setConversationOpen(Boolean(options.preview));
       if (options.preview) this.dock.setIdleBusy(true);
-      root.append(style, this.dock.element, this.resources.element);
+      root.append(style, this.dock.element);
     } else root.append(style, this.panel, this.launcher, this.dock.element, this.resources.element);
     this.renderDock();
     this.panel.classList.add("panel");
@@ -1318,7 +1333,10 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.messages.scrollTop = atBottom ? this.messages.scrollHeight : previousScroll;
   }
 
-  private setStatus(text: string) { if (!this.destroyed) this.status.textContent = text; }
+  private setStatus(text: string) {
+    if (this.destroyed) return;
+    this.status.textContent = text === "Screen access enabled for eligible pages on this website." || text === "Screen access stayed off. You can still ask Geo for directions." ? "" : text;
+  }
   private updateControls() {
     this.submitButton.disabled = Boolean(this.pending) || this.opening;
     this.screenButton.disabled = this.screenBusy || this.opening || (this.restored && this.screen.state === "unavailable" && !this.screen.siteConsent);

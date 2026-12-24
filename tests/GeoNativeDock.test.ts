@@ -37,10 +37,10 @@ describe("native dock conversation", () => {
     const root = mount("both"); // Legacy 'both' is dock-only, never dual UI.
     const dock = root.querySelector<HTMLElement>(".geo-dock")!;
     const panel = dock.querySelector<HTMLElement>(".geo-dock-conversation")!;
-    const composer = dock.querySelector<HTMLInputElement>("input")!;
+    const composer = dock.querySelector<HTMLInputElement>(".geo-dock-command input")!;
     const screenControl = dock.querySelector<HTMLButtonElement>(".screen-access")!;
     expect(root.querySelector(".launcher")).toBeNull();
-    expect(dock.querySelectorAll("input")).toHaveLength(1);
+    expect(dock.querySelectorAll(".geo-dock-command input")).toHaveLength(1);
     expect(dock.querySelectorAll(".geo-mark")).toHaveLength(1);
     expect(panel.hidden).toBe(true);
     expect(screenControl.disabled).toBe(false);
@@ -59,7 +59,7 @@ describe("native dock conversation", () => {
     close.click();
     expect(panel.hidden).toBe(true);
     expect(dock.dataset.conversationOpen).toBe("false");
-    expect(dock.querySelector("input")).toBe(composer);
+    expect(dock.querySelector(".geo-dock-command input")).toBe(composer);
     composer.click();
     expect(panel.hidden).toBe(false);
     expect(panel.textContent).toContain("Open billing");

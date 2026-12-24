@@ -149,7 +149,7 @@ test("Geo command dock opens resources, reads docs, expands natively and keeps o
   const panel = dock.getByRole("region", { name: "Geo Agent" });
   await expect(panel).toBeVisible();
   await expect(panel).toHaveAttribute("data-presentation", "dock");
-  await expect(dock.locator("input")).toHaveCount(1);
+  await expect(dock.locator(".geo-dock-command input")).toHaveCount(1);
   await expect(dock.locator(".geo-mark")).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Explore with Geo Agent" })).toHaveCount(0);
   await expect(dock.getByRole("button", { name: /screen access/i })).toBeVisible();
