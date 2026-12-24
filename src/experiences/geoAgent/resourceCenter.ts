@@ -37,7 +37,7 @@ export const resourceCss = `
 /* A compact single-column list keeps titles legible at dock width. */
 .geo-resource-body{scrollbar-width:none;-ms-overflow-style:none}.geo-resource-body::-webkit-scrollbar{display:none}
 .geo-resource-grid{display:flex;flex-direction:column;gap:6px}
-.geo-resource-grid button{display:flex;flex-direction:row;align-items:center;min-height:46px;padding:11px 14px;border-radius:11px;gap:8px}
+.geo-resource-grid button{display:flex;flex-direction:row;align-items:center;min-height:46px;padding:11px 14px;border-radius:11px;gap:8px;background:transparent}
 .geo-resource-grid button strong{flex:1;min-width:0;line-height:1.4}
 .geo-resource-grid button::after{content:"→";color:var(--resource-muted,var(--muted));font-size:15px}
 .geo-resource-grid button:hover{transform:none;background:color-mix(in srgb,var(--resource-ink,var(--ink)) 12%,transparent)}
