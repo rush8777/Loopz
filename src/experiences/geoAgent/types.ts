@@ -11,6 +11,8 @@ export interface DeliveredGeoAgent {
       name: string; avatarUrl?: string; brandColor: string; theme: "light" | "dark" | "system";
       launcher: "icon" | "label"; launcherLabel: string; position: "bottom-left" | "bottom-right";
       welcome: string; placeholder: string; suggestions: string[];
+      presentation?: "dock" | "side" | "both";
+      dock?: { preset: "dark" | "glass" | "light" | "gradient"; width: number; radius: number; offset: number; showResources: boolean };
     };
     persistence: "page" | "tab";
     theme?: SiteThemeTokens;

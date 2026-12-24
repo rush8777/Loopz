@@ -1,9 +1,9 @@
 import { createGeoMark, setGeoMarkWorking } from "./companion";
 import type { ScreenAccess } from "./screenAccess";
 import type { GeoTaskController } from "./taskController";
-import type { GuidanceStatus } from "./types";
+import type { DeliveredGeoAgent, GuidanceStatus } from "./types";
 
-type DockIcon = "play" | "pointer" | "retry" | "confirm" | "pause" | "pointerOff" | "cancel" | "more" | "expand";
+type DockIcon = "play" | "pointer" | "retry" | "confirm" | "pause" | "pointerOff" | "cancel" | "more" | "expand" | "compass" | "chat" | "send";
 type Controls = [label: string, icon: DockIcon, run: () => void][];
 type DockOptions = {
   controller: GeoTaskController;
@@ -33,6 +33,15 @@ export const taskDockCss = `
 .geo-dock-expanded .guidance{padding:0;border:0;margin:0}.geo-dock-expanded .guidance button{margin:6px 0 0}.geo-dock-expanded .guidance p{margin-bottom:8px}
 .geo-dock-menu{width:min(220px,calc(100vw - 24px));padding:6px}
 .geo-dock-menu button{border:none;background:transparent}.geo-dock-menu button:hover{background:var(--surface)}
+.geo-dock[data-state="idle"]{bottom:max(var(--geo-dock-offset,16px),env(safe-area-inset-bottom));width:min(var(--geo-dock-width,440px),calc(100vw - 24px))}
+.geo-dock[data-state="idle"] .geo-dock-row{min-height:52px;padding:5px 8px;border-radius:var(--geo-dock-radius,24px);gap:8px}
+.geo-dock[data-state="idle"][data-preset="light"]{--dock-bg:#fff;--dock-ink:#172033;--dock-muted:#54647d}
+.geo-dock[data-state="idle"][data-preset="light"] .geo-dock-row{border-color:#d7deea}
+.geo-dock[data-state="idle"][data-preset="glass"] .geo-dock-row{background:#233149cc;backdrop-filter:blur(18px);border-color:#ffffff44}
+.geo-dock[data-state="idle"][data-preset="gradient"] .geo-dock-row{background:linear-gradient(115deg,#253044,#314a79);border-color:#ffffff40}
+.geo-dock-command{flex:1;display:flex;align-items:center;min-width:0;gap:4px}.geo-dock-row .geo-dock-command{border:0;padding:0;background:transparent}.geo-dock-row .geo-dock-command input{background:transparent;color:var(--dock-ink);min-height:36px;padding:4px 2px;flex:1;font-size:13px;outline-offset:0}.geo-dock-row .geo-dock-command input::placeholder{color:var(--dock-muted)}
+.geo-dock-row .geo-dock-command .geo-command-send{background:var(--brand);color:var(--on-brand);width:34px;height:34px}
+.geo-dock[data-state="idle"][data-preset="light"] .geo-dock-row button:not(.geo-command-send):hover{background:#e9eef7;color:#172033}
 .geo-dock[data-state="completed"] .geo-dock-status{color:#a3edc2}
 @media(max-width:480px){.geo-dock{bottom:max(16px,env(safe-area-inset-bottom))}.geo-dock-row{gap:4px}.geo-dock-status{max-width:min(145px,35vw)}.geo-dock-row button{width:34px;height:34px;min-height:34px}.geo-dock-expanded,.geo-dock-menu{max-height:calc(100dvh - 90px)}}
 `;
@@ -40,6 +49,12 @@ export const taskDockCss = `
 export class GeoTaskDock {
   readonly element = document.createElement("div");
   readonly expanded = document.createElement("div");
+  private idle = document.createElement("form");
+  private idleInput = document.createElement("input");
+  private idleSend!: HTMLButtonElement;
+  private idleCancel!: HTMLButtonElement;
+  private idleEnabled = false;
+  private idleBusy = false;
   private status = document.createElement("span");
   private actions = document.createElement("div");
   private prompt = document.createElement("div");
@@ -98,9 +113,55 @@ export class GeoTaskDock {
         event.stopPropagation(); this.setMenuOpen(false); this.syncPrompt(); this.menuToggle.focus();
       }
     });
-    row.append(this.mark, this.status, this.promptToggle, this.actions);
+    this.idle.hidden = true;
+    row.append(this.mark, this.status, this.promptToggle, this.actions, this.idle);
     this.expanded.append(this.prompt);
     this.element.append(this.expanded, this.menu, row);
+  }
+
+  configureIdle(appearance: DeliveredGeoAgent["configuration"]["appearance"], actions: {
+    submit(value: string): Promise<void>; resources(): void; chat(): void; cancel(): void;
+  }) {
+    this.idleEnabled = appearance.presentation !== "side";
+    const config = appearance.dock;
+    this.element.dataset.preset = config?.preset ?? "dark";
+    this.element.style.setProperty("--geo-dock-width", `${config?.width ?? 440}px`);
+    this.element.style.setProperty("--geo-dock-radius", `${config?.radius ?? 24}px`);
+    this.element.style.setProperty("--geo-dock-offset", `${config?.offset ?? 16}px`);
+    this.idle.className = "geo-dock-command";
+    this.idleInput.placeholder = appearance.placeholder === "Ask a question…" ? "What would you like to do?" : appearance.placeholder;
+    this.idleInput.setAttribute("aria-label", "Geo command");
+    this.idleInput.maxLength = 1000;
+    this.idleInput.autocomplete = "off";
+    const resources = this.button("");
+    this.icon(resources, "Explore resources", "compass");
+    resources.hidden = config?.showResources === false;
+    resources.addEventListener("click", actions.resources);
+    const chat = this.button("");
+    this.icon(chat, `Explore with ${appearance.name}`, "chat");
+    chat.addEventListener("click", actions.chat);
+    this.idleSend = this.button("");
+    this.icon(this.idleSend, "Send command", "send");
+    this.idleSend.className = "geo-command-send";
+    this.idleSend.type = "submit";
+    this.idleCancel = this.button("");
+    this.icon(this.idleCancel, "Cancel response", "cancel");
+    this.idleCancel.hidden = true;
+    this.idleCancel.addEventListener("click", actions.cancel);
+    this.idle.append(this.idleInput, resources, chat, this.idleSend, this.idleCancel);
+    this.idle.addEventListener("submit", event => {
+      event.preventDefault();
+      const value = this.idleInput.value.trim();
+      if (!value || this.idleBusy) return;
+      this.idleInput.value = "";
+      void actions.submit(value).catch(() => { this.idleInput.value = value; });
+    });
+  }
+
+  setIdleBusy(busy: boolean) {
+    this.idleBusy = busy;
+    if (this.idleSend) { this.idleSend.disabled = busy; this.idleSend.hidden = busy; this.idleCancel.hidden = !busy; }
+    if (this.element.dataset.state === "idle") { this.currentWorking = busy; this.refreshMark(); }
   }
 
   refreshMark() { setGeoMarkWorking(this.mark, this.currentWorking && !this.element.hidden); }
@@ -118,8 +179,13 @@ export class GeoTaskDock {
 
   render({ controller, screen, prompting, walkthrough, walkthroughPrompt, cancelWalkthrough, requestScreen, revokeScreen, highlighting }: DockOptions) {
     const task = controller.task;
-    this.element.hidden = !controller.active && !walkthrough;
-    if (this.element.hidden) { this.currentWorking = false; this.refreshMark(); this.setMenuOpen(false); this.panelKey = ""; this.promptDismissed = false; this.syncPrompt(); return; }
+    const active = controller.active || !!walkthrough;
+    this.element.hidden = !active && !this.idleEnabled;
+    this.idle.hidden = active || !this.idleEnabled;
+    this.status.hidden = !active;
+    this.actions.hidden = !active;
+    this.element.setAttribute("aria-label", active ? "Geo guidance dock" : "Geo command dock");
+    if (!active) { this.element.dataset.state = "idle"; this.currentWorking = this.idleBusy; this.refreshMark(); this.setMenuOpen(false); this.panelKey = ""; this.promptDismissed = false; this.syncPrompt(); return; }
     const working = controller.working || !!task && highlighting;
     const paused = task?.status === "paused";
     const blocked = task?.status === "blocked";

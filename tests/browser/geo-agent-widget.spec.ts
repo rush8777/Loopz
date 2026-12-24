@@ -31,7 +31,7 @@ test("Geo Agent fits a mobile viewport and keeps its chat controls accessible du
       configuration: {
         schemaVersion: 1, persistence: "page",
         appearance: {
-          name: "Geo Agent", brandColor: "#18181b", theme: "system", launcher: "label",
+          name: "Geo Agent", presentation: "side", brandColor: "#18181b", theme: "system", launcher: "label",
           launcherLabel: "Ask Geo", position: "bottom-right", welcome: "How can I help today?",
           placeholder: "Write a message", suggestions: ["Billing help", "Contact support"],
         },
@@ -108,4 +108,51 @@ test("Geo Agent fits a mobile viewport and keeps its chat controls accessible du
   await expect(section).toHaveCSS("background-color", "rgb(23, 28, 40)");
   await panel.getByRole("button", { name: "Close", exact: true }).click();
   await expect(section).toHaveCSS("display", "none");
+});
+
+test("Geo command dock opens resources, reads docs, sends commands and retains side chat", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const token = `fixture.${Buffer.from(JSON.stringify({ exp: Date.now() / 1000 + 3600 })).toString("base64url")}.fixture`;
+  let question = "";
+  await page.route("**/public/sites/site/geo-agent/geo/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/session")) return route.fulfill({ json: { token, verified: false } });
+    if (path.endsWith("/resources")) return route.fulfill({ json: { skills: [{ id: "skill", name: "Create invoice", description: "Create a new invoice", mode: "guide" }], documents: [{ id: "doc", title: "Billing docs", url: null }] } });
+    if (path.endsWith("/resources/doc")) return route.fulfill({ json: { id: "doc", title: "Billing docs", url: null, sections: [{ heading: "Create", content: "Open billing." }], truncated: false } });
+    if (path.endsWith("/conversations")) return route.fulfill({ json: { conversationId: "conversation" } });
+    if (path.endsWith("/messages")) {
+      question = route.request().postDataJSON().question;
+      return route.fulfill({ contentType: "application/x-ndjson", body: JSON.stringify({ type: "complete", result: { schemaVersion: 1, messageId: "reply", message: "Open billing.", citations: [] } }) });
+    }
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/tests/browser/fixture.html");
+  await page.evaluate(async () => {
+    const url = "/src/experiences/geoAgent/widget.ts";
+    const { mountGeoAgent } = await import(url);
+    mountGeoAgent({ id: "geo", versionId: "version", configuration: { schemaVersion: 1, persistence: "page", appearance: { name: "Geo Agent", brandColor: "#2563eb", theme: "light", launcher: "icon", launcherLabel: "Ask Geo", position: "bottom-right", welcome: "Explore", placeholder: "Ask a question…", suggestions: [], presentation: "dock" } } }, { apiBase: location.origin, siteId: "site", ownerKey: "visitor", onUnavailable() {} });
+  });
+  const dock = page.getByRole("region", { name: "Geo command dock" });
+  await expect(dock).toBeVisible();
+  const bounds = (await dock.boundingBox())!;
+  expect(Math.abs(bounds.x + bounds.width / 2 - 195)).toBeLessThan(2);
+  await dock.getByRole("button", { name: "Explore resources" }).click();
+  const resources = page.getByRole("region", { name: "Geo resource center" });
+  await expect(resources.getByRole("button", { name: /Create invoice/ })).toBeVisible();
+  await resources.getByRole("button", { name: "Docs", exact: true }).click();
+  await expect(resources.getByRole("button", { name: /Create invoice/ })).toHaveCount(0);
+  await resources.getByRole("button", { name: /Billing docs/ }).click();
+  await expect(resources.getByText("Open billing.")).toBeVisible();
+  await resources.getByRole("button", { name: "Guide me" }).click();
+  await expect.poll(() => question).toBe("Guide me using the documentation: Billing docs");
+  const panel = page.getByRole("dialog", { name: "Geo Agent" });
+  await expect(panel).toBeVisible();
+  await expect(panel).toHaveAttribute("data-presentation", "floating");
+  await dock.getByRole("button", { name: "Explore with Geo Agent" }).click();
+  await expect(panel).toHaveAttribute("data-presentation", "side");
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await dock.getByRole("textbox", { name: "Geo command" }).fill("Where are invoices?");
+  await dock.getByRole("textbox", { name: "Geo command" }).press("Enter");
+  await expect.poll(() => question).toBe("Where are invoices?");
 });

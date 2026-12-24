@@ -1,5 +1,5 @@
-import { o as onsiteDocumentFromBuilder, l as listBlocks, c as cloneOnsite, s as sourceContext, M as aiDocumentContext, w as findBlock, k as findCell, I as removeCell, D as duplicateCell, v as validateOnsiteDocument, e as applySourceMarkup, m as onsiteId, b as applyOnsiteDocument, N as duplicateDocument, g as parentCell, R as createOnsiteDocument, a as sanitizeRichText, r as createBlock, q as emptyCell, C as insertAdjacentCell } from "./SurveyEditing-Cc5-sYRn.js";
-import { J as getGuideStepPattern, D as guideStepRequiresTarget, K as guideStepConfigurationErrors } from "./module-DTWJpQTT.js";
+import { o as onsiteDocumentFromBuilder, l as listBlocks, c as cloneOnsite, s as sourceContext, M as aiDocumentContext, w as findBlock, k as findCell, I as removeCell, D as duplicateCell, v as validateOnsiteDocument, e as applySourceMarkup, m as onsiteId, b as applyOnsiteDocument, N as duplicateDocument, g as parentCell, R as createOnsiteDocument, a as sanitizeRichText, r as createBlock, q as emptyCell, C as insertAdjacentCell } from "./SurveyEditing-B9HTDITM.js";
+import { J as getGuideStepPattern, D as guideStepRequiresTarget, K as guideStepConfigurationErrors } from "./module-ic2Q8O3A.js";
 const BLOCK_PATCH_KEYS = /* @__PURE__ */ new Set(["align", "fontSize", "weight", "lineHeight", "color", "label", "variant", "background", "width", "paddingX", "paddingY", "radius", "alt", "fit", "size", "thickness", "icon"]);
 const CELL_PATCH_KEYS = /* @__PURE__ */ new Set(["direction", "sizing", "align", "justify", "gap", "padding", "responsiveStack", "style"]);
 const plainText = (value) => sanitizeRichText(value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]));
@@ -262,4 +262,4 @@ export {
   editorAiContext as e,
   guideAiContext as g
 };
-//# sourceMappingURL=AiEditing-DnRM8wh9.js.map
+//# sourceMappingURL=AiEditing-BxlIbuz2.js.map

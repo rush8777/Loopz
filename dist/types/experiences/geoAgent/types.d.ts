@@ -18,6 +18,14 @@ export interface DeliveredGeoAgent {
             welcome: string;
             placeholder: string;
             suggestions: string[];
+            presentation?: "dock" | "side" | "both";
+            dock?: {
+                preset: "dark" | "glass" | "light" | "gradient";
+                width: number;
+                radius: number;
+                offset: number;
+                showResources: boolean;
+            };
         };
         persistence: "page" | "tab";
         theme?: SiteThemeTokens;

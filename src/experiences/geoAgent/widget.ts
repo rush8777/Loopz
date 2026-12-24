@@ -1,4 +1,5 @@
 import { companionCss, createGeoMark, setGeoMarkWorking } from "./companion";
+import { GeoResourceCenter, resourceCss } from "./resourceCenter";
 import { GeoTaskDock, taskDockCss } from "./taskDock";
 import { GeoTaskController } from "./taskController";
 import { GeoRequestError, tokenPayload, usable, type StoredSession } from "./session";
@@ -15,6 +16,7 @@ interface Turn { requestId: string; question: string; answer?: Answer; partial?:
 const styles = `
 ${companionCss}
 ${taskDockCss}
+${resourceCss}
 
 :host{all:initial;position:fixed;bottom:max(16px,env(safe-area-inset-bottom));right:16px;display:grid;justify-items:end;pointer-events:none;z-index:2147481000;color-scheme:light;font:14px/1.45 system-ui,sans-serif;--bg:#fff;--ink:#18181b;--muted:#55555f;--border:#e4e4e7;--surface:#f4f4f5;color:var(--ink)}
 :host([data-movcues-themed]){--bg:var(--movcues-bg);--ink:var(--movcues-fg);--muted:var(--movcues-muted);--border:var(--movcues-border);--surface:var(--movcues-surface);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body)}
@@ -38,6 +40,9 @@ svg{display:block;flex:none}
 .launcher[aria-expanded="true"]{opacity:0;visibility:hidden;transform:translateY(6px) scale(.96);pointer-events:none}
 section{position:relative;width:min(344px,calc(100vw - 32px));height:min(492px,calc(100vh - 32px));height:min(492px,calc(100dvh - 16px - max(16px,env(safe-area-inset-bottom))));display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;overflow:visible;background:var(--bg);border:1px solid var(--border);border-radius:var(--movcues-theme-radius,20px);box-shadow:var(--movcues-theme-shadow,0 12px 34px #11182724);transform-origin:bottom right}
 :host([data-side="bottom-left"]) section{transform-origin:bottom left}
+section[data-presentation="floating"]{position:fixed;left:50%;bottom:calc(max(var(--geo-resource-offset,16px),env(safe-area-inset-bottom)) + 64px);transform:translateX(-50%);width:min(500px,calc(100vw - 24px));height:min(430px,calc(100dvh - 112px - var(--geo-resource-offset,16px)));transform-origin:bottom center}
+:host([data-dock="true"]) .launcher{margin-bottom:calc(var(--geo-resource-offset,16px) + 48px)}
+:host([data-dock="true"]) section[data-presentation="side"]{margin-bottom:calc(var(--geo-resource-offset,16px) + 48px);height:min(492px,calc(100dvh - 112px - var(--geo-resource-offset,16px)))}
 section[hidden]{display:none;opacity:0;transform:translateY(8px) scale(.98);pointer-events:none}
 section[hidden]:not(.preview){transition:none}
 header{display:flex;align-items:center;gap:8px;padding:12px 12px 6px 16px}.geo-header-mark{width:38px;height:38px}.header-title{flex:1;min-width:0}.header-title h2{font-size:16px}.header-title small{display:block;font-size:11px;color:var(--muted)}
@@ -82,6 +87,7 @@ input:focus-visible{outline-offset:-2px}
 @media(prefers-reduced-motion:no-preference){
   section:not(.preview){transition:opacity 180ms ease,transform 180ms ease;transition:opacity 180ms ease,transform 180ms ease,display 180ms allow-discrete}
   @starting-style{section:not([hidden],.preview){opacity:0;transform:translateY(8px) scale(.98)}}
+  section[data-presentation="floating"]:not(.preview){transition:opacity 180ms ease}
   button{transition:background-color 140ms ease,opacity 140ms ease,transform 140ms ease}
   form{transition:border-color 140ms ease}
   .launcher{transition:opacity 180ms ease,transform 180ms ease}
@@ -209,6 +215,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private messages = create("div", undefined, "messages");
   private status = create("p", "", "status");
   private dock = new GeoTaskDock(setButtonIcon, button);
+  private resources!: GeoResourceCenter;
   private guidancePanel = create("div", undefined, "guidance");
   private guidance: GuidanceStatus = { state: "idle" };
   private conflict?: GuideRecommendationAction;
@@ -307,7 +314,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     if (launcherText) this.launcher.append(create("span", launcherText, "launcher-label"));
     this.setLauncherExpanded(Boolean(options.preview));
     this.launcher.setAttribute("aria-controls", "geo-agent-panel");
-    this.launcher.addEventListener("click", () => this.toggle(this.panel.hidden));
+    this.launcher.addEventListener("click", () => { this.panel.dataset.presentation = "side"; this.toggle(this.panel.hidden); });
     this.panel.id = "geo-agent-panel";
     this.panel.hidden = !options.preview;
     this.panel.inert = this.panel.hidden;
@@ -418,7 +425,18 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.render();
     document.addEventListener("visibilitychange", () => { this.dock.refreshMark(); this.updateControls(); }, { signal: this.lifecycle.signal });
     if (options.guidance) this.guidanceChanged(options.guidance.status(), false);
-    root.append(style, this.panel, this.launcher, this.dock.element);
+    this.host.dataset.dock = String(appearance.presentation !== "side");
+    this.host.style.setProperty("--geo-resource-offset", `${appearance.dock?.offset ?? 16}px`);
+    this.panel.dataset.presentation = "side";
+    this.resources = new GeoResourceCenter((path, signal) => this.request(path, "GET", undefined, signal),
+      question => this.submitCommand(question), () => {});
+    this.dock.configureIdle(appearance, {
+      submit: question => this.submitCommand(question),
+      resources: () => { if (!this.resources.element.hidden) this.resources.close(); else { if (!this.panel.hidden) this.toggle(false, true); void this.resources.open(); } },
+      chat: () => { this.resources.close(); const wasSide = !this.panel.hidden && this.panel.dataset.presentation === "side"; this.panel.dataset.presentation = "side"; this.toggle(!wasSide); },
+      cancel: () => this.cancel(),
+    });
+    root.append(style, this.panel, this.launcher, this.dock.element, this.resources.element);
     this.renderDock();
     this.panel.classList.add("panel");
     mountThemePresentation(this.panel, root, theme?.presentations?.geo_agent);
@@ -512,6 +530,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   hasAdaptiveTask() { return Boolean(this.tasks.task); }
 
   screenRouteChanged() {
+    this.resources?.close();
     if (this.tasks.task && (this.tasks.taskRoute === location.href || this.tasks.taskArrival === location.href)) return;
     this.tasks.suspend();
     this.endHighlight(false);
@@ -577,7 +596,18 @@ class GeoAgentWidget implements GeoAgentRuntime {
     }
   }
 
+  private async submitCommand(question: string) {
+    if (this.destroyed || this.pending || this.opening || this.tasks.active) throw new Error("Geo is busy");
+    this.resources.close();
+    this.panel.dataset.presentation = "floating";
+    if (!this.restored) await this.restore();
+    if (this.destroyed || !this.restored) { if (!this.destroyed) this.toggle(true, true); throw new Error("Could not connect"); }
+    this.toggle(true, true);
+    await this.send(question.slice(0, 1000));
+  }
+
   private toggle(open: boolean, automatic = false) {
+    if (open) this.resources?.close();
     if (!automatic) this.collapsedForHighlight = false;
     this.launcher.getAnimations().forEach(animation => animation.cancel());
     this.launcher.querySelector(".launcher-label")?.getAnimations().forEach(animation => animation.cancel());
@@ -931,7 +961,9 @@ class GeoAgentWidget implements GeoAgentRuntime {
     if (this.destroyed || this.options.preview) return;
     const walkthrough = guidanceLive(this.guidance.state);
     const active = this.tasks.active || walkthrough;
-    this.launcher.hidden = active;
+    const mode = this.delivery.configuration.appearance.presentation ?? "dock";
+    this.launcher.hidden = active || mode === "dock";
+    if (active) this.resources?.close();
     if (active && !this.panel.hidden) this.toggle(false, true);
     if (walkthrough && (this.guidance.state === "navigate" || this.conflict)) {
       this.dock.expanded.append(this.guidancePanel);
@@ -1212,6 +1244,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private setStatus(text: string) { if (!this.destroyed) this.status.textContent = text; }
   private updateControls() {
     this.submitButton.disabled = Boolean(this.pending) || this.opening;
+    this.dock.setIdleBusy(this.submitButton.disabled);
     setGeoMarkWorking(this.headerMark, Boolean(this.pending || this.opening) && !this.panel.hidden);
     this.newButton.disabled = this.submitButton.disabled || guidanceLive(this.guidance.state) || !!this.tasks.task;
     this.cancelButton.hidden = !this.pending;

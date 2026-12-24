@@ -110,6 +110,170 @@
 .geo-mark img{opacity:0}.geo-mark[data-loaded] img{opacity:1}.geo-mark[data-loaded] .geo-mark-fallback{visibility:hidden}
 .geo-mark-fallback{display:grid;place-items:center;width:70%;height:70%;border-radius:50%;background:var(--brand);color:var(--on-brand);font-size:13px;font-weight:700}.geo-mark-fallback::before{content:"G"}
 `;
+  const node = (tag, text = "", cls = "") => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    el.className = cls;
+    return el;
+  };
+  const button$1 = (text, fn, cls = "") => {
+    const el = node("button", text, cls);
+    el.type = "button";
+    el.addEventListener("click", fn);
+    return el;
+  };
+  const resourceCss = `
+.geo-resources{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(max(var(--geo-resource-offset,16px),env(safe-area-inset-bottom)) + 64px);width:min(660px,calc(100vw - 24px));max-height:min(520px,calc(100dvh - 112px - var(--geo-resource-offset,16px)));display:flex;flex-direction:column;gap:12px;pointer-events:auto;background:var(--bg);color:var(--ink);border:1px solid var(--border);border-radius:22px;padding:18px;box-shadow:0 16px 60px #172e5933;z-index:3}
+.geo-resource-heading{display:flex;align-items:center;gap:10px}.geo-resource-heading .geo-mark{width:34px;height:34px}.geo-resource-heading h2{flex:1;font-size:19px;letter-spacing:-.025em}.geo-resource-heading button{min-width:32px;border-radius:10px}
+.geo-resource-tools{display:flex;gap:8px;flex-wrap:wrap}.geo-resource-tools input{flex:1 1 130px;border:1px solid var(--border);padding:7px 12px;border-radius:10px}.geo-resource-tabs{display:flex;gap:3px;align-items:center}.geo-resource-tabs button{font-size:12px;border:0;background:var(--surface);padding:6px 10px}
+.geo-resource-body{overflow:auto;min-height:0;overscroll-behavior:contain}.geo-resource-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.geo-resource-grid button{display:flex;flex-direction:column;align-items:start;gap:6px;text-align:start;min-height:119px;border-radius:14px;padding:12px;background:var(--surface);border:1px solid var(--border);color:var(--ink)}.geo-resource-grid button:hover{border-color:var(--brand)}.geo-resource-grid strong{font-size:13px;overflow-wrap:anywhere}.geo-resource-grid small{font-size:11px;color:var(--muted)}.geo-resource-kind{font-size:10px;font-weight:650;color:var(--brand);text-transform:uppercase;letter-spacing:.03em}
+.geo-resource-article{display:grid;gap:12px}.geo-resource-article h3{font-size:16px;margin:0}.geo-resource-article p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.65}.geo-resource-article-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.geo-resource-article-bar strong{flex:1}.geo-resource-article-bar button{background:var(--brand);color:var(--on-brand);border:0;font-weight:600}.geo-resource-article a{font-size:12px;color:var(--brand)}
+@media(max-width:560px){.geo-resource-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.geo-resources{padding:12px}}@media(max-width:340px){.geo-resource-grid{grid-template-columns:1fr}}
+`;
+  class GeoResourceCenter {
+    constructor(request, submit, onClose) {
+      this.request = request;
+      this.submit = submit;
+      this.onClose = onClose;
+      this.element = node("div", "", "geo-resources");
+      this.body = node("div", "", "geo-resource-body");
+      this.tools = node("div", "", "geo-resource-tools");
+      this.search = node("input");
+      this.title = node("h2", "Explore Geo");
+      this.back = button$1("Back", () => this.showCatalog());
+      this.catalog = { skills: [], documents: [] };
+      this.filter = "all";
+      this.route = "";
+      this.element.hidden = true;
+      this.element.setAttribute("role", "region");
+      this.element.setAttribute("aria-label", "Geo resource center");
+      const heading = node("div", "", "geo-resource-heading");
+      heading.append(createGeoMark(), this.title, this.back, button$1("Close", () => this.close()));
+      this.search.placeholder = "Search skills and docs";
+      this.search.setAttribute("aria-label", "Search resources");
+      this.search.addEventListener("input", () => this.renderGrid());
+      const tabs = node("div", "", "geo-resource-tabs");
+      for (const [key, label] of [["all", "All"], ["skills", "Skills"], ["documents", "Docs"]]) {
+        const tab = button$1(label, () => {
+          this.filter = key;
+          this.renderGrid();
+        });
+        tab.dataset.filter = key;
+        tabs.append(tab);
+      }
+      this.tools.append(this.search, tabs);
+      this.element.append(heading, this.tools, this.body);
+      this.element.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          this.close();
+        }
+      });
+    }
+    async open() {
+      var _a;
+      (_a = this.controller) == null ? void 0 : _a.abort();
+      const controller = this.controller = new AbortController();
+      this.route = location.href;
+      this.element.hidden = false;
+      this.tools.hidden = false;
+      this.back.hidden = true;
+      this.title.textContent = "Explore Geo";
+      this.body.replaceChildren(node("p", "Loading resources…"));
+      this.search.focus();
+      try {
+        const catalog = await (await this.request("/resources", controller.signal)).json();
+        if (controller.signal.aborted || this.route !== location.href) return;
+        this.catalog = catalog;
+        this.renderGrid();
+      } catch {
+        if (!controller.signal.aborted) this.body.replaceChildren(node("p", "Couldn’t load resources."), button$1("Retry", () => void this.open()));
+      }
+    }
+    close() {
+      var _a;
+      (_a = this.controller) == null ? void 0 : _a.abort();
+      if (!this.element.hidden) {
+        this.element.hidden = true;
+        this.onClose();
+      }
+    }
+    showCatalog() {
+      var _a;
+      (_a = this.controller) == null ? void 0 : _a.abort();
+      this.title.textContent = "Explore Geo";
+      this.tools.hidden = false;
+      this.back.hidden = true;
+      this.renderGrid();
+      this.search.focus();
+    }
+    renderGrid() {
+      for (const tab of this.tools.querySelectorAll("button")) tab.setAttribute("aria-pressed", String(tab.dataset.filter === this.filter));
+      const term = this.search.value.trim().toLowerCase();
+      const grid = node("div", "", "geo-resource-grid");
+      const card = (kind, title, description, action) => {
+        if (!(title + " " + description).toLowerCase().includes(term)) return;
+        const el = button$1("", action);
+        el.append(node("span", kind, "geo-resource-kind"), node("strong", title), node("small", description));
+        grid.append(el);
+      };
+      if (this.filter !== "documents") for (const skill of this.catalog.skills) card(skill.mode === "execute" ? "Action" : "Skill", skill.name, skill.description, () => {
+        this.close();
+        void this.submit((skill.mode === "execute" ? "Do this for me: " : "Guide me through: ") + skill.name).catch(() => {
+        });
+      });
+      if (this.filter !== "skills") for (const doc of this.catalog.documents) card("Document", doc.title, "Read article", () => void this.article(doc));
+      this.body.replaceChildren(grid.childElementCount ? grid : node("p", "No matching resources."));
+    }
+    async article(doc) {
+      var _a;
+      (_a = this.controller) == null ? void 0 : _a.abort();
+      const controller = this.controller = new AbortController();
+      this.tools.hidden = true;
+      this.back.hidden = false;
+      this.title.textContent = doc.title;
+      this.body.replaceChildren(node("p", "Loading article…"));
+      this.back.focus();
+      try {
+        const article = await (await this.request("/resources/" + encodeURIComponent(doc.id), controller.signal)).json();
+        if (controller.signal.aborted || this.route !== location.href) return;
+        const content = node("div", "", "geo-resource-article");
+        const bar = node("div", "", "geo-resource-article-bar");
+        bar.append(node("strong", "Documentation"), button$1("Guide me", () => {
+          this.close();
+          void this.submit("Guide me using the documentation: " + article.title).catch(() => {
+          });
+        }));
+        content.append(bar);
+        let heading = "";
+        for (const section of article.sections) {
+          if (section.heading && section.heading !== heading) {
+            heading = section.heading;
+            content.append(node("h3", heading));
+          }
+          content.append(node("p", section.content));
+        }
+        if (article.truncated) content.append(node("p", "This preview is limited. Open the original article for the full content."));
+        if (article.url) {
+          try {
+            const url = new URL(article.url);
+            if (["https:", "http:"].includes(url.protocol) && !url.username && !url.password) {
+              const link = node("a", "Open original article");
+              link.href = url.href;
+              link.target = "_blank";
+              link.rel = "noopener noreferrer";
+              content.append(link);
+            }
+          } catch {
+          }
+        }
+        this.body.replaceChildren(content);
+        this.body.scrollTop = 0;
+      } catch {
+        if (!controller.signal.aborted) this.body.replaceChildren(node("p", "Couldn’t load this article."), button$1("Retry", () => void this.article(doc)));
+      }
+    }
+  }
   const taskDockCss = `
 .geo-dock{position:fixed;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);pointer-events:none;z-index:2;font:13px/1.35 system-ui,sans-serif;--dock-bg:#253044;--dock-ink:#f5f7fc;--dock-muted:#c7d0df}
 .geo-dock[hidden]{display:none}
@@ -126,6 +290,15 @@
 .geo-dock-expanded .guidance{padding:0;border:0;margin:0}.geo-dock-expanded .guidance button{margin:6px 0 0}.geo-dock-expanded .guidance p{margin-bottom:8px}
 .geo-dock-menu{width:min(220px,calc(100vw - 24px));padding:6px}
 .geo-dock-menu button{border:none;background:transparent}.geo-dock-menu button:hover{background:var(--surface)}
+.geo-dock[data-state="idle"]{bottom:max(var(--geo-dock-offset,16px),env(safe-area-inset-bottom));width:min(var(--geo-dock-width,440px),calc(100vw - 24px))}
+.geo-dock[data-state="idle"] .geo-dock-row{min-height:52px;padding:5px 8px;border-radius:var(--geo-dock-radius,24px);gap:8px}
+.geo-dock[data-state="idle"][data-preset="light"]{--dock-bg:#fff;--dock-ink:#172033;--dock-muted:#54647d}
+.geo-dock[data-state="idle"][data-preset="light"] .geo-dock-row{border-color:#d7deea}
+.geo-dock[data-state="idle"][data-preset="glass"] .geo-dock-row{background:#233149cc;backdrop-filter:blur(18px);border-color:#ffffff44}
+.geo-dock[data-state="idle"][data-preset="gradient"] .geo-dock-row{background:linear-gradient(115deg,#253044,#314a79);border-color:#ffffff40}
+.geo-dock-command{flex:1;display:flex;align-items:center;min-width:0;gap:4px}.geo-dock-row .geo-dock-command{border:0;padding:0;background:transparent}.geo-dock-row .geo-dock-command input{background:transparent;color:var(--dock-ink);min-height:36px;padding:4px 2px;flex:1;font-size:13px;outline-offset:0}.geo-dock-row .geo-dock-command input::placeholder{color:var(--dock-muted)}
+.geo-dock-row .geo-dock-command .geo-command-send{background:var(--brand);color:var(--on-brand);width:34px;height:34px}
+.geo-dock[data-state="idle"][data-preset="light"] .geo-dock-row button:not(.geo-command-send):hover{background:#e9eef7;color:#172033}
 .geo-dock[data-state="completed"] .geo-dock-status{color:#a3edc2}
 @media(max-width:480px){.geo-dock{bottom:max(16px,env(safe-area-inset-bottom))}.geo-dock-row{gap:4px}.geo-dock-status{max-width:min(145px,35vw)}.geo-dock-row button{width:34px;height:34px;min-height:34px}.geo-dock-expanded,.geo-dock-menu{max-height:calc(100dvh - 90px)}}
 `;
@@ -135,6 +308,10 @@
       this.button = button2;
       this.element = document.createElement("div");
       this.expanded = document.createElement("div");
+      this.idle = document.createElement("form");
+      this.idleInput = document.createElement("input");
+      this.idleEnabled = false;
+      this.idleBusy = false;
       this.status = document.createElement("span");
       this.actions = document.createElement("div");
       this.prompt = document.createElement("div");
@@ -189,9 +366,60 @@
           this.menuToggle.focus();
         }
       });
-      row.append(this.mark, this.status, this.promptToggle, this.actions);
+      this.idle.hidden = true;
+      row.append(this.mark, this.status, this.promptToggle, this.actions, this.idle);
       this.expanded.append(this.prompt);
       this.element.append(this.expanded, this.menu, row);
+    }
+    configureIdle(appearance, actions) {
+      this.idleEnabled = appearance.presentation !== "side";
+      const config = appearance.dock;
+      this.element.dataset.preset = (config == null ? void 0 : config.preset) ?? "dark";
+      this.element.style.setProperty("--geo-dock-width", `${(config == null ? void 0 : config.width) ?? 440}px`);
+      this.element.style.setProperty("--geo-dock-radius", `${(config == null ? void 0 : config.radius) ?? 24}px`);
+      this.element.style.setProperty("--geo-dock-offset", `${(config == null ? void 0 : config.offset) ?? 16}px`);
+      this.idle.className = "geo-dock-command";
+      this.idleInput.placeholder = appearance.placeholder === "Ask a question…" ? "What would you like to do?" : appearance.placeholder;
+      this.idleInput.setAttribute("aria-label", "Geo command");
+      this.idleInput.maxLength = 1e3;
+      this.idleInput.autocomplete = "off";
+      const resources = this.button("");
+      this.icon(resources, "Explore resources", "compass");
+      resources.hidden = (config == null ? void 0 : config.showResources) === false;
+      resources.addEventListener("click", actions.resources);
+      const chat = this.button("");
+      this.icon(chat, `Explore with ${appearance.name}`, "chat");
+      chat.addEventListener("click", actions.chat);
+      this.idleSend = this.button("");
+      this.icon(this.idleSend, "Send command", "send");
+      this.idleSend.className = "geo-command-send";
+      this.idleSend.type = "submit";
+      this.idleCancel = this.button("");
+      this.icon(this.idleCancel, "Cancel response", "cancel");
+      this.idleCancel.hidden = true;
+      this.idleCancel.addEventListener("click", actions.cancel);
+      this.idle.append(this.idleInput, resources, chat, this.idleSend, this.idleCancel);
+      this.idle.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const value = this.idleInput.value.trim();
+        if (!value || this.idleBusy) return;
+        this.idleInput.value = "";
+        void actions.submit(value).catch(() => {
+          this.idleInput.value = value;
+        });
+      });
+    }
+    setIdleBusy(busy) {
+      this.idleBusy = busy;
+      if (this.idleSend) {
+        this.idleSend.disabled = busy;
+        this.idleSend.hidden = busy;
+        this.idleCancel.hidden = !busy;
+      }
+      if (this.element.dataset.state === "idle") {
+        this.currentWorking = busy;
+        this.refreshMark();
+      }
     }
     refreshMark() {
       setGeoMarkWorking(this.mark, this.currentWorking && !this.element.hidden);
@@ -207,9 +435,15 @@
     }
     render({ controller, screen, prompting, walkthrough, walkthroughPrompt, cancelWalkthrough, requestScreen, revokeScreen, highlighting }) {
       const task = controller.task;
-      this.element.hidden = !controller.active && !walkthrough;
-      if (this.element.hidden) {
-        this.currentWorking = false;
+      const active = controller.active || !!walkthrough;
+      this.element.hidden = !active && !this.idleEnabled;
+      this.idle.hidden = active || !this.idleEnabled;
+      this.status.hidden = !active;
+      this.actions.hidden = !active;
+      this.element.setAttribute("aria-label", active ? "Geo guidance dock" : "Geo command dock");
+      if (!active) {
+        this.element.dataset.state = "idle";
+        this.currentWorking = this.idleBusy;
         this.refreshMark();
         this.setMenuOpen(false);
         this.panelKey = "";
@@ -387,7 +621,7 @@
       let quiet = 0;
       let changed = !(check == null ? void 0 : check());
       const overlay = "[data-movcues-geo-agent],[data-movcues-target-highlight],[data-movcues-guidance-instruction],[data-movcues-experience-root]";
-      const relevant = (node) => !(node instanceof Element && node.closest(overlay));
+      const relevant = (node2) => !(node2 instanceof Element && node2.closest(overlay));
       const finish = (success) => {
         observer.disconnect();
         cancelAnimationFrame(frame);
@@ -1468,6 +1702,7 @@
   const styles = `
 ${companionCss}
 ${taskDockCss}
+${resourceCss}
 
 :host{all:initial;position:fixed;bottom:max(16px,env(safe-area-inset-bottom));right:16px;display:grid;justify-items:end;pointer-events:none;z-index:2147481000;color-scheme:light;font:14px/1.45 system-ui,sans-serif;--bg:#fff;--ink:#18181b;--muted:#55555f;--border:#e4e4e7;--surface:#f4f4f5;color:var(--ink)}
 :host([data-movcues-themed]){--bg:var(--movcues-bg);--ink:var(--movcues-fg);--muted:var(--movcues-muted);--border:var(--movcues-border);--surface:var(--movcues-surface);font:var(--movcues-font-body-weight) var(--movcues-font-body-size)/var(--movcues-font-body-line-height) var(--movcues-font-body)}
@@ -1491,6 +1726,9 @@ svg{display:block;flex:none}
 .launcher[aria-expanded="true"]{opacity:0;visibility:hidden;transform:translateY(6px) scale(.96);pointer-events:none}
 section{position:relative;width:min(344px,calc(100vw - 32px));height:min(492px,calc(100vh - 32px));height:min(492px,calc(100dvh - 16px - max(16px,env(safe-area-inset-bottom))));display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;overflow:visible;background:var(--bg);border:1px solid var(--border);border-radius:var(--movcues-theme-radius,20px);box-shadow:var(--movcues-theme-shadow,0 12px 34px #11182724);transform-origin:bottom right}
 :host([data-side="bottom-left"]) section{transform-origin:bottom left}
+section[data-presentation="floating"]{position:fixed;left:50%;bottom:calc(max(var(--geo-resource-offset,16px),env(safe-area-inset-bottom)) + 64px);transform:translateX(-50%);width:min(500px,calc(100vw - 24px));height:min(430px,calc(100dvh - 112px - var(--geo-resource-offset,16px)));transform-origin:bottom center}
+:host([data-dock="true"]) .launcher{margin-bottom:calc(var(--geo-resource-offset,16px) + 48px)}
+:host([data-dock="true"]) section[data-presentation="side"]{margin-bottom:calc(var(--geo-resource-offset,16px) + 48px);height:min(492px,calc(100dvh - 112px - var(--geo-resource-offset,16px)))}
 section[hidden]{display:none;opacity:0;transform:translateY(8px) scale(.98);pointer-events:none}
 section[hidden]:not(.preview){transition:none}
 header{display:flex;align-items:center;gap:8px;padding:12px 12px 6px 16px}.geo-header-mark{width:38px;height:38px}.header-title{flex:1;min-width:0}.header-title h2{font-size:16px}.header-title small{display:block;font-size:11px;color:var(--muted)}
@@ -1535,6 +1773,7 @@ input:focus-visible{outline-offset:-2px}
 @media(prefers-reduced-motion:no-preference){
   section:not(.preview){transition:opacity 180ms ease,transform 180ms ease;transition:opacity 180ms ease,transform 180ms ease,display 180ms allow-discrete}
   @starting-style{section:not([hidden],.preview){opacity:0;transform:translateY(8px) scale(.98)}}
+  section[data-presentation="floating"]:not(.preview){transition:opacity 180ms ease}
   button{transition:background-color 140ms ease,opacity 140ms ease,transform 140ms ease}
   form{transition:border-color 140ms ease}
   .launcher{transition:opacity 180ms ease,transform 180ms ease}
@@ -1653,7 +1892,7 @@ input:focus-visible{outline-offset:-2px}
   }
   class GeoAgentWidget {
     constructor(delivery, options) {
-      var _a, _b;
+      var _a, _b, _c;
       this.delivery = delivery;
       this.options = options;
       this.host = create("div");
@@ -1761,7 +2000,10 @@ input:focus-visible{outline-offset:-2px}
       if (launcherText) this.launcher.append(create("span", launcherText, "launcher-label"));
       this.setLauncherExpanded(Boolean(options.preview));
       this.launcher.setAttribute("aria-controls", "geo-agent-panel");
-      this.launcher.addEventListener("click", () => this.toggle(this.panel.hidden));
+      this.launcher.addEventListener("click", () => {
+        this.panel.dataset.presentation = "side";
+        this.toggle(this.panel.hidden);
+      });
       this.panel.id = "geo-agent-panel";
       this.panel.hidden = !options.preview;
       this.panel.inert = this.panel.hidden;
@@ -1892,10 +2134,36 @@ input:focus-visible{outline-offset:-2px}
         this.updateControls();
       }, { signal: this.lifecycle.signal });
       if (options.guidance) this.guidanceChanged(options.guidance.status(), false);
-      root.append(style, this.panel, this.launcher, this.dock.element);
+      this.host.dataset.dock = String(appearance.presentation !== "side");
+      this.host.style.setProperty("--geo-resource-offset", `${((_b = appearance.dock) == null ? void 0 : _b.offset) ?? 16}px`);
+      this.panel.dataset.presentation = "side";
+      this.resources = new GeoResourceCenter(
+        (path, signal) => this.request(path, "GET", void 0, signal),
+        (question) => this.submitCommand(question),
+        () => {
+        }
+      );
+      this.dock.configureIdle(appearance, {
+        submit: (question) => this.submitCommand(question),
+        resources: () => {
+          if (!this.resources.element.hidden) this.resources.close();
+          else {
+            if (!this.panel.hidden) this.toggle(false, true);
+            void this.resources.open();
+          }
+        },
+        chat: () => {
+          this.resources.close();
+          const wasSide = !this.panel.hidden && this.panel.dataset.presentation === "side";
+          this.panel.dataset.presentation = "side";
+          this.toggle(!wasSide);
+        },
+        cancel: () => this.cancel()
+      });
+      root.append(style, this.panel, this.launcher, this.dock.element, this.resources.element);
       this.renderDock();
       this.panel.classList.add("panel");
-      mountThemePresentation(this.panel, root, (_b = theme == null ? void 0 : theme.presentations) == null ? void 0 : _b.geo_agent);
+      mountThemePresentation(this.panel, root, (_c = theme == null ? void 0 : theme.presentations) == null ? void 0 : _c.geo_agent);
       if (this.panel.classList.contains("movcues-widget")) this.launcher.classList.add("movcues-widget");
       (document.body ?? document.documentElement).append(this.host);
       if (this.tasks.task && !options.preview) void this.tasks.updateTask("arrive");
@@ -1987,13 +2255,14 @@ input:focus-visible{outline-offset:-2px}
       return Boolean(this.tasks.task);
     }
     screenRouteChanged() {
-      var _a;
+      var _a, _b;
+      (_a = this.resources) == null ? void 0 : _a.close();
       if (this.tasks.task && (this.tasks.taskRoute === location.href || this.tasks.taskArrival === location.href)) return;
       this.tasks.suspend();
       this.endHighlight(false);
       this.screen.clear(true, true);
       this.screenContextRoute = void 0;
-      (_a = this.screenRequest) == null ? void 0 : _a.abort();
+      (_b = this.screenRequest) == null ? void 0 : _b.abort();
       this.tasks.arrive();
     }
     screenRouteVerified() {
@@ -2064,15 +2333,28 @@ input:focus-visible{outline-offset:-2px}
         }
       }
     }
+    async submitCommand(question) {
+      if (this.destroyed || this.pending || this.opening || this.tasks.active) throw new Error("Geo is busy");
+      this.resources.close();
+      this.panel.dataset.presentation = "floating";
+      if (!this.restored) await this.restore();
+      if (this.destroyed || !this.restored) {
+        if (!this.destroyed) this.toggle(true, true);
+        throw new Error("Could not connect");
+      }
+      this.toggle(true, true);
+      await this.send(question.slice(0, 1e3));
+    }
     toggle(open, automatic = false) {
-      var _a, _b;
+      var _a, _b, _c;
+      if (open) (_a = this.resources) == null ? void 0 : _a.close();
       if (!automatic) this.collapsedForHighlight = false;
       this.launcher.getAnimations().forEach((animation) => animation.cancel());
-      (_a = this.launcher.querySelector(".launcher-label")) == null ? void 0 : _a.getAnimations().forEach((animation) => animation.cancel());
+      (_b = this.launcher.querySelector(".launcher-label")) == null ? void 0 : _b.getAnimations().forEach((animation) => animation.cancel());
       if (!open) {
         this.dismissScreenPrompt();
         this.setLauncherExpanded(false);
-        if (!this.launcher.hidden && (!automatic || this.panel.contains(((_b = this.host.shadowRoot) == null ? void 0 : _b.activeElement) ?? null))) this.launcher.focus({ preventScroll: automatic });
+        if (!this.launcher.hidden && (!automatic || this.panel.contains(((_c = this.host.shadowRoot) == null ? void 0 : _c.activeElement) ?? null))) this.launcher.focus({ preventScroll: automatic });
       }
       this.panel.inert = !open;
       this.panel.hidden = !open;
@@ -2451,10 +2733,13 @@ input:focus-visible{outline-offset:-2px}
       this.guidancePanel.hidden = !this.guidancePanel.childElementCount;
     }
     renderDock() {
+      var _a;
       if (this.destroyed || this.options.preview) return;
       const walkthrough = guidanceLive(this.guidance.state);
       const active = this.tasks.active || walkthrough;
-      this.launcher.hidden = active;
+      const mode = this.delivery.configuration.appearance.presentation ?? "dock";
+      this.launcher.hidden = active || mode === "dock";
+      if (active) (_a = this.resources) == null ? void 0 : _a.close();
       if (active && !this.panel.hidden) this.toggle(false, true);
       if (walkthrough && (this.guidance.state === "navigate" || this.conflict)) {
         this.dock.expanded.append(this.guidancePanel);
@@ -2468,17 +2753,17 @@ input:focus-visible{outline-offset:-2px}
         walkthrough: walkthrough ? this.guidance : void 0,
         walkthroughPrompt: walkthrough && (this.guidance.state === "navigate" || !!this.conflict),
         cancelWalkthrough: () => {
-          var _a;
-          return (_a = this.options.guidance) == null ? void 0 : _a.cancel();
+          var _a2;
+          return (_a2 = this.options.guidance) == null ? void 0 : _a2.cancel();
         },
         requestScreen: () => this.promptScreenAccess(() => {
-          var _a;
-          if (((_a = this.tasks.task) == null ? void 0 : _a.status) === "blocked") void this.tasks.updateTask("resume");
+          var _a2;
+          if (((_a2 = this.tasks.task) == null ? void 0 : _a2.status) === "blocked") void this.tasks.updateTask("resume");
           else this.tasks.resumeTaskPresentation();
         }),
         revokeScreen: () => {
-          var _a;
-          (_a = this.screenRequest) == null ? void 0 : _a.abort();
+          var _a2;
+          (_a2 = this.screenRequest) == null ? void 0 : _a2.abort();
           this.screen.clear();
           this.persistScreenConsent();
         },
@@ -2803,6 +3088,7 @@ input:focus-visible{outline-offset:-2px}
     }
     updateControls() {
       this.submitButton.disabled = Boolean(this.pending) || this.opening;
+      this.dock.setIdleBusy(this.submitButton.disabled);
       setGeoMarkWorking(this.headerMark, Boolean(this.pending || this.opening) && !this.panel.hidden);
       this.newButton.disabled = this.submitButton.disabled || guidanceLive(this.guidance.state) || !!this.tasks.task;
       this.cancelButton.hidden = !this.pending;
