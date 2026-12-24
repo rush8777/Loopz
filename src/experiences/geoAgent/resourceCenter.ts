@@ -1,5 +1,3 @@
-import { createGeoMark } from "./companion";
-
 type Skill = { id: string; name: string; description: string; mode: "guide" | "execute" };
 type Doc = { id: string; title: string; url: string | null };
 type Article = Doc & { sections: { heading: string | null; content: string }[]; truncated: boolean };
@@ -36,7 +34,7 @@ export class GeoResourceCenter {
     this.element.hidden = true;
     this.element.setAttribute("role", "region"); this.element.setAttribute("aria-label", "Geo resource center");
     const heading = node("div", "", "geo-resource-heading");
-    heading.append(createGeoMark(), this.title, this.back, button("Close", () => this.close()));
+    heading.append(this.title, this.back, button("Close", () => this.close()));
     this.search.placeholder = "Search skills and docs"; this.search.setAttribute("aria-label", "Search resources");
     this.search.addEventListener("input", () => this.renderGrid());
     const tabs = node("div", "", "geo-resource-tabs");

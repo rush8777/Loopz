@@ -40,9 +40,16 @@ svg{display:block;flex:none}
 .launcher[aria-expanded="true"]{opacity:0;visibility:hidden;transform:translateY(6px) scale(.96);pointer-events:none}
 section{position:relative;width:min(344px,calc(100vw - 32px));height:min(492px,calc(100vh - 32px));height:min(492px,calc(100dvh - 16px - max(16px,env(safe-area-inset-bottom))));display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;overflow:visible;background:var(--bg);border:1px solid var(--border);border-radius:var(--movcues-theme-radius,20px);box-shadow:var(--movcues-theme-shadow,0 12px 34px #11182724);transform-origin:bottom right}
 :host([data-side="bottom-left"]) section{transform-origin:bottom left}
-section[data-presentation="floating"]{position:fixed;left:50%;bottom:calc(max(var(--geo-resource-offset,16px),env(safe-area-inset-bottom)) + 64px);transform:translateX(-50%);width:min(500px,calc(100vw - 24px));height:min(430px,calc(100dvh - 112px - var(--geo-resource-offset,16px)));transform-origin:bottom center}
-:host([data-dock="true"]) .launcher{margin-bottom:calc(var(--geo-resource-offset,16px) + 48px)}
-:host([data-dock="true"]) section[data-presentation="side"]{margin-bottom:calc(var(--geo-resource-offset,16px) + 48px);height:min(492px,calc(100dvh - 112px - var(--geo-resource-offset,16px)))}
+/* The shared conversation is a child of the dock shell, never a second floating surface. */
+.geo-dock .geo-dock-conversation,.geo-dock .geo-dock-conversation[hidden]{display:grid!important;position:relative;width:100%;height:min(430px,max(0px,calc(100dvh - max(var(--geo-dock-offset,16px),env(safe-area-inset-bottom)) - 68px)));min-height:0;overflow:hidden;background:transparent;background-image:none;border:0;border-radius:0;box-shadow:none;transform:none;opacity:1;pointer-events:auto;transition:none;--bg:transparent;--ink:var(--dock-ink);--muted:var(--dock-muted);--surface:color-mix(in srgb,var(--dock-ink) 7%,transparent);--border:var(--dock-line,#ffffff24);--movcues-secondary-bg:var(--surface);--movcues-secondary-fg:var(--ink)}
+.geo-dock .geo-dock-conversation[hidden]{pointer-events:none}
+.geo-dock-conversation .messages{min-height:0;overflow-y:auto;font-size:13px}
+.geo-dock-conversation header{padding:12px 16px 6px}
+.geo-dock-conversation footer{padding:0 12px 8px}
+.geo-dock-conversation .attribution{margin:3px 0;font-size:10px}
+.geo-dock-conversation .question{align-self:flex-end;border:1px solid var(--border);border-radius:12px;background:var(--surface);max-width:90%;padding:8px 12px}
+.geo-dock-conversation .sources{display:grid;gap:5px}.geo-dock-conversation .sources a,.geo-dock-conversation .sources span{display:block;padding:9px 10px;border-radius:9px;background:var(--surface);color:var(--ink);text-decoration:none}.geo-dock-conversation .sources a:hover{text-decoration:underline}
+.geo-dock-conversation .response ul,.geo-dock-conversation .response ol{margin:5px 0;padding-inline-start:22px}
 section[hidden]{display:none;opacity:0;transform:translateY(8px) scale(.98);pointer-events:none}
 section[hidden]:not(.preview){transition:none}
 header{display:flex;align-items:center;gap:8px;padding:12px 12px 6px 16px}.geo-header-mark{width:38px;height:38px}.header-title{flex:1;min-width:0}.header-title h2{font-size:16px}.header-title small{display:block;font-size:11px;color:var(--muted)}
@@ -55,7 +62,7 @@ h2{margin:0;min-width:0;flex:1;font-size:18px;font-weight:600;overflow-wrap:anyw
 .icon-button:enabled:hover,.suggestions button:enabled:hover{background:var(--surface)}
 .messages{overflow:auto;overscroll-behavior:contain;scrollbar-width:none;padding:var(--movcues-theme-spacing,16px);display:flex;flex-direction:column;gap:14px}
 .messages::-webkit-scrollbar{display:none}
-.messages p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.response>div{white-space:pre-wrap;overflow-wrap:anywhere}.messages p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .discovery{display:grid;gap:8px}.discovery h3{font-size:20px;line-height:1.25;letter-spacing:-.035em;margin:0;font-weight:650}.discovery-welcome{font-size:12px;color:var(--muted)}
 .discovery-actions,.suggestions{display:grid;gap:6px}.discovery-label{font-size:11px;font-weight:650;color:var(--muted);margin-top:4px!important}
 .discovery-action,.suggestions button{display:flex;align-items:center;gap:9px;width:100%;min-height:36px;padding:8px 10px;background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:11px;text-align:start;line-height:1.4;font-size:12px}
@@ -87,7 +94,6 @@ input:focus-visible{outline-offset:-2px}
 @media(prefers-reduced-motion:no-preference){
   section:not(.preview){transition:opacity 180ms ease,transform 180ms ease;transition:opacity 180ms ease,transform 180ms ease,display 180ms allow-discrete}
   @starting-style{section:not([hidden],.preview){opacity:0;transform:translateY(8px) scale(.98)}}
-  section[data-presentation="floating"]:not(.preview){transition:opacity 180ms ease}
   button{transition:background-color 140ms ease,opacity 140ms ease,transform 140ms ease}
   form{transition:border-color 140ms ease}
   .launcher{transition:opacity 180ms ease,transform 180ms ease}
@@ -104,6 +110,26 @@ function create<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cl
   if (text) element.textContent = text;
   if (className) element.className = className;
   return element;
+}
+
+/** Render basic response formatting without inserting model-authored HTML. */
+function renderFormattedResponse(container: HTMLElement, text: string) {
+  let list: HTMLOListElement | HTMLUListElement | undefined;
+  const inline = (target: HTMLElement, value: string) => {
+    for (const part of value.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g)) {
+      if (part.startsWith("**") && part.endsWith("**") && part.length > 4) target.append(create("strong", part.slice(2, -2)));
+      else if (part.startsWith("`") && part.endsWith("`") && part.length > 2) target.append(create("code", part.slice(1, -1)));
+      else target.append(document.createTextNode(part));
+    }
+  };
+  for (const line of text.split("\n")) {
+    const match = line.match(/^\s*(?:(\d+)\.\s+|[-*]\s+)(.*)$/);
+    if (match) {
+      const tag = match[1] ? "ol" : "ul";
+      if (!list || list.tagName.toLowerCase() !== tag) { list = create(tag); container.append(list); }
+      const item = create("li"); inline(item, match[2]); list.append(item);
+    } else { list = undefined; const p = create("p"); inline(p, line); container.append(p); }
+  }
 }
 
 function button(text: string, className?: string) {
@@ -216,6 +242,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private status = create("p", "", "status");
   private dock = new GeoTaskDock(setButtonIcon, button);
   private resources!: GeoResourceCenter;
+  private dockMode = false;
   private guidancePanel = create("div", undefined, "guidance");
   private guidance: GuidanceStatus = { state: "idle" };
   private conflict?: GuideRecommendationAction;
@@ -257,6 +284,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
 
   constructor(private delivery: DeliveredGeoAgent, private options: GeoAgentMountOptions) {
     const { appearance, persistence } = delivery.configuration;
+    this.dockMode = appearance.presentation !== "side";
     const scope = JSON.stringify([options.siteId, delivery.id, delivery.versionId, options.ownerKey]);
     this.storageKey = !options.preview && persistence === "tab" ? "movcues:geo-agent:" + scope : null;
     this.base = `${options.apiBase.replace(/\/$/, "")}/public/sites/${encodeURIComponent(options.siteId)}/geo-agent/${encodeURIComponent(delivery.id)}`;
@@ -318,19 +346,20 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.panel.id = "geo-agent-panel";
     this.panel.hidden = !options.preview;
     this.panel.inert = this.panel.hidden;
+    this.panel.setAttribute("aria-hidden", String(this.panel.hidden));
     this.panel.classList.toggle("preview", Boolean(options.preview));
     this.panel.setAttribute("role", "dialog");
     this.panel.setAttribute("aria-labelledby", "geo-agent-title");
     const header = create("header");
     const avatarUrl = safeUrl(appearance.avatarUrl, ["https:"]);
-    if (avatarUrl) {
+    if (!this.dockMode && avatarUrl) {
       const avatar = create("img");
       avatar.src = avatarUrl;
       avatar.referrerPolicy = "no-referrer";
       avatar.alt = "";
       avatar.width = avatar.height = 26;
       header.append(avatar);
-    } else header.append(this.headerMark);
+    } else if (!this.dockMode) header.append(this.headerMark);
     const title = create("h2", appearance.name);
     title.id = "geo-agent-title";
     setButtonIcon(this.newButton, "New chat", "newChat");
@@ -355,7 +384,17 @@ class GeoAgentWidget implements GeoAgentRuntime {
       this.renderDock();
       if (!this.panel.hidden) this.screenButton.focus();
     });
-    this.screenButton.addEventListener("click", () => {
+    this.screenButton.addEventListener("click", async () => {
+      if (!this.restored) {
+        if (this.opening) return;
+        await this.restore();
+        if (this.destroyed) return;
+        if (!this.restored || this.screen.state === "unavailable") {
+          if (this.panel.hidden) this.toggle(true, true);
+          this.setStatus("Screen access is unavailable on this page. You can still ask Geo for directions.");
+          return;
+        }
+      }
       if (this.screen.state === "enabled" || this.screen.siteConsent) {
         this.screenRequest?.abort();
         this.screen.clear();
@@ -366,7 +405,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
     });
     this.renderScreen();
     const controls = create("div", undefined, "header-controls");
-    controls.append(this.screenButton, this.newButton, close);
+    if (!this.dockMode) controls.append(this.screenButton);
+    controls.append(this.newButton, close);
     const headingTitle = create("div", undefined, "header-title");
     headingTitle.append(title, create("small", "Your in-app companion"));
     header.append(headingTitle, controls);
@@ -401,7 +441,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
     attribution.append(". Screen access may read approved page controls when you ask. Responses may be inaccurate.");
     this.announcement.setAttribute("role", "status");
     this.announcement.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
-    footer.append(form, this.status, attribution, this.announcement);
+    if (!this.dockMode) footer.append(form);
+    footer.append(this.status, attribution, this.announcement);
     const heading = create("div");
     heading.append(header, this.screenNotice);
     this.panel.append(heading, this.messages, this.guidancePanel, footer);
@@ -425,18 +466,31 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.render();
     document.addEventListener("visibilitychange", () => { this.dock.refreshMark(); this.updateControls(); }, { signal: this.lifecycle.signal });
     if (options.guidance) this.guidanceChanged(options.guidance.status(), false);
-    this.host.dataset.dock = String(appearance.presentation !== "side");
+    this.host.dataset.dock = String(this.dockMode);
     this.host.style.setProperty("--geo-resource-offset", `${appearance.dock?.offset ?? 16}px`);
-    this.panel.dataset.presentation = "side";
+    this.panel.dataset.presentation = this.dockMode ? "dock" : "side";
     this.resources = new GeoResourceCenter((path, signal) => this.request(path, "GET", undefined, signal),
       question => this.submitCommand(question), () => {});
-    this.dock.configureIdle(appearance, {
+    if (this.dockMode) this.dock.configureIdle(appearance, {
       submit: question => this.submitCommand(question),
       resources: () => { if (!this.resources.element.hidden) this.resources.close(); else { if (!this.panel.hidden) this.toggle(false, true); void this.resources.open(); } },
-      chat: () => { this.resources.close(); const wasSide = !this.panel.hidden && this.panel.dataset.presentation === "side"; this.panel.dataset.presentation = "side"; this.toggle(!wasSide); },
+      open: () => { if (this.panel.hidden && !this.options.preview) this.toggle(true, true); },
+      screen: this.screenButton,
       cancel: () => this.cancel(),
     });
-    root.append(style, this.panel, this.launcher, this.dock.element, this.resources.element);
+    if (this.dockMode) {
+      this.input = this.dock.commandInput;
+      this.input.disabled = Boolean(options.preview);
+      this.panel.classList.add("geo-dock-conversation");
+      this.panel.setAttribute("role", "region");
+      this.dock.attachConversation(this.panel);
+      this.input.addEventListener("keydown", event => {
+        if (event.key === "Escape" && !this.panel.hidden) { event.preventDefault(); event.stopPropagation(); this.toggle(false); }
+      });
+      this.dock.setConversationOpen(Boolean(options.preview));
+      if (options.preview) this.dock.setIdleBusy(true);
+      root.append(style, this.dock.element, this.resources.element);
+    } else root.append(style, this.panel, this.launcher, this.dock.element, this.resources.element);
     this.renderDock();
     this.panel.classList.add("panel");
     mountThemePresentation(this.panel, root, theme?.presentations?.geo_agent);
@@ -451,8 +505,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
     const state = this.screen.state;
     if (state !== "enabled") { this.tasks.suspend(); if (this.highlight) this.endHighlight(); }
     const consent = state === "enabled" || !!this.screen.siteConsent;
-    const label = consent ? "Turn off screen access" : state === "unavailable" ? "Screen access unavailable" : "Turn on screen access";
-    this.screenButton.disabled = this.screenBusy || state === "unavailable" && !consent;
+    const label = consent ? "Turn off screen access" : state === "unavailable" && this.restored ? "Screen access unavailable" : "Turn on screen access";
+    this.screenButton.disabled = this.screenBusy || this.opening || state === "unavailable" && this.restored && !consent;
     setButtonIcon(this.screenButton, label, consent ? "pointer" : "pointerOff");
     this.screenButton.setAttribute("aria-pressed", String(consent));
     if (state === "unavailable") this.dismissScreenPrompt();
@@ -599,7 +653,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
   private async submitCommand(question: string) {
     if (this.destroyed || this.pending || this.opening || this.tasks.active) throw new Error("Geo is busy");
     this.resources.close();
-    this.panel.dataset.presentation = "floating";
+    // Expand first so connection errors are shown inside the same dock.
+    if (this.panel.hidden) { this.panel.hidden = false; this.panel.inert = false; this.panel.setAttribute("aria-hidden", "false"); this.dock.setConversationOpen(true); }
     if (!this.restored) await this.restore();
     if (this.destroyed || !this.restored) { if (!this.destroyed) this.toggle(true, true); throw new Error("Could not connect"); }
     this.toggle(true, true);
@@ -608,6 +663,23 @@ class GeoAgentWidget implements GeoAgentRuntime {
 
   private toggle(open: boolean, automatic = false) {
     if (open) this.resources?.close();
+    if (this.dockMode) {
+      if (!automatic) this.collapsedForHighlight = false;
+      if (!open) this.dismissScreenPrompt();
+      this.panel.hidden = !open;
+      this.panel.inert = !open;
+      this.panel.setAttribute("aria-hidden", String(!open));
+      this.dock.setConversationOpen(open);
+      if (open) {
+        if (!automatic) this.input.focus();
+        if (!this.restored) void this.restore();
+        else { void this.refreshScreenContext(); if (!automatic) void this.event("opened"); }
+        requestAnimationFrame(() => { this.messages.scrollTop = this.messages.scrollHeight; });
+      } else {
+        if (!automatic) { this.input.focus({ preventScroll: true }); void this.event("closed"); }
+      }
+      return;
+    }
     if (!automatic) this.collapsedForHighlight = false;
     this.launcher.getAnimations().forEach(animation => animation.cancel());
     this.launcher.querySelector(".launcher-label")?.getAnimations().forEach(animation => animation.cancel());
@@ -618,6 +690,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     }
     this.panel.inert = !open;
     this.panel.hidden = !open;
+    this.panel.setAttribute("aria-hidden", String(!open));
     if (open) {
       if (!automatic) this.input.focus();
       this.setLauncherExpanded(true);
@@ -688,6 +761,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     } catch { this.setStatus("Couldn’t connect. Close and reopen to retry."); }
     finally {
       this.opening = false;
+      this.renderScreen();
       this.updateControls();
       if (!this.destroyed && (!this.panel.hidden || this.tasks.task) && this.restored && url !== location.href) void this.refreshScreenContext();
     }
@@ -958,11 +1032,10 @@ class GeoAgentWidget implements GeoAgentRuntime {
   }
 
   private renderDock() {
-    if (this.destroyed || this.options.preview) return;
+    if (this.destroyed) return;
     const walkthrough = guidanceLive(this.guidance.state);
     const active = this.tasks.active || walkthrough;
-    const mode = this.delivery.configuration.appearance.presentation ?? "dock";
-    this.launcher.hidden = active || mode === "dock";
+    this.launcher.hidden = active || this.dockMode;
     if (active) this.resources?.close();
     if (active && !this.panel.hidden) this.toggle(false, true);
     if (walkthrough && (this.guidance.state === "navigate" || this.conflict)) {
@@ -1141,6 +1214,8 @@ class GeoAgentWidget implements GeoAgentRuntime {
 
   private render() {
     const appearance = this.delivery.configuration.appearance;
+    const previousScroll = this.messages.scrollTop;
+    const atBottom = this.messages.scrollHeight - previousScroll - this.messages.clientHeight < 48;
     this.messages.replaceChildren();
     if (!this.turns.length) {
       const discovery = create("div", undefined, "discovery");
@@ -1178,7 +1253,9 @@ class GeoAgentWidget implements GeoAgentRuntime {
     for (const turn of this.turns) {
       const question = create("p", turn.question, "question");
       const response = create("article", undefined, "response");
-      const body = create("p", turn.answer?.message ?? turn.error ?? turn.partial);
+      const body = create("div");
+      const answerText = turn.answer?.message ?? turn.error ?? turn.partial ?? "";
+      if (turn.answer) renderFormattedResponse(body, answerText); else body.textContent = answerText;
       if (turn.partial !== undefined && !turn.answer && !turn.error) body.dataset.currentResponse = "";
       response.append(body);
       if (turn.answer?.citations.length) {
@@ -1238,13 +1315,14 @@ class GeoAgentWidget implements GeoAgentRuntime {
       }
       this.messages.append(question, response);
     }
-    this.messages.scrollTop = this.messages.scrollHeight;
+    this.messages.scrollTop = atBottom ? this.messages.scrollHeight : previousScroll;
   }
 
   private setStatus(text: string) { if (!this.destroyed) this.status.textContent = text; }
   private updateControls() {
     this.submitButton.disabled = Boolean(this.pending) || this.opening;
-    this.dock.setIdleBusy(this.submitButton.disabled);
+    this.screenButton.disabled = this.screenBusy || this.opening || (this.restored && this.screen.state === "unavailable" && !this.screen.siteConsent);
+    this.dock.setIdleBusy(this.submitButton.disabled || Boolean(this.options.preview));
     setGeoMarkWorking(this.headerMark, Boolean(this.pending || this.opening) && !this.panel.hidden);
     this.newButton.disabled = this.submitButton.disabled || guidanceLive(this.guidance.state) || !!this.tasks.task;
     this.cancelButton.hidden = !this.pending;

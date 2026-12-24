@@ -110,7 +110,7 @@ test("Geo Agent fits a mobile viewport and keeps its chat controls accessible du
   await expect(section).toHaveCSS("display", "none");
 });
 
-test("Geo command dock opens resources, reads docs, sends commands and retains side chat", async ({ page }) => {
+test("Geo command dock opens resources, reads docs, expands natively and keeps one composer", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   const token = `fixture.${Buffer.from(JSON.stringify({ exp: Date.now() / 1000 + 3600 })).toString("base64url")}.fixture`;
@@ -146,12 +146,19 @@ test("Geo command dock opens resources, reads docs, sends commands and retains s
   await expect(resources.getByText("Open billing.")).toBeVisible();
   await resources.getByRole("button", { name: "Guide me" }).click();
   await expect.poll(() => question).toBe("Guide me using the documentation: Billing docs");
-  const panel = page.getByRole("dialog", { name: "Geo Agent" });
+  const panel = dock.getByRole("region", { name: "Geo Agent" });
   await expect(panel).toBeVisible();
-  await expect(panel).toHaveAttribute("data-presentation", "floating");
-  await dock.getByRole("button", { name: "Explore with Geo Agent" }).click();
-  await expect(panel).toHaveAttribute("data-presentation", "side");
+  await expect(panel).toHaveAttribute("data-presentation", "dock");
+  await expect(dock.locator("input")).toHaveCount(1);
+  await expect(dock.locator(".geo-mark")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Explore with Geo Agent" })).toHaveCount(0);
+  await expect(dock.getByRole("button", { name: /screen access/i })).toBeVisible();
+  const expanded = (await dock.boundingBox())!;
+  expect(expanded.height).toBeGreaterThan(bounds.height + 100);
+  expect(Math.abs(expanded.y + expanded.height - bounds.y - bounds.height)).toBeLessThan(2);
+  expect(Math.abs(expanded.width - bounds.width)).toBeLessThan(2);
   await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dock).toHaveAttribute("data-conversation-open", "false");
   await dock.getByRole("textbox", { name: "Geo command" }).fill("Where are invoices?");
   await dock.getByRole("textbox", { name: "Geo command" }).press("Enter");
   await expect.poll(() => question).toBe("Where are invoices?");

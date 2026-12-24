@@ -7,7 +7,7 @@ const modal = { id: "modal", versionId: "v1", kind: "widget", widgetType: "modal
   design: { width: "md", theme: { background: "#fff", foreground: "#111", primary: "#2563eb", borderRadius: "md" } },
 } };
 const appearance = {
-  name: "Geo Agent", brandColor: "#2563eb", theme: "light", launcher: "icon", launcherLabel: "Ask Geo",
+  name: "Geo Agent", presentation: "side", brandColor: "#2563eb", theme: "light", launcher: "icon", launcherLabel: "Ask Geo",
   position: "bottom-right", welcome: "How can I help?", placeholder: "Ask a question", suggestions: [],
 };
 const answer = { schemaVersion: 1, conversationId: "chat-1", messageId: "turn-1", message: "Retained reply", citations: [], actions: [] };

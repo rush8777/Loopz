@@ -148,7 +148,7 @@
       this.element.setAttribute("role", "region");
       this.element.setAttribute("aria-label", "Geo resource center");
       const heading = node("div", "", "geo-resource-heading");
-      heading.append(createGeoMark(), this.title, this.back, button$1("Close", () => this.close()));
+      heading.append(this.title, this.back, button$1("Close", () => this.close()));
       this.search.placeholder = "Search skills and docs";
       this.search.setAttribute("aria-label", "Search resources");
       this.search.addEventListener("input", () => this.renderGrid());
@@ -291,11 +291,20 @@
 .geo-dock-menu{width:min(220px,calc(100vw - 24px));padding:6px}
 .geo-dock-menu button{border:none;background:transparent}.geo-dock-menu button:hover{background:var(--surface)}
 .geo-dock[data-state="idle"]{bottom:max(var(--geo-dock-offset,16px),env(safe-area-inset-bottom));width:min(var(--geo-dock-width,440px),calc(100vw - 24px))}
-.geo-dock[data-state="idle"] .geo-dock-row{min-height:52px;padding:5px 8px;border-radius:var(--geo-dock-radius,24px);gap:8px}
-.geo-dock[data-state="idle"][data-preset="light"]{--dock-bg:#fff;--dock-ink:#172033;--dock-muted:#54647d}
-.geo-dock[data-state="idle"][data-preset="light"] .geo-dock-row{border-color:#d7deea}
-.geo-dock[data-state="idle"][data-preset="glass"] .geo-dock-row{background:#233149cc;backdrop-filter:blur(18px);border-color:#ffffff44}
-.geo-dock[data-state="idle"][data-preset="gradient"] .geo-dock-row{background:linear-gradient(115deg,#253044,#314a79);border-color:#ffffff40}
+.geo-dock-shell{display:contents}
+.geo-dock-conversation-slot{display:none}
+.geo-dock[data-state="idle"] .geo-dock-shell{display:block;overflow:hidden;border:1px solid #ffffff24;border-radius:var(--geo-dock-radius,24px);background:var(--dock-bg);color:var(--dock-ink);box-shadow:0 6px 22px #172e5940;pointer-events:auto}
+.geo-dock[data-state="idle"] .geo-dock-row{min-height:50px;padding:5px 8px;border:0;border-radius:0;gap:8px;background:transparent;box-shadow:none}
+.geo-dock[data-state="idle"] .geo-dock-conversation-slot{display:block;max-height:0;overflow:hidden;opacity:0;visibility:hidden;pointer-events:none}
+.geo-dock[data-state="idle"][data-conversation-open="true"] .geo-dock-conversation-slot{max-height:min(430px,max(0px,calc(100dvh - max(var(--geo-dock-offset,16px),env(safe-area-inset-bottom)) - 68px)));opacity:1;visibility:visible;pointer-events:auto}
+.geo-dock[data-state="idle"][data-conversation-open="true"] .geo-dock-row{border-top:1px solid var(--dock-line,#ffffff24)}
+.geo-dock[data-state="idle"] .screen-access[aria-pressed="true"]{color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
+@media(prefers-reduced-motion:no-preference){.geo-dock[data-state="idle"] .geo-dock-conversation-slot{transition:max-height 250ms cubic-bezier(.2,.75,.25,1),opacity 130ms ease,visibility 0s 250ms}.geo-dock[data-state="idle"][data-conversation-open="true"] .geo-dock-conversation-slot{transition:max-height 250ms cubic-bezier(.2,.75,.25,1),opacity 180ms 70ms ease,visibility 0s}}
+
+.geo-dock[data-state="idle"][data-preset="light"]{--dock-bg:#fff;--dock-ink:#172033;--dock-muted:#54647d;--dock-line:#d7deea}
+.geo-dock[data-state="idle"][data-preset="light"] .geo-dock-shell{border-color:#d7deea}
+.geo-dock[data-state="idle"][data-preset="glass"] .geo-dock-shell{background:#233149cc;backdrop-filter:blur(18px);border-color:#ffffff44}
+.geo-dock[data-state="idle"][data-preset="gradient"] .geo-dock-shell{background:linear-gradient(115deg,#253044,#314a79);border-color:#ffffff40}
 .geo-dock-command{flex:1;display:flex;align-items:center;min-width:0;gap:4px}.geo-dock-row .geo-dock-command{border:0;padding:0;background:transparent}.geo-dock-row .geo-dock-command input{background:transparent;color:var(--dock-ink);min-height:36px;padding:4px 2px;flex:1;font-size:13px;outline-offset:0}.geo-dock-row .geo-dock-command input::placeholder{color:var(--dock-muted)}
 .geo-dock-row .geo-dock-command .geo-command-send{background:var(--brand);color:var(--on-brand);width:34px;height:34px}
 .geo-dock[data-state="idle"][data-preset="light"] .geo-dock-row button:not(.geo-command-send):hover{background:#e9eef7;color:#172033}
@@ -308,8 +317,10 @@
       this.button = button2;
       this.element = document.createElement("div");
       this.expanded = document.createElement("div");
+      this.shell = document.createElement("div");
+      this.conversation = document.createElement("div");
       this.idle = document.createElement("form");
-      this.idleInput = document.createElement("input");
+      this.commandInput = document.createElement("input");
       this.idleEnabled = false;
       this.idleBusy = false;
       this.status = document.createElement("span");
@@ -369,7 +380,11 @@
       this.idle.hidden = true;
       row.append(this.mark, this.status, this.promptToggle, this.actions, this.idle);
       this.expanded.append(this.prompt);
-      this.element.append(this.expanded, this.menu, row);
+      this.shell.className = "geo-dock-shell";
+      this.conversation.className = "geo-dock-conversation-slot";
+      this.conversation.inert = true;
+      this.shell.append(this.conversation, row);
+      this.element.append(this.expanded, this.menu, this.shell);
     }
     configureIdle(appearance, actions) {
       this.idleEnabled = appearance.presentation !== "side";
@@ -379,17 +394,16 @@
       this.element.style.setProperty("--geo-dock-radius", `${(config == null ? void 0 : config.radius) ?? 24}px`);
       this.element.style.setProperty("--geo-dock-offset", `${(config == null ? void 0 : config.offset) ?? 16}px`);
       this.idle.className = "geo-dock-command";
-      this.idleInput.placeholder = appearance.placeholder === "Ask a question…" ? "What would you like to do?" : appearance.placeholder;
-      this.idleInput.setAttribute("aria-label", "Geo command");
-      this.idleInput.maxLength = 1e3;
-      this.idleInput.autocomplete = "off";
+      this.commandInput.placeholder = appearance.placeholder === "Ask a question…" ? "What would you like to do?" : appearance.placeholder;
+      this.commandInput.setAttribute("aria-label", "Geo command");
+      this.commandInput.maxLength = 1e3;
+      this.commandInput.autocomplete = "off";
       const resources = this.button("");
       this.icon(resources, "Explore resources", "compass");
       resources.hidden = (config == null ? void 0 : config.showResources) === false;
       resources.addEventListener("click", actions.resources);
-      const chat = this.button("");
-      this.icon(chat, `Explore with ${appearance.name}`, "chat");
-      chat.addEventListener("click", actions.chat);
+      this.commandInput.addEventListener("click", actions.open);
+      this.commandInput.setAttribute("aria-controls", "geo-agent-panel");
       this.idleSend = this.button("");
       this.icon(this.idleSend, "Send command", "send");
       this.idleSend.className = "geo-command-send";
@@ -398,16 +412,24 @@
       this.icon(this.idleCancel, "Cancel response", "cancel");
       this.idleCancel.hidden = true;
       this.idleCancel.addEventListener("click", actions.cancel);
-      this.idle.append(this.idleInput, resources, chat, this.idleSend, this.idleCancel);
+      this.idle.append(this.commandInput, resources, actions.screen, this.idleSend, this.idleCancel);
       this.idle.addEventListener("submit", (event) => {
         event.preventDefault();
-        const value = this.idleInput.value.trim();
+        const value = this.commandInput.value.trim();
         if (!value || this.idleBusy) return;
-        this.idleInput.value = "";
+        this.commandInput.value = "";
         void actions.submit(value).catch(() => {
-          this.idleInput.value = value;
+          this.commandInput.value = value;
         });
       });
+    }
+    attachConversation(panel) {
+      this.conversation.append(panel);
+    }
+    setConversationOpen(open) {
+      this.element.dataset.conversationOpen = String(open);
+      this.conversation.inert = !open;
+      this.commandInput.setAttribute("aria-expanded", String(open));
     }
     setIdleBusy(busy) {
       this.idleBusy = busy;
@@ -438,6 +460,7 @@
       const active = controller.active || !!walkthrough;
       this.element.hidden = !active && !this.idleEnabled;
       this.idle.hidden = active || !this.idleEnabled;
+      if (active) this.setConversationOpen(false);
       this.status.hidden = !active;
       this.actions.hidden = !active;
       this.element.setAttribute("aria-label", active ? "Geo guidance dock" : "Geo command dock");
@@ -1726,9 +1749,16 @@ svg{display:block;flex:none}
 .launcher[aria-expanded="true"]{opacity:0;visibility:hidden;transform:translateY(6px) scale(.96);pointer-events:none}
 section{position:relative;width:min(344px,calc(100vw - 32px));height:min(492px,calc(100vh - 32px));height:min(492px,calc(100dvh - 16px - max(16px,env(safe-area-inset-bottom))));display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;overflow:visible;background:var(--bg);border:1px solid var(--border);border-radius:var(--movcues-theme-radius,20px);box-shadow:var(--movcues-theme-shadow,0 12px 34px #11182724);transform-origin:bottom right}
 :host([data-side="bottom-left"]) section{transform-origin:bottom left}
-section[data-presentation="floating"]{position:fixed;left:50%;bottom:calc(max(var(--geo-resource-offset,16px),env(safe-area-inset-bottom)) + 64px);transform:translateX(-50%);width:min(500px,calc(100vw - 24px));height:min(430px,calc(100dvh - 112px - var(--geo-resource-offset,16px)));transform-origin:bottom center}
-:host([data-dock="true"]) .launcher{margin-bottom:calc(var(--geo-resource-offset,16px) + 48px)}
-:host([data-dock="true"]) section[data-presentation="side"]{margin-bottom:calc(var(--geo-resource-offset,16px) + 48px);height:min(492px,calc(100dvh - 112px - var(--geo-resource-offset,16px)))}
+/* The shared conversation is a child of the dock shell, never a second floating surface. */
+.geo-dock .geo-dock-conversation,.geo-dock .geo-dock-conversation[hidden]{display:grid!important;position:relative;width:100%;height:min(430px,max(0px,calc(100dvh - max(var(--geo-dock-offset,16px),env(safe-area-inset-bottom)) - 68px)));min-height:0;overflow:hidden;background:transparent;background-image:none;border:0;border-radius:0;box-shadow:none;transform:none;opacity:1;pointer-events:auto;transition:none;--bg:transparent;--ink:var(--dock-ink);--muted:var(--dock-muted);--surface:color-mix(in srgb,var(--dock-ink) 7%,transparent);--border:var(--dock-line,#ffffff24);--movcues-secondary-bg:var(--surface);--movcues-secondary-fg:var(--ink)}
+.geo-dock .geo-dock-conversation[hidden]{pointer-events:none}
+.geo-dock-conversation .messages{min-height:0;overflow-y:auto;font-size:13px}
+.geo-dock-conversation header{padding:12px 16px 6px}
+.geo-dock-conversation footer{padding:0 12px 8px}
+.geo-dock-conversation .attribution{margin:3px 0;font-size:10px}
+.geo-dock-conversation .question{align-self:flex-end;border:1px solid var(--border);border-radius:12px;background:var(--surface);max-width:90%;padding:8px 12px}
+.geo-dock-conversation .sources{display:grid;gap:5px}.geo-dock-conversation .sources a,.geo-dock-conversation .sources span{display:block;padding:9px 10px;border-radius:9px;background:var(--surface);color:var(--ink);text-decoration:none}.geo-dock-conversation .sources a:hover{text-decoration:underline}
+.geo-dock-conversation .response ul,.geo-dock-conversation .response ol{margin:5px 0;padding-inline-start:22px}
 section[hidden]{display:none;opacity:0;transform:translateY(8px) scale(.98);pointer-events:none}
 section[hidden]:not(.preview){transition:none}
 header{display:flex;align-items:center;gap:8px;padding:12px 12px 6px 16px}.geo-header-mark{width:38px;height:38px}.header-title{flex:1;min-width:0}.header-title h2{font-size:16px}.header-title small{display:block;font-size:11px;color:var(--muted)}
@@ -1741,7 +1771,7 @@ h2{margin:0;min-width:0;flex:1;font-size:18px;font-weight:600;overflow-wrap:anyw
 .icon-button:enabled:hover,.suggestions button:enabled:hover{background:var(--surface)}
 .messages{overflow:auto;overscroll-behavior:contain;scrollbar-width:none;padding:var(--movcues-theme-spacing,16px);display:flex;flex-direction:column;gap:14px}
 .messages::-webkit-scrollbar{display:none}
-.messages p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.response>div{white-space:pre-wrap;overflow-wrap:anywhere}.messages p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .discovery{display:grid;gap:8px}.discovery h3{font-size:20px;line-height:1.25;letter-spacing:-.035em;margin:0;font-weight:650}.discovery-welcome{font-size:12px;color:var(--muted)}
 .discovery-actions,.suggestions{display:grid;gap:6px}.discovery-label{font-size:11px;font-weight:650;color:var(--muted);margin-top:4px!important}
 .discovery-action,.suggestions button{display:flex;align-items:center;gap:9px;width:100%;min-height:36px;padding:8px 10px;background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:11px;text-align:start;line-height:1.4;font-size:12px}
@@ -1773,7 +1803,6 @@ input:focus-visible{outline-offset:-2px}
 @media(prefers-reduced-motion:no-preference){
   section:not(.preview){transition:opacity 180ms ease,transform 180ms ease;transition:opacity 180ms ease,transform 180ms ease,display 180ms allow-discrete}
   @starting-style{section:not([hidden],.preview){opacity:0;transform:translateY(8px) scale(.98)}}
-  section[data-presentation="floating"]:not(.preview){transition:opacity 180ms ease}
   button{transition:background-color 140ms ease,opacity 140ms ease,transform 140ms ease}
   form{transition:border-color 140ms ease}
   .launcher{transition:opacity 180ms ease,transform 180ms ease}
@@ -1789,6 +1818,34 @@ input:focus-visible{outline-offset:-2px}
     if (text) element.textContent = text;
     if (className) element.className = className;
     return element;
+  }
+  function renderFormattedResponse(container, text) {
+    let list;
+    const inline = (target, value) => {
+      for (const part of value.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g)) {
+        if (part.startsWith("**") && part.endsWith("**") && part.length > 4) target.append(create("strong", part.slice(2, -2)));
+        else if (part.startsWith("`") && part.endsWith("`") && part.length > 2) target.append(create("code", part.slice(1, -1)));
+        else target.append(document.createTextNode(part));
+      }
+    };
+    for (const line of text.split("\n")) {
+      const match = line.match(/^\s*(?:(\d+)\.\s+|[-*]\s+)(.*)$/);
+      if (match) {
+        const tag = match[1] ? "ol" : "ul";
+        if (!list || list.tagName.toLowerCase() !== tag) {
+          list = create(tag);
+          container.append(list);
+        }
+        const item = create("li");
+        inline(item, match[2]);
+        list.append(item);
+      } else {
+        list = void 0;
+        const p = create("p");
+        inline(p, line);
+        container.append(p);
+      }
+    }
   }
   function button(text, className) {
     const element = create("button", text, className);
@@ -1902,6 +1959,7 @@ input:focus-visible{outline-offset:-2px}
       this.messages = create("div", void 0, "messages");
       this.status = create("p", "", "status");
       this.dock = new GeoTaskDock(setButtonIcon, button);
+      this.dockMode = false;
       this.guidancePanel = create("div", void 0, "guidance");
       this.guidance = { state: "idle" };
       this.acceptedActions = /* @__PURE__ */ new Set();
@@ -1929,6 +1987,7 @@ input:focus-visible{outline-offset:-2px}
       this.opening = false;
       this.destroyed = false;
       const { appearance, persistence } = delivery.configuration;
+      this.dockMode = appearance.presentation !== "side";
       const scope = JSON.stringify([options.siteId, delivery.id, delivery.versionId, options.ownerKey]);
       this.storageKey = !options.preview && persistence === "tab" ? "movcues:geo-agent:" + scope : null;
       this.base = `${options.apiBase.replace(/\/$/, "")}/public/sites/${encodeURIComponent(options.siteId)}/geo-agent/${encodeURIComponent(delivery.id)}`;
@@ -2007,19 +2066,20 @@ input:focus-visible{outline-offset:-2px}
       this.panel.id = "geo-agent-panel";
       this.panel.hidden = !options.preview;
       this.panel.inert = this.panel.hidden;
+      this.panel.setAttribute("aria-hidden", String(this.panel.hidden));
       this.panel.classList.toggle("preview", Boolean(options.preview));
       this.panel.setAttribute("role", "dialog");
       this.panel.setAttribute("aria-labelledby", "geo-agent-title");
       const header = create("header");
       const avatarUrl = safeUrl(appearance.avatarUrl, ["https:"]);
-      if (avatarUrl) {
+      if (!this.dockMode && avatarUrl) {
         const avatar = create("img");
         avatar.src = avatarUrl;
         avatar.referrerPolicy = "no-referrer";
         avatar.alt = "";
         avatar.width = avatar.height = 26;
         header.append(avatar);
-      } else header.append(this.headerMark);
+      } else if (!this.dockMode) header.append(this.headerMark);
       const title = create("h2", appearance.name);
       title.id = "geo-agent-title";
       setButtonIcon(this.newButton, "New chat", "newChat");
@@ -2047,8 +2107,18 @@ input:focus-visible{outline-offset:-2px}
         this.renderDock();
         if (!this.panel.hidden) this.screenButton.focus();
       });
-      this.screenButton.addEventListener("click", () => {
+      this.screenButton.addEventListener("click", async () => {
         var _a2;
+        if (!this.restored) {
+          if (this.opening) return;
+          await this.restore();
+          if (this.destroyed) return;
+          if (!this.restored || this.screen.state === "unavailable") {
+            if (this.panel.hidden) this.toggle(true, true);
+            this.setStatus("Screen access is unavailable on this page. You can still ask Geo for directions.");
+            return;
+          }
+        }
         if (this.screen.state === "enabled" || this.screen.siteConsent) {
           (_a2 = this.screenRequest) == null ? void 0 : _a2.abort();
           this.screen.clear();
@@ -2061,7 +2131,8 @@ input:focus-visible{outline-offset:-2px}
       });
       this.renderScreen();
       const controls = create("div", void 0, "header-controls");
-      controls.append(this.screenButton, this.newButton, close);
+      if (!this.dockMode) controls.append(this.screenButton);
+      controls.append(this.newButton, close);
       const headingTitle = create("div", void 0, "header-title");
       headingTitle.append(title, create("small", "Your in-app companion"));
       header.append(headingTitle, controls);
@@ -2099,7 +2170,8 @@ input:focus-visible{outline-offset:-2px}
       attribution.append(". Screen access may read approved page controls when you ask. Responses may be inaccurate.");
       this.announcement.setAttribute("role", "status");
       this.announcement.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
-      footer.append(form, this.status, attribution, this.announcement);
+      if (!this.dockMode) footer.append(form);
+      footer.append(this.status, attribution, this.announcement);
       const heading = create("div");
       heading.append(header, this.screenNotice);
       this.panel.append(heading, this.messages, this.guidancePanel, footer);
@@ -2134,16 +2206,16 @@ input:focus-visible{outline-offset:-2px}
         this.updateControls();
       }, { signal: this.lifecycle.signal });
       if (options.guidance) this.guidanceChanged(options.guidance.status(), false);
-      this.host.dataset.dock = String(appearance.presentation !== "side");
+      this.host.dataset.dock = String(this.dockMode);
       this.host.style.setProperty("--geo-resource-offset", `${((_b = appearance.dock) == null ? void 0 : _b.offset) ?? 16}px`);
-      this.panel.dataset.presentation = "side";
+      this.panel.dataset.presentation = this.dockMode ? "dock" : "side";
       this.resources = new GeoResourceCenter(
         (path, signal) => this.request(path, "GET", void 0, signal),
         (question) => this.submitCommand(question),
         () => {
         }
       );
-      this.dock.configureIdle(appearance, {
+      if (this.dockMode) this.dock.configureIdle(appearance, {
         submit: (question) => this.submitCommand(question),
         resources: () => {
           if (!this.resources.element.hidden) this.resources.close();
@@ -2152,15 +2224,29 @@ input:focus-visible{outline-offset:-2px}
             void this.resources.open();
           }
         },
-        chat: () => {
-          this.resources.close();
-          const wasSide = !this.panel.hidden && this.panel.dataset.presentation === "side";
-          this.panel.dataset.presentation = "side";
-          this.toggle(!wasSide);
+        open: () => {
+          if (this.panel.hidden && !this.options.preview) this.toggle(true, true);
         },
+        screen: this.screenButton,
         cancel: () => this.cancel()
       });
-      root.append(style, this.panel, this.launcher, this.dock.element, this.resources.element);
+      if (this.dockMode) {
+        this.input = this.dock.commandInput;
+        this.input.disabled = Boolean(options.preview);
+        this.panel.classList.add("geo-dock-conversation");
+        this.panel.setAttribute("role", "region");
+        this.dock.attachConversation(this.panel);
+        this.input.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && !this.panel.hidden) {
+            event.preventDefault();
+            event.stopPropagation();
+            this.toggle(false);
+          }
+        });
+        this.dock.setConversationOpen(Boolean(options.preview));
+        if (options.preview) this.dock.setIdleBusy(true);
+        root.append(style, this.dock.element, this.resources.element);
+      } else root.append(style, this.panel, this.launcher, this.dock.element, this.resources.element);
       this.renderDock();
       this.panel.classList.add("panel");
       mountThemePresentation(this.panel, root, (_c = theme == null ? void 0 : theme.presentations) == null ? void 0 : _c.geo_agent);
@@ -2176,8 +2262,8 @@ input:focus-visible{outline-offset:-2px}
         if (this.highlight) this.endHighlight();
       }
       const consent = state === "enabled" || !!this.screen.siteConsent;
-      const label = consent ? "Turn off screen access" : state === "unavailable" ? "Screen access unavailable" : "Turn on screen access";
-      this.screenButton.disabled = this.screenBusy || state === "unavailable" && !consent;
+      const label = consent ? "Turn off screen access" : state === "unavailable" && this.restored ? "Screen access unavailable" : "Turn on screen access";
+      this.screenButton.disabled = this.screenBusy || this.opening || state === "unavailable" && this.restored && !consent;
       setButtonIcon(this.screenButton, label, consent ? "pointer" : "pointerOff");
       this.screenButton.setAttribute("aria-pressed", String(consent));
       if (state === "unavailable") this.dismissScreenPrompt();
@@ -2336,7 +2422,12 @@ input:focus-visible{outline-offset:-2px}
     async submitCommand(question) {
       if (this.destroyed || this.pending || this.opening || this.tasks.active) throw new Error("Geo is busy");
       this.resources.close();
-      this.panel.dataset.presentation = "floating";
+      if (this.panel.hidden) {
+        this.panel.hidden = false;
+        this.panel.inert = false;
+        this.panel.setAttribute("aria-hidden", "false");
+        this.dock.setConversationOpen(true);
+      }
       if (!this.restored) await this.restore();
       if (this.destroyed || !this.restored) {
         if (!this.destroyed) this.toggle(true, true);
@@ -2348,6 +2439,31 @@ input:focus-visible{outline-offset:-2px}
     toggle(open, automatic = false) {
       var _a, _b, _c;
       if (open) (_a = this.resources) == null ? void 0 : _a.close();
+      if (this.dockMode) {
+        if (!automatic) this.collapsedForHighlight = false;
+        if (!open) this.dismissScreenPrompt();
+        this.panel.hidden = !open;
+        this.panel.inert = !open;
+        this.panel.setAttribute("aria-hidden", String(!open));
+        this.dock.setConversationOpen(open);
+        if (open) {
+          if (!automatic) this.input.focus();
+          if (!this.restored) void this.restore();
+          else {
+            void this.refreshScreenContext();
+            if (!automatic) void this.event("opened");
+          }
+          requestAnimationFrame(() => {
+            this.messages.scrollTop = this.messages.scrollHeight;
+          });
+        } else {
+          if (!automatic) {
+            this.input.focus({ preventScroll: true });
+            void this.event("closed");
+          }
+        }
+        return;
+      }
       if (!automatic) this.collapsedForHighlight = false;
       this.launcher.getAnimations().forEach((animation) => animation.cancel());
       (_b = this.launcher.querySelector(".launcher-label")) == null ? void 0 : _b.getAnimations().forEach((animation) => animation.cancel());
@@ -2358,6 +2474,7 @@ input:focus-visible{outline-offset:-2px}
       }
       this.panel.inert = !open;
       this.panel.hidden = !open;
+      this.panel.setAttribute("aria-hidden", String(!open));
       if (open) {
         if (!automatic) this.input.focus();
         this.setLauncherExpanded(true);
@@ -2430,6 +2547,7 @@ input:focus-visible{outline-offset:-2px}
         this.setStatus("Couldn’t connect. Close and reopen to retry.");
       } finally {
         this.opening = false;
+        this.renderScreen();
         this.updateControls();
         if (!this.destroyed && (!this.panel.hidden || this.tasks.task) && this.restored && url !== location.href) void this.refreshScreenContext();
       }
@@ -2734,11 +2852,10 @@ input:focus-visible{outline-offset:-2px}
     }
     renderDock() {
       var _a;
-      if (this.destroyed || this.options.preview) return;
+      if (this.destroyed) return;
       const walkthrough = guidanceLive(this.guidance.state);
       const active = this.tasks.active || walkthrough;
-      const mode = this.delivery.configuration.appearance.presentation ?? "dock";
-      this.launcher.hidden = active || mode === "dock";
+      this.launcher.hidden = active || this.dockMode;
       if (active) (_a = this.resources) == null ? void 0 : _a.close();
       if (active && !this.panel.hidden) this.toggle(false, true);
       if (walkthrough && (this.guidance.state === "navigate" || this.conflict)) {
@@ -2974,6 +3091,8 @@ input:focus-visible{outline-offset:-2px}
     render() {
       var _a, _b;
       const appearance = this.delivery.configuration.appearance;
+      const previousScroll = this.messages.scrollTop;
+      const atBottom = this.messages.scrollHeight - previousScroll - this.messages.clientHeight < 48;
       this.messages.replaceChildren();
       if (!this.turns.length) {
         const discovery = create("div", void 0, "discovery");
@@ -3018,7 +3137,10 @@ input:focus-visible{outline-offset:-2px}
       for (const turn of this.turns) {
         const question = create("p", turn.question, "question");
         const response = create("article", void 0, "response");
-        const body = create("p", ((_a = turn.answer) == null ? void 0 : _a.message) ?? turn.error ?? turn.partial);
+        const body = create("div");
+        const answerText = ((_a = turn.answer) == null ? void 0 : _a.message) ?? turn.error ?? turn.partial ?? "";
+        if (turn.answer) renderFormattedResponse(body, answerText);
+        else body.textContent = answerText;
         if (turn.partial !== void 0 && !turn.answer && !turn.error) body.dataset.currentResponse = "";
         response.append(body);
         if ((_b = turn.answer) == null ? void 0 : _b.citations.length) {
@@ -3081,14 +3203,15 @@ input:focus-visible{outline-offset:-2px}
         }
         this.messages.append(question, response);
       }
-      this.messages.scrollTop = this.messages.scrollHeight;
+      this.messages.scrollTop = atBottom ? this.messages.scrollHeight : previousScroll;
     }
     setStatus(text) {
       if (!this.destroyed) this.status.textContent = text;
     }
     updateControls() {
       this.submitButton.disabled = Boolean(this.pending) || this.opening;
-      this.dock.setIdleBusy(this.submitButton.disabled);
+      this.screenButton.disabled = this.screenBusy || this.opening || this.restored && this.screen.state === "unavailable" && !this.screen.siteConsent;
+      this.dock.setIdleBusy(this.submitButton.disabled || Boolean(this.options.preview));
       setGeoMarkWorking(this.headerMark, Boolean(this.pending || this.opening) && !this.panel.hidden);
       this.newButton.disabled = this.submitButton.disabled || guidanceLive(this.guidance.state) || !!this.tasks.task;
       this.cancelButton.hidden = !this.pending;

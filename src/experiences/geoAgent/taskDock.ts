@@ -34,11 +34,20 @@ export const taskDockCss = `
 .geo-dock-menu{width:min(220px,calc(100vw - 24px));padding:6px}
 .geo-dock-menu button{border:none;background:transparent}.geo-dock-menu button:hover{background:var(--surface)}
 .geo-dock[data-state="idle"]{bottom:max(var(--geo-dock-offset,16px),env(safe-area-inset-bottom));width:min(var(--geo-dock-width,440px),calc(100vw - 24px))}
-.geo-dock[data-state="idle"] .geo-dock-row{min-height:52px;padding:5px 8px;border-radius:var(--geo-dock-radius,24px);gap:8px}
-.geo-dock[data-state="idle"][data-preset="light"]{--dock-bg:#fff;--dock-ink:#172033;--dock-muted:#54647d}
-.geo-dock[data-state="idle"][data-preset="light"] .geo-dock-row{border-color:#d7deea}
-.geo-dock[data-state="idle"][data-preset="glass"] .geo-dock-row{background:#233149cc;backdrop-filter:blur(18px);border-color:#ffffff44}
-.geo-dock[data-state="idle"][data-preset="gradient"] .geo-dock-row{background:linear-gradient(115deg,#253044,#314a79);border-color:#ffffff40}
+.geo-dock-shell{display:contents}
+.geo-dock-conversation-slot{display:none}
+.geo-dock[data-state="idle"] .geo-dock-shell{display:block;overflow:hidden;border:1px solid #ffffff24;border-radius:var(--geo-dock-radius,24px);background:var(--dock-bg);color:var(--dock-ink);box-shadow:0 6px 22px #172e5940;pointer-events:auto}
+.geo-dock[data-state="idle"] .geo-dock-row{min-height:50px;padding:5px 8px;border:0;border-radius:0;gap:8px;background:transparent;box-shadow:none}
+.geo-dock[data-state="idle"] .geo-dock-conversation-slot{display:block;max-height:0;overflow:hidden;opacity:0;visibility:hidden;pointer-events:none}
+.geo-dock[data-state="idle"][data-conversation-open="true"] .geo-dock-conversation-slot{max-height:min(430px,max(0px,calc(100dvh - max(var(--geo-dock-offset,16px),env(safe-area-inset-bottom)) - 68px)));opacity:1;visibility:visible;pointer-events:auto}
+.geo-dock[data-state="idle"][data-conversation-open="true"] .geo-dock-row{border-top:1px solid var(--dock-line,#ffffff24)}
+.geo-dock[data-state="idle"] .screen-access[aria-pressed="true"]{color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
+@media(prefers-reduced-motion:no-preference){.geo-dock[data-state="idle"] .geo-dock-conversation-slot{transition:max-height 250ms cubic-bezier(.2,.75,.25,1),opacity 130ms ease,visibility 0s 250ms}.geo-dock[data-state="idle"][data-conversation-open="true"] .geo-dock-conversation-slot{transition:max-height 250ms cubic-bezier(.2,.75,.25,1),opacity 180ms 70ms ease,visibility 0s}}
+
+.geo-dock[data-state="idle"][data-preset="light"]{--dock-bg:#fff;--dock-ink:#172033;--dock-muted:#54647d;--dock-line:#d7deea}
+.geo-dock[data-state="idle"][data-preset="light"] .geo-dock-shell{border-color:#d7deea}
+.geo-dock[data-state="idle"][data-preset="glass"] .geo-dock-shell{background:#233149cc;backdrop-filter:blur(18px);border-color:#ffffff44}
+.geo-dock[data-state="idle"][data-preset="gradient"] .geo-dock-shell{background:linear-gradient(115deg,#253044,#314a79);border-color:#ffffff40}
 .geo-dock-command{flex:1;display:flex;align-items:center;min-width:0;gap:4px}.geo-dock-row .geo-dock-command{border:0;padding:0;background:transparent}.geo-dock-row .geo-dock-command input{background:transparent;color:var(--dock-ink);min-height:36px;padding:4px 2px;flex:1;font-size:13px;outline-offset:0}.geo-dock-row .geo-dock-command input::placeholder{color:var(--dock-muted)}
 .geo-dock-row .geo-dock-command .geo-command-send{background:var(--brand);color:var(--on-brand);width:34px;height:34px}
 .geo-dock[data-state="idle"][data-preset="light"] .geo-dock-row button:not(.geo-command-send):hover{background:#e9eef7;color:#172033}
@@ -49,8 +58,10 @@ export const taskDockCss = `
 export class GeoTaskDock {
   readonly element = document.createElement("div");
   readonly expanded = document.createElement("div");
+  private shell = document.createElement("div");
+  private conversation = document.createElement("div");
   private idle = document.createElement("form");
-  private idleInput = document.createElement("input");
+  readonly commandInput = document.createElement("input");
   private idleSend!: HTMLButtonElement;
   private idleCancel!: HTMLButtonElement;
   private idleEnabled = false;
@@ -116,11 +127,15 @@ export class GeoTaskDock {
     this.idle.hidden = true;
     row.append(this.mark, this.status, this.promptToggle, this.actions, this.idle);
     this.expanded.append(this.prompt);
-    this.element.append(this.expanded, this.menu, row);
+    this.shell.className = "geo-dock-shell";
+    this.conversation.className = "geo-dock-conversation-slot";
+    this.conversation.inert = true;
+    this.shell.append(this.conversation, row);
+    this.element.append(this.expanded, this.menu, this.shell);
   }
 
   configureIdle(appearance: DeliveredGeoAgent["configuration"]["appearance"], actions: {
-    submit(value: string): Promise<void>; resources(): void; chat(): void; cancel(): void;
+    submit(value: string): Promise<void>; resources(): void; open(): void; screen: HTMLButtonElement; cancel(): void;
   }) {
     this.idleEnabled = appearance.presentation !== "side";
     const config = appearance.dock;
@@ -129,17 +144,16 @@ export class GeoTaskDock {
     this.element.style.setProperty("--geo-dock-radius", `${config?.radius ?? 24}px`);
     this.element.style.setProperty("--geo-dock-offset", `${config?.offset ?? 16}px`);
     this.idle.className = "geo-dock-command";
-    this.idleInput.placeholder = appearance.placeholder === "Ask a question…" ? "What would you like to do?" : appearance.placeholder;
-    this.idleInput.setAttribute("aria-label", "Geo command");
-    this.idleInput.maxLength = 1000;
-    this.idleInput.autocomplete = "off";
+    this.commandInput.placeholder = appearance.placeholder === "Ask a question…" ? "What would you like to do?" : appearance.placeholder;
+    this.commandInput.setAttribute("aria-label", "Geo command");
+    this.commandInput.maxLength = 1000;
+    this.commandInput.autocomplete = "off";
     const resources = this.button("");
     this.icon(resources, "Explore resources", "compass");
     resources.hidden = config?.showResources === false;
     resources.addEventListener("click", actions.resources);
-    const chat = this.button("");
-    this.icon(chat, `Explore with ${appearance.name}`, "chat");
-    chat.addEventListener("click", actions.chat);
+    this.commandInput.addEventListener("click", actions.open);
+    this.commandInput.setAttribute("aria-controls", "geo-agent-panel");
     this.idleSend = this.button("");
     this.icon(this.idleSend, "Send command", "send");
     this.idleSend.className = "geo-command-send";
@@ -148,14 +162,24 @@ export class GeoTaskDock {
     this.icon(this.idleCancel, "Cancel response", "cancel");
     this.idleCancel.hidden = true;
     this.idleCancel.addEventListener("click", actions.cancel);
-    this.idle.append(this.idleInput, resources, chat, this.idleSend, this.idleCancel);
+    this.idle.append(this.commandInput, resources, actions.screen, this.idleSend, this.idleCancel);
     this.idle.addEventListener("submit", event => {
       event.preventDefault();
-      const value = this.idleInput.value.trim();
+      const value = this.commandInput.value.trim();
       if (!value || this.idleBusy) return;
-      this.idleInput.value = "";
-      void actions.submit(value).catch(() => { this.idleInput.value = value; });
+      this.commandInput.value = "";
+      void actions.submit(value).catch(() => { this.commandInput.value = value; });
     });
+  }
+
+  attachConversation(panel: HTMLElement) {
+    this.conversation.append(panel);
+  }
+
+  setConversationOpen(open: boolean) {
+    this.element.dataset.conversationOpen = String(open);
+    this.conversation.inert = !open;
+    this.commandInput.setAttribute("aria-expanded", String(open));
   }
 
   setIdleBusy(busy: boolean) {
@@ -182,6 +206,7 @@ export class GeoTaskDock {
     const active = controller.active || !!walkthrough;
     this.element.hidden = !active && !this.idleEnabled;
     this.idle.hidden = active || !this.idleEnabled;
+    if (active) this.setConversationOpen(false);
     this.status.hidden = !active;
     this.actions.hidden = !active;
     this.element.setAttribute("aria-label", active ? "Geo guidance dock" : "Geo command dock");

@@ -8,12 +8,20 @@ describe("Geo command and resources", () => {
     const dock = new GeoTaskDock((el, label) => el.setAttribute("aria-label", label), button);
     const submit = vi.fn(async () => {});
     dock.configureIdle({ name: "Geo", brandColor: "#2563eb", theme: "light", launcher: "icon", launcherLabel: "Geo", position: "bottom-right", welcome: "", placeholder: "Ask", suggestions: [], presentation: "dock" },
-      { submit, resources: vi.fn(), chat: vi.fn(), cancel: vi.fn() });
+      { submit, resources: vi.fn(), open: vi.fn(), screen: button("Turn on screen access"), cancel: vi.fn() });
     const controller = { active: false, working: false, task: undefined } as any;
     const refresh = () => dock.render({ controller, screen: { state: "enabled" }, prompting: false, highlighting: false, cancelWalkthrough() {}, requestScreen() {}, revokeScreen() {} } as any);
     refresh();
     expect(dock.element.hidden).toBe(false);
     expect(dock.element.dataset.state).toBe("idle");
+    const conversation = document.createElement("section");
+    conversation.textContent = "Conversation history";
+    dock.attachConversation(conversation);
+    dock.setConversationOpen(true);
+    expect(dock.element.querySelector(".geo-dock-shell")?.contains(conversation)).toBe(true);
+    expect(dock.element.querySelectorAll("input")).toHaveLength(1);
+    expect(dock.element.querySelectorAll(".geo-mark")).toHaveLength(1);
+    expect(dock.element.dataset.conversationOpen).toBe("true");
     const input = dock.element.querySelector("input")!;
     input.value = "Create an invoice";
     dock.element.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
@@ -22,6 +30,7 @@ describe("Geo command and resources", () => {
     controller.awaitingExecutionConsent = true;
     refresh();
     expect(dock.element.querySelector("form")!.hidden).toBe(true);
+    expect(dock.element.dataset.conversationOpen).toBe("false");
     expect(dock.expanded.textContent).toContain("Allow Geo to act");
     controller.active = false;
     refresh();
