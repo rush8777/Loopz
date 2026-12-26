@@ -46,11 +46,16 @@ describe("native dock conversation", () => {
     expect(screenControl.disabled).toBe(false);
     screenControl.click();
     await vi.waitFor(() => expect(root.querySelector<HTMLElement>("#geo-screen-consent")?.hidden).toBe(false));
-    expect(panel.hidden).toBe(false);
+    expect(panel.hidden).toBe(true);
+    expect(dock.dataset.promptOpen).toBe("true");
+    expect(composer.readOnly).toBe(true);
+    expect(dock.querySelector(".geo-dock-shell")?.contains(root.querySelector("#geo-screen-consent"))).toBe(true);
     expect(screenControl.getAttribute("aria-pressed")).toBe("false");
-    const deny = [...panel.querySelectorAll("button")].find(button => button.textContent === "Keep off")!;
+    const deny = [...dock.querySelectorAll("button")].find(button => button.textContent === "Keep off")!;
     deny.click();
     expect(root.querySelector<HTMLElement>("#geo-screen-consent")?.hidden).toBe(true);
+    expect(dock.dataset.promptOpen).toBe("false");
+    expect(composer.readOnly).toBe(false);
     composer.value = "Create invoice";
     dock.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
     await vi.waitFor(() => expect(panel.querySelector(".response strong")?.textContent).toBe("Open billing"));

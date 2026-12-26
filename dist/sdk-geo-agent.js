@@ -339,6 +339,20 @@
 .geo-dock-row .geo-dock-command .geo-command-send{background:var(--brand);color:var(--on-brand);width:34px;height:34px}
 .geo-dock[data-state="idle"][data-preset="light"] .geo-dock-row button:not(.geo-command-send):hover{background:#e9eef7;color:#172033}
 .geo-dock[data-state="completed"] .geo-dock-status{color:#a3edc2}
+
+/* Prompt and compact task row share the same expanding shell. */
+.geo-dock[data-prompt-open="true"]{width:min(var(--geo-dock-width,440px),calc(100vw - 24px))}
+.geo-dock[data-prompt-open="true"] .geo-dock-shell{display:block;overflow:hidden;border:1px solid #ffffff24;border-radius:var(--geo-dock-radius,24px);background:var(--dock-bg);color:var(--dock-ink);box-shadow:0 6px 22px #172e5940;pointer-events:auto}
+.geo-dock[data-prompt-open="true"] .geo-dock-row{border:0;border-top:1px solid var(--dock-line,#ffffff24);border-radius:0;box-shadow:none;background:transparent}
+.geo-dock[data-prompt-open="true"] .geo-dock-expanded{position:static;transform:none;width:100%;max-height:min(340px,calc(100dvh - 100px));padding:18px;overflow:auto;border:0;border-radius:0;box-shadow:none;background:transparent;color:var(--dock-ink);--ink:var(--dock-ink);--muted:var(--dock-muted);--border:var(--dock-line,#ffffff24);--surface:color-mix(in srgb,var(--dock-ink) 7%,transparent)}
+.geo-dock[data-preset="light"][data-prompt-open="true"]{--dock-bg:#fff;--dock-ink:#172033;--dock-muted:#54647d;--dock-line:#d7deea}
+.geo-dock[data-preset="light"][data-prompt-open="true"] .geo-dock-shell{border-color:#d7deea}
+.geo-dock[data-preset="glass"][data-prompt-open="true"] .geo-dock-shell{background:#233149cc;backdrop-filter:blur(18px)}
+.geo-dock[data-preset="gradient"][data-prompt-open="true"] .geo-dock-shell{background:linear-gradient(115deg,#253044,#314a79)}
+.geo-dock[data-prompt-open="true"] .geo-dock-expanded button:not(.geo-primary):not(.guide-action){background:transparent;color:var(--dock-ink);border-color:var(--dock-line,#ffffff24)}
+.geo-dock[data-prompt-open="true"] .geo-dock-expanded button:hover{border-color:var(--brand)}
+@media(prefers-reduced-motion:no-preference){.geo-dock[data-prompt-open="true"] .geo-dock-expanded{animation:geo-prompt-reveal 200ms ease-out}@keyframes geo-prompt-reveal{from{opacity:0;max-height:0;padding-top:0;padding-bottom:0}to{opacity:1;max-height:min(340px,calc(100dvh - 100px));padding-top:18px;padding-bottom:18px}}}
+
 @media(max-width:480px){.geo-dock{bottom:max(16px,env(safe-area-inset-bottom))}.geo-dock-row{gap:4px}.geo-dock-status{max-width:min(145px,35vw)}.geo-dock-row button{width:34px;height:34px;min-height:34px}.geo-dock-expanded,.geo-dock-menu{max-height:calc(100dvh - 90px)}}
 `;
   class GeoTaskDock {
@@ -360,6 +374,7 @@
       this.menu = document.createElement("div");
       this.promptDismissed = false;
       this.panelKey = "";
+      this.standalonePrompt = false;
       this.currentWorking = false;
       this.controlsKey = "";
       this.element.hidden = true;
@@ -413,8 +428,8 @@
       this.shell.className = "geo-dock-shell";
       this.conversation.className = "geo-dock-conversation-slot";
       this.conversation.inert = true;
-      this.shell.append(this.conversation, row);
-      this.element.append(this.expanded, this.menu, this.shell);
+      this.shell.append(this.conversation, this.expanded, row);
+      this.element.append(this.menu, this.shell);
     }
     configureIdle(appearance, actions) {
       this.idleEnabled = appearance.presentation !== "side";
@@ -446,7 +461,7 @@
       this.idle.addEventListener("submit", (event) => {
         event.preventDefault();
         const value = this.commandInput.value.trim();
-        if (!value || this.idleBusy) return;
+        if (!value || this.idleBusy || this.standalonePrompt) return;
         this.commandInput.value = "";
         void actions.submit(value).catch(() => {
           this.commandInput.value = value;
@@ -464,7 +479,7 @@
     setIdleBusy(busy) {
       this.idleBusy = busy;
       if (this.idleSend) {
-        this.idleSend.disabled = busy;
+        this.idleSend.disabled = busy || this.standalonePrompt;
         this.idleSend.hidden = busy;
         this.idleCancel.hidden = !busy;
       }
@@ -480,8 +495,16 @@
       this.menu.hidden = !open;
       this.menuToggle.setAttribute("aria-expanded", String(open));
     }
+    setStandalonePrompt(open) {
+      this.standalonePrompt = open;
+      this.commandInput.readOnly = open;
+      if (this.idleSend) this.idleSend.disabled = open || this.idleBusy;
+      if (open) this.setMenuOpen(false);
+      this.syncPrompt();
+    }
     syncPrompt() {
-      this.expanded.hidden = !this.panelKey || this.promptDismissed || !this.menu.hidden;
+      this.expanded.hidden = !(this.standalonePrompt || this.panelKey && !this.promptDismissed) || !this.menu.hidden;
+      this.element.dataset.promptOpen = String(!this.expanded.hidden);
       this.promptToggle.hidden = !this.panelKey;
       this.promptToggle.setAttribute("aria-expanded", String(!this.expanded.hidden));
     }
@@ -2137,7 +2160,7 @@ input:focus-visible{outline-offset:-2px}
         if (this.screenBusy) this.screen.clear();
         this.setStatus("Screen access stayed off. You can still ask Geo for directions.");
         this.renderDock();
-        if (!this.panel.hidden) this.screenButton.focus();
+        if (this.dockMode || !this.panel.hidden) this.screenButton.focus();
       });
       this.screenButton.addEventListener("click", async () => {
         var _a2;
@@ -2254,6 +2277,7 @@ input:focus-visible{outline-offset:-2px}
       if (this.dockMode) this.dock.configureIdle(appearance, {
         submit: (question) => this.submitCommand(question),
         resources: () => {
+          if (!this.screenNotice.hidden) return;
           if (!this.resources.element.hidden) this.resources.close();
           else {
             if (!this.panel.hidden) this.toggle(false, true);
@@ -2263,7 +2287,7 @@ input:focus-visible{outline-offset:-2px}
           }
         },
         open: () => {
-          if (this.panel.hidden && !this.options.preview) this.toggle(true, true);
+          if (this.screenNotice.hidden && this.panel.hidden && !this.options.preview) this.toggle(true, true);
         },
         screen: this.screenButton,
         cancel: () => this.cancel()
@@ -2315,20 +2339,25 @@ input:focus-visible{outline-offset:-2px}
       this.afterScreenConsent = void 0;
       this.screenNotice.hidden = true;
       if (this.screenNotice.parentNode === this.dock.expanded) (_a = this.panel.firstElementChild) == null ? void 0 : _a.append(this.screenNotice);
+      this.dock.setStandalonePrompt(false);
     }
     promptScreenAccess(after) {
-      var _a;
+      var _a, _b;
       if (this.screenBusy) return;
       if (this.screen.state === "unavailable") {
         this.setStatus("Screen access is unavailable on this page. You can still ask Geo for directions.");
         return;
       }
+      if (this.dockMode && !this.panel.hidden && !this.tasks.active) this.toggle(false, true);
       this.afterScreenConsent = after;
       this.screenNotice.hidden = false;
-      if (this.tasks.active) this.dock.expanded.append(this.screenNotice);
-      else if (this.panel.hidden) this.toggle(true, true);
+      if (this.dockMode || this.tasks.active) {
+        (_a = this.resources) == null ? void 0 : _a.close();
+        this.dock.expanded.append(this.screenNotice);
+        if (!this.tasks.active) this.dock.setStandalonePrompt(true);
+      } else if (this.panel.hidden) this.toggle(true, true);
       this.renderDock();
-      (_a = this.screenNotice.querySelector("button")) == null ? void 0 : _a.focus();
+      (_b = this.screenNotice.querySelector("button")) == null ? void 0 : _b.focus();
     }
     async enableScreen() {
       var _a;
@@ -2358,7 +2387,7 @@ input:focus-visible{outline-offset:-2px}
         this.screenBusy = false;
         this.dismissScreenPrompt();
         this.renderScreen();
-        if (!this.panel.hidden && !this.destroyed) this.screenButton.focus();
+        if ((this.dockMode || !this.panel.hidden) && !this.destroyed) this.screenButton.focus();
       }
     }
     persistScreenConsent() {

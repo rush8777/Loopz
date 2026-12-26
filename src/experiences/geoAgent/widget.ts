@@ -384,7 +384,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
       if (this.screenBusy) this.screen.clear();
       this.setStatus("Screen access stayed off. You can still ask Geo for directions.");
       this.renderDock();
-      if (!this.panel.hidden) this.screenButton.focus();
+      if (this.dockMode || !this.panel.hidden) this.screenButton.focus();
     });
     this.screenButton.addEventListener("click", async () => {
       if (!this.restored) {
@@ -481,6 +481,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     if (this.dockMode) this.dock.configureIdle(appearance, {
       submit: question => this.submitCommand(question),
       resources: () => {
+        if (!this.screenNotice.hidden) return;
         if (!this.resources.element.hidden) this.resources.close();
         else {
           if (!this.panel.hidden) this.toggle(false, true);
@@ -489,7 +490,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
           void this.resources.open();
         }
       },
-      open: () => { if (this.panel.hidden && !this.options.preview) this.toggle(true, true); },
+      open: () => { if (this.screenNotice.hidden && this.panel.hidden && !this.options.preview) this.toggle(true, true); },
       screen: this.screenButton,
       cancel: () => this.cancel(),
     });
@@ -536,6 +537,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     this.afterScreenConsent = undefined;
     this.screenNotice.hidden = true;
     if (this.screenNotice.parentNode === this.dock.expanded) this.panel.firstElementChild?.append(this.screenNotice);
+    this.dock.setStandalonePrompt(false);
   }
 
   private promptScreenAccess(after?: () => void) {
@@ -544,10 +546,14 @@ class GeoAgentWidget implements GeoAgentRuntime {
       this.setStatus("Screen access is unavailable on this page. You can still ask Geo for directions.");
       return;
     }
+    if (this.dockMode && !this.panel.hidden && !this.tasks.active) this.toggle(false, true);
     this.afterScreenConsent = after;
     this.screenNotice.hidden = false;
-    if (this.tasks.active) this.dock.expanded.append(this.screenNotice);
-    else if (this.panel.hidden) this.toggle(true, true);
+    if (this.dockMode || this.tasks.active) {
+      this.resources?.close();
+      this.dock.expanded.append(this.screenNotice);
+      if (!this.tasks.active) this.dock.setStandalonePrompt(true);
+    } else if (this.panel.hidden) this.toggle(true, true);
     this.renderDock();
     this.screenNotice.querySelector("button")?.focus();
   }
@@ -579,7 +585,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
       this.screenBusy = false;
       this.dismissScreenPrompt();
       this.renderScreen();
-      if (!this.panel.hidden && !this.destroyed) this.screenButton.focus();
+      if ((this.dockMode || !this.panel.hidden) && !this.destroyed) this.screenButton.focus();
     }
   }
 

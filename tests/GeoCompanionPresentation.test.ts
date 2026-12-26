@@ -48,6 +48,7 @@ describe("Geo companion presentation", () => {
     const { state, dock, render, control, revokeScreen } = fixture();
     state.awaitingExecutionConsent = true; render();
     expect(dock.expanded.hidden).toBe(false);
+    expect(dock.element.querySelector(".geo-dock-shell")?.contains(dock.expanded)).toBe(true);
     expect(state.authorizeOffer).not.toHaveBeenCalled();
     control("Allow Geo to act").click();
     expect(state.authorizeOffer).toHaveBeenCalledOnce();
