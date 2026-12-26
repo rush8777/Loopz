@@ -41,7 +41,7 @@ export const taskDockCss = `
 .geo-dock[data-state="idle"] .geo-dock-conversation-slot{display:block;max-height:0;overflow:hidden;opacity:0;visibility:hidden;pointer-events:none}
 .geo-dock[data-state="idle"][data-conversation-open="true"] .geo-dock-conversation-slot{max-height:min(430px,max(0px,calc(100dvh - max(var(--geo-dock-offset,16px),env(safe-area-inset-bottom)) - 68px)));opacity:1;visibility:visible;pointer-events:auto}
 .geo-dock[data-state="idle"][data-conversation-open="true"] .geo-dock-row{border-top:1px solid var(--dock-line,#ffffff24)}
-.geo-dock[data-state="idle"] .screen-access[aria-pressed="true"]{color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
+.geo-dock[data-state="idle"] .screen-access[aria-pressed="true"]{color:var(--brand);box-shadow:none}
 @media(prefers-reduced-motion:no-preference){.geo-dock[data-state="idle"] .geo-dock-conversation-slot{transition:max-height 250ms cubic-bezier(.2,.75,.25,1),opacity 130ms ease,visibility 0s 250ms}.geo-dock[data-state="idle"][data-conversation-open="true"] .geo-dock-conversation-slot{transition:max-height 250ms cubic-bezier(.2,.75,.25,1),opacity 180ms 70ms ease,visibility 0s}}
 
 .geo-dock[data-state="idle"][data-preset="light"]{--dock-bg:#fff;--dock-ink:#172033;--dock-muted:#54647d;--dock-line:#d7deea}

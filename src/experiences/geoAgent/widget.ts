@@ -149,7 +149,7 @@ const iconPaths = {
   chat: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2zM12 11h.01M16 11h.01M8 11h.01",
   newChat: "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z",
   pointer: "m4 4 7.07 17a.5.5 0 0 0 .92 0l2.05-5.02a2 2 0 0 1 1.09-1.09l5.02-2.05a.5.5 0 0 0 0-.92L4 4z",
-  pointerOff: "M3 3l18 18M4 4l7.07 17a.5.5 0 0 0 .92 0l2.05-5.02a2 2 0 0 1 1.09-1.09M17.5 14l2.65-1.08a.5.5 0 0 0 0-.92L4 4",
+  pointerOff: "M4 3 11 20.5a.7.7 0 0 0 1.3 0l1.9-4.8M4 3l16.5 7.2a.7.7 0 0 1 0 1.3l-3.1 1.3M3 21 21 3",
   collapse: "M5 12h14",
   pause: "M9 5v14M15 5v14",
   play: "M8 5l12 7-12 7Z",
@@ -514,15 +514,17 @@ class GeoAgentWidget implements GeoAgentRuntime {
     (document.body ?? document.documentElement).append(this.host);
     // A persisted adaptive task must resume even when the launcher is collapsed.
     if (this.tasks.task && !options.preview) void this.tasks.updateTask("arrive");
+    // Restore an existing site grant independently of the conversation UI.
+    else if (!options.preview && this.session?.conversationId) void this.restore();
   }
 
   private renderScreen() {
     if (this.destroyed) return;
     const state = this.screen.state;
     if (state !== "enabled") { this.tasks.suspend(); if (this.highlight) this.endHighlight(); }
-    const consent = state === "enabled" || !!this.screen.siteConsent;
-    const label = consent ? "Turn off screen access" : state === "unavailable" && this.restored ? "Screen access unavailable" : "Turn on screen access";
-    this.screenButton.disabled = this.screenBusy || this.opening || state === "unavailable" && this.restored && !consent;
+    const consent = state === "enabled";
+    const label = state === "unavailable" && this.restored ? "Screen access unavailable" : consent ? "Turn off screen access" : "Turn on screen access";
+    this.screenButton.disabled = this.screenBusy || this.opening || state === "unavailable" && this.restored;
     setButtonIcon(this.screenButton, label, consent ? "pointer" : "pointerOff");
     this.screenButton.setAttribute("aria-pressed", String(consent));
     if (state === "unavailable") this.dismissScreenPrompt();
@@ -612,7 +614,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
 
   screenRouteVerified() {
     this.verifiedRoute = location.href;
-    if (this.panel.hidden && !this.tasks.task) return;
+    if (!this.session?.conversationId && this.panel.hidden && !this.tasks.task) return;
     if (this.tasks.task && (this.tasks.taskRequest || this.tasks.taskRoute === location.href)) return;
     if (this.restored) void this.refreshScreenContext();
     else if (!this.pending) void this.restore();
@@ -635,7 +637,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
     } catch { /* A temporary failure does not erase the conversation. */ }
     finally {
       if (this.screenRequest === controller) this.screenRequest = undefined;
-      if (controller.signal.aborted && !this.destroyed && !this.panel.hidden) void this.refreshScreenContext();
+      if (controller.signal.aborted && !this.destroyed && url !== location.href) void this.refreshScreenContext();
     }
   }
 
@@ -779,7 +781,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
       this.opening = false;
       this.renderScreen();
       this.updateControls();
-      if (!this.destroyed && (!this.panel.hidden || this.tasks.task) && this.restored && url !== location.href) void this.refreshScreenContext();
+      if (!this.destroyed && (this.session?.conversationId || !this.panel.hidden || this.tasks.task) && this.restored && url !== location.href) void this.refreshScreenContext();
     }
   }
 
@@ -1340,7 +1342,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
   }
   private updateControls() {
     this.submitButton.disabled = Boolean(this.pending) || this.opening;
-    this.screenButton.disabled = this.screenBusy || this.opening || (this.restored && this.screen.state === "unavailable" && !this.screen.siteConsent);
+    this.screenButton.disabled = this.screenBusy || this.opening || (this.restored && this.screen.state === "unavailable");
     this.dock.setIdleBusy(this.submitButton.disabled || Boolean(this.options.preview));
     setGeoMarkWorking(this.headerMark, Boolean(this.pending || this.opening) && !this.panel.hidden);
     this.newButton.disabled = this.submitButton.disabled || guidanceLive(this.guidance.state) || !!this.tasks.task;
