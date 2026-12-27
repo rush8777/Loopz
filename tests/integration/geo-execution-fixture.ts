@@ -5,13 +5,15 @@ const origin = "https://interface-fixture.example";
 const start = "/interface-fixture/execute";
 const end = "/interface-fixture/result";
 
-export function registerGeoExecutionScenario(scenario: "standard" | "lost-observation" | "cross-page") {
+export function registerGeoExecutionScenario(scenario: "standard" | "lost-observation" | "cross-page" | "policy") {
   const loseObservation = scenario === "lost-observation";
-  const crossPage = scenario === "cross-page";
-  test(loseObservation ? "pauses an uncertain interaction without retrying it" : crossPage
+  const policy = scenario === "policy";
+  const crossPage = scenario === "cross-page" || policy;
+  test(policy ? "executes a cross-page workflow without a published Skill" : loseObservation ? "pauses an uncertain interaction without retrying it" : crossPage
     ? "restores the execution cursor for the next authorized control after full navigation"
     : "executes an approved browser workflow once and hands off the consequential step", async ({ page, context, request }) => {
     test.skip(process.env.GEO_EXECUTION_ENABLED !== "true", "Requires the isolated Geo execution rollout");
+    test.skip(policy && process.env.GEO_EXECUTION_V2_ENABLED !== "true", "Requires V2 rollout");
     let blockedAnalytics = 0;
     const adapterRequests: string[] = [];
     page.on("request", request => {
@@ -80,6 +82,7 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
     const billing = control("Billing results", "link", "billing-results", "Opens the results page.", end);
     const save = control("Save invoice", "button", "save-invoice", "Persists an invoice.");
     const resultSearch = control("Result search", "textbox", "result-search", "Filters the displayed results.");
+    const approvedPages = new Map<string, { id: string; revision: string }>();
     for (const [route, elements] of [[end, crossPage ? [resultSearch, save] : [save]], [start, [filter, status, search, billing]]] as const) {
       const registered = await request.post(root + "/knowledge/interface/pages", { headers, data: { name: route === start ? "Invoice controls" : "Invoice results", route, url: origin + route } });
       expect(registered.status(), await registered.text()).toBe(201);
@@ -90,7 +93,22 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
       expect(updated.status(), await updated.text()).toBe(200);
       const approved = await request.post(endpoint + "/approve", { headers, data: { version: 2 } });
       expect(approved.status(), await approved.text()).toBe(200);
+      const { page: active } = await (await request.get(endpoint, { headers })).json();
+      approvedPages.set(route, active);
     }
+    let id: string | undefined;
+    if (policy) {
+      const rule = (route: string, target: typeof filter, operation: string, inputName?: string) => ({ siteId: site.id, pageId: approvedPages.get(route)!.id,
+        risk: "low", rule: { page: route, targetId: target.id, interfaceRevision: approvedPages.get(route)!.revision, operation, allowedValues: [], ...(inputName && { valuePolicy: "visitor_text", inputName }) } });
+      const data = { revision: null, policy: { enabled: true, controls: [rule(start, search, "type", search.label), rule(start, billing, "navigate"), rule(end, resultSearch, "type", resultSearch.label)], denied: [] } };
+      const saved = await request.put(root + "/knowledge/interface/execution-policy", { headers, data });
+      expect(saved.status(), await saved.text()).toBe(200);
+      const stale = await request.put(root + "/knowledge/interface/execution-policy", { headers, data });
+      expect(stale.status()).toBe(409);
+      const invalid = await request.put(root + "/knowledge/interface/execution-policy", { headers, data: { ...data, revision: (await saved.json()).revision,
+        policy: { ...data.policy, controls: [{ ...data.policy.controls[0], rule: { ...data.policy.controls[0].rule, targetId: crypto.randomUUID() } }] } } });
+      expect(invalid.status()).toBe(422);
+    } else {
     const workflowRoot = root + "/agent-skills/workflows";
     const created = await request.post(workflowRoot, { headers, data: {
       metadata: { name: "Invoice browser fixture", description: "Find invoice results", intentExamples: ["Run the authorized invoice fixture"] },
@@ -102,15 +120,16 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
       ].map(([target, operation, allowedValues]) => ({ page: target === resultSearch ? end : start, targetId: (target as typeof filter).id, operation, allowedValues, reviewed: true })),
     } });
     expect(created.status(), await created.text()).toBe(201);
-    const { id } = await created.json();
+    id = (await created.json()).id;
     const loadSkill = async () => (await (await request.get(root + "/agent-skills", { headers })).json()).skills.find((item: { id: string }) => item.id === id);
     const approved = await request.put(`${workflowRoot}/${id}`, { headers, data: { action: "publish", draftRevision: (await loadSkill()).draftRevision } });
     expect(approved.status(), await approved.text()).toBe(200);
     await expect.poll(async () => (await loadSkill()).status, { timeout: 15_000 }).toBe("ready");
+    }
     const agent = await request.post(root + "/experiences", { headers, data: { kind: "widget", widgetType: "geo_agent", name: "Geo", builderMode: "geo_agent" } });
     expect(agent.status(), await agent.text()).toBe(201);
     const widget = await agent.json();
-    widget.draftVersion.definition.geoAgent.skillIds = [id];
+    widget.draftVersion.definition.geoAgent.skillIds = id ? [id] : [];
     widget.draftVersion.definition.geoAgent.guidance = { enabled: true, collapseOnStart: true, reopenOnEnd: true };
     const edited = await request.patch(`${root}/experiences/${widget.id}`, { headers, data: { definition: widget.draftVersion.definition, revision: widget.draftVersion.revision } });
     expect(edited.status(), await edited.text()).toBe(200);
@@ -158,7 +177,7 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
     await page.getByRole("button", { name: "Explore with Geo Agent" }).click();
     const composer = page.getByRole("textbox", { name: "Your message" });
     const before = await calls();
-    await composer.fill(loseObservation ? "Run the authorized invoice fixture" : crossPage ? "Run and confirm the cross-page authorized invoice fixture" : "Run and confirm the authorized invoice fixture");
+    await composer.fill(policy ? "Set Invoice search to Acme, open Billing results, set Result search to Summary." : loseObservation ? "Run the authorized invoice fixture" : crossPage ? "Run and confirm the cross-page authorized invoice fixture" : "Run and confirm the authorized invoice fixture");
     await composer.press("Enter");
     const dock = page.getByRole("region", { name: "Geo guidance dock" });
     const chat = page.getByRole("dialog", { name: "Geo Agent" });
@@ -177,6 +196,21 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
     await expect(cursor).toHaveCount(0);
     started = Date.now();
     await consent.click();
+    if (policy) {
+      await expect(page).toHaveURL(new RegExp(end + "$"));
+      await expect(dock).toContainText("Guidance completed.");
+      const elapsedMs = Date.now() - started;
+      expect(await page.evaluate(() => ({ search: sessionStorage.getItem("search"), result: sessionStorage.getItem("result-search"), saved: sessionStorage.getItem("saved") }))).toEqual({ search: "Acme", result: "Summary", saved: null });
+      expect(operations).toEqual(["type", "navigate", "type"]);
+      expect(await calls()).toBe(planned);
+      expect(retryStatus).toBe(409);
+      expect(staleStatus).toBe(409);
+      expect(missingConsentStatus).toBe(403);
+      await expect(cursor).toHaveCount(0);
+      console.info("V2 policy fixture", { elapsedMs, claimLatencies, requestCounts, modelCalls: planned - before, operations });
+      await context.unrouteAll({ behavior: "wait" });
+      return;
+    }
     if (loseObservation) {
       await expect(dock).toContainText("Couldn’t verify the next step.");
       await expect(cursor).toHaveCount(0);
