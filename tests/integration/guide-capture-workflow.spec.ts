@@ -119,6 +119,11 @@ test("composes a Guide Skill from an on-site recording and publishes the reviewe
   await panel.getByRole("button", { name: "Finish recording" }).click();
   await closed;
 
+  const pages = await (await request.get(root + "/knowledge/interface/pages", { headers })).json();
+  const feature = pages.pages.find((item: { route: string }) => item.route === "/integration/feature");
+  const review = await (await request.get(root + "/knowledge/interface/pages/" + feature.id, { headers })).json();
+  expect(review.page.draft.elements).toContainEqual(expect.objectContaining({ label: "Quantity", role: "textbox", readable: false }));
+  expect(review.page.active.elements).not.toContainEqual(expect.objectContaining({ label: "Quantity" }));
   const generation = page.waitForResponse(response => response.url().endsWith("/workflows/generate"));
   await page.getByRole("button", { name: "Generate from recording" }).click();
   const generated = await generation;
@@ -127,11 +132,6 @@ test("composes a Guide Skill from an on-site recording and publishes the reviewe
     draft: { mode: "guide", pages: ["/integration/start", "/integration/feature"], scope: [] },
     metrics: { modelCalls: 1, inputTokens: 310, outputTokens: 92 },
   });
-  const pages = await (await request.get(root + "/knowledge/interface/pages", { headers })).json();
-  const feature = pages.pages.find((item: { route: string }) => item.route === "/integration/feature");
-  const review = await (await request.get(root + "/knowledge/interface/pages/" + feature.id, { headers })).json();
-  expect(review.page.draft.elements).toContainEqual(expect.objectContaining({ label: "Quantity", role: "textbox", readable: false }));
-  expect(review.page.active.elements).not.toContainEqual(expect.objectContaining({ label: "Quantity" }));
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Find project features");
   if (process.env.MOVCUES_SKILL_EVIDENCE) await page.getByRole("group", { name: "Review Skill" }).screenshot({ path: process.env.MOVCUES_SKILL_EVIDENCE, animations: "disabled" });
   await page.getByRole("button", { name: "Save skill draft" }).click();
