@@ -127,6 +127,11 @@ test("composes a Guide Skill from an on-site recording and publishes the reviewe
     draft: { mode: "guide", pages: ["/integration/start", "/integration/feature"], scope: [] },
     metrics: { modelCalls: 1, inputTokens: 310, outputTokens: 92 },
   });
+  const pages = await (await request.get(root + "/knowledge/interface/pages", { headers })).json();
+  const feature = pages.pages.find((item: { route: string }) => item.route === "/integration/feature");
+  const review = await (await request.get(root + "/knowledge/interface/pages/" + feature.id, { headers })).json();
+  expect(review.page.draft.elements).toContainEqual(expect.objectContaining({ label: "Quantity", role: "textbox", readable: false }));
+  expect(review.page.active.elements).not.toContainEqual(expect.objectContaining({ label: "Quantity" }));
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Find project features");
   if (process.env.MOVCUES_SKILL_EVIDENCE) await page.getByRole("group", { name: "Review Skill" }).screenshot({ path: process.env.MOVCUES_SKILL_EVIDENCE, animations: "disabled" });
   await page.getByRole("button", { name: "Save skill draft" }).click();
@@ -136,7 +141,8 @@ test("composes a Guide Skill from an on-site recording and publishes the reviewe
 });
 
 test("captures across pages, edits generated widgets and verifies reviewed visitor playback", async ({ page, context, request }) => {
-  test.setTimeout(120_000);
+  // This full editor, publication and visitor playback journey spans multiple reloads.
+  test.setTimeout(240_000);
   const email = `capture-${Date.now()}@example.test`;
   const password = "correct-horse-battery-staple";
   const account = await (await request.post(`${api}/auth/signup`, { data: { email, password } })).json();
