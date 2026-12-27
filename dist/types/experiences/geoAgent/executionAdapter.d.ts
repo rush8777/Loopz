@@ -8,6 +8,7 @@ export type ClaimedOperation = {
     target: HighlightTarget;
     expected: HighlightTarget;
     value?: string;
+    valueKind?: "checkbox_state";
 };
 export declare function executeOperation(operation: ClaimedOperation, reader: InterfaceReader, signal: AbortSignal, canDispatch: () => boolean): Promise<"unknown" | "navigating" | "local" | "observed">;
 export type ExecutionAdapter = typeof executeOperation;

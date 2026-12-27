@@ -200,9 +200,9 @@ export class GeoTaskController {
     if (!this.awaitingExecutionConsent) this.acceptOffer();
   }
 
-  answerClarification(clarificationId: string, choice: string) {
-    if (this.task?.clarification?.id === clarificationId && this.task.clarification.choices.some(item => item.id === choice)) {
-      return this.updateTask("clarify", undefined, undefined, undefined, { clarificationId, choice });
+  answerClarification(clarificationId: string, choice: string, value?: string) {
+    if (this.task?.clarification?.id === clarificationId && (this.task.clarification.choices.some(item => item.id === choice && item.value === value) || choice === "visitor" && !!this.task.clarification.input && typeof value === "string")) {
+      return this.updateTask("clarify", undefined, undefined, undefined, { clarificationId, choice, value });
     }
   }
 
@@ -214,7 +214,7 @@ export class GeoTaskController {
 
   async updateTask(event: "accept" | "arrive" | "pause" | "resume" | "continue" | "cancel" | "observe" | "extend" | "operation_result" | "take_control" | "clarify",
     offer?: AdaptiveTaskAction, observedAction?: string,
-    operation?: { id: string; outcome?: "verified" | "unknown" }, clarification?: { clarificationId: string; choice: string }) {
+    operation?: { id: string; outcome?: "verified" | "unknown" }, clarification?: { clarificationId: string; choice: string; value?: string }) {
     const taskId = offer?.actionId ?? this.task?.id;
     if (!taskId || this.destroyed || this.runtime.walkthroughActive()) return;
     const stopping = event === "cancel" || event === "pause" || event === "take_control";

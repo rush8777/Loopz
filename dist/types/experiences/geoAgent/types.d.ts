@@ -113,7 +113,12 @@ export type AdaptiveTaskView = {
         choices: {
             id: string;
             label: string;
+            value?: string;
         }[];
+        input?: {
+            type: "text" | "number";
+            maxLength: number;
+        };
     };
     execution?: boolean;
     automatic?: boolean;

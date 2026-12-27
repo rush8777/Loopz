@@ -6,7 +6,7 @@ export type ClaimedOperation = {
   id: string; expiresAt: number; highlightActionId: string;
   action: "click" | "type" | "select" | "navigate";
   completion: "expanded" | "visible" | "local_value" | "route";
-  target: HighlightTarget; expected: HighlightTarget; value?: string;
+  target: HighlightTarget; expected: HighlightTarget; value?: string; valueKind?: "checkbox_state";
 };
 
 function unobstructed(element: HTMLElement) {
@@ -18,8 +18,8 @@ function unobstructed(element: HTMLElement) {
   return !!hit && (hit === element || element.contains(hit));
 }
 
-function setValue(element: HTMLInputElement | HTMLSelectElement, value: string) {
-  const prototype = element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLSelectElement.prototype;
+function setValue(element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, value: string) {
+  const prototype = element instanceof HTMLInputElement ? HTMLInputElement.prototype : element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLSelectElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
   if (!setter) return false;
   setter.call(element, value);
@@ -82,29 +82,38 @@ export async function executeOperation(operation: ClaimedOperation, reader: Inte
     const value = operation.value;
     if (typeof value !== "string" || operation.completion !== "local_value") return "unknown";
     let check: (() => boolean) | undefined;
-    if (operation.action === "type" && target instanceof HTMLInputElement && target.type === "number" &&
-        !target.readOnly && !target.matches(":disabled")) {
-      // Validate the exact reviewed value on a detached input before dispatching any events.
-      const candidate = target.cloneNode() as HTMLInputElement;
-      candidate.value = value;
-      if (!value || candidate.value !== value || !Number.isFinite(candidate.valueAsNumber) || !candidate.validity.valid || !focus()) return "unknown";
-      const reviewed = target.cloneNode() as HTMLInputElement;
-      reviewed.value = value;
-      if (target.type !== "number" || target.readOnly || target.matches(":disabled") || reviewed.value !== value || !reviewed.validity.valid) return "unknown";
+    if (operation.action === "type" && (target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLInputElement && ["number", "search", "text"].includes(target.type))) {
+      const acceptable = () => {
+        if (!value || target.readOnly || target.matches(":disabled") || target instanceof HTMLInputElement && !["number", "search", "text"].includes(target.type)) return false;
+        if (target.maxLength >= 0 && value.length > target.maxLength) return false;
+        if (target.minLength >= 0 && value.length < target.minLength) return false;
+        const candidate = target.cloneNode() as HTMLInputElement | HTMLTextAreaElement;
+        candidate.value = value;
+        return candidate.value === value && candidate.validity.valid &&
+          (!(candidate instanceof HTMLInputElement) || candidate.type !== "number" || Number.isFinite(candidate.valueAsNumber));
+      };
+      if (!acceptable() || !focus() || !acceptable()) return "unknown";
       if (target.value !== value) { dispatch(); if (!setValue(target, value)) return "unknown"; }
       check = () => target.value === value && target.validity.valid;
-    } else if (operation.action === "type" && target instanceof HTMLInputElement && ["search", "text"].includes(target.type) &&
-      !target.readOnly && !target.disabled && !target.form && (target.maxLength < 0 || value.length <= target.maxLength)) {
-      if (!focus() || !["search", "text"].includes(target.type) || target.readOnly || target.matches(":disabled") || target.form ||
-        target.maxLength >= 0 && value.length > target.maxLength) return "unknown";
-      if (target.value !== value) { dispatch(); if (!setValue(target, value)) return "unknown"; }
-      check = () => target.value === value;
-    } else if (operation.action === "select" && target instanceof HTMLSelectElement && !target.multiple && !target.disabled &&
+    } else if (operation.action === "select" && operation.valueKind === "checkbox_state") {
+      if (!["true", "false"].includes(value)) return "unknown";
+      const desired = value === "true";
+      if (target instanceof HTMLInputElement && target.type === "checkbox" && !target.matches(":disabled")) {
+        if (target.indeterminate) return "unknown";
+        if (target.checked !== desired) { dispatch(); target.click(); }
+        check = () => target.checked === desired && !target.indeterminate;
+      } else if (operation.target.role === "checkbox" && target.getAttribute("role") === "checkbox" && nonSubmitting(target) &&
+        ["true", "false"].includes(target.getAttribute("aria-checked") ?? "")) {
+        if (target.getAttribute("aria-checked") !== value) { dispatch(); target.click(); }
+        check = () => target.getAttribute("aria-checked") === value;
+      }
+    } else if (operation.action === "select" && target instanceof HTMLSelectElement && !target.multiple && !target.matches(":disabled") &&
         Array.from(target.options).filter(option => option.value === value && !option.disabled && !option.closest("optgroup[disabled]")).length === 1) {
       if (target.value !== value) { dispatch(); if (!setValue(target, value)) return "unknown"; }
       check = () => target.value === value;
     } else if (operation.action === "select" && target instanceof HTMLInputElement && ["radio", "checkbox"].includes(target.type) &&
-        target.value === value && !target.disabled) {
+        target.value === value && !target.matches(":disabled")) {
       if (!target.checked) { dispatch(); target.click(); }
       check = () => target.checked;
     } else if (operation.action === "select" && operation.target.role === "option" && value === operation.target.label && nonSubmitting(target)) {

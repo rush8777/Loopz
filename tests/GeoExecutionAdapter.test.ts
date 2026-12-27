@@ -69,6 +69,39 @@ describe("Geo execution browser adapter", () => {
     expect(changed).not.toHaveBeenCalled();
   });
 
+  it("changes native checkbox state in both directions, without toggling twice", async () => {
+    const field = document.querySelector("input")!;
+    field.type = "checkbox";
+    const checkbox = { ...target, role: "checkbox" };
+    const changed = vi.fn();
+    field.addEventListener("change", changed);
+    const check = claim({ target: checkbox, expected: checkbox, action: "select", valueKind: "checkbox_state", value: "true" });
+    expect(await dispatch(check)).toBe("local");
+    expect(field.checked).toBe(true);
+    expect(await dispatch(check)).toBe("local");
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(await dispatch({ ...check, value: "false" })).toBe("local");
+    expect(field.checked).toBe(false);
+    expect(changed).toHaveBeenCalledTimes(2);
+    field.indeterminate = true;
+    expect(await dispatch(check)).toBe("unknown");
+    expect(field.checked).toBe(false);
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  it("enters a reviewed text field inside a form without submitting", async () => {
+    const field = document.querySelector("input")!;
+    field.type = "text";
+    const form = document.createElement("form");
+    field.after(form);
+    form.append(field);
+    const submit = vi.fn();
+    form.addEventListener("submit", submit);
+    expect(await dispatch(claim({ value: "Visitor value" }))).toBe("local");
+    expect(field.value).toBe("Visitor value");
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it.each(["hidden", "disabled", "duplicate", "sensitive", "obstructed", "expired", "cancelled", "read-only"] as const)(
     "leaves a %s target untouched", async issue => {
       const input = document.querySelector("input")!;

@@ -58,7 +58,7 @@ export declare class GeoTaskController {
     clearTask(): void;
     private armTaskExpiry;
     startTask(action: AdaptiveTaskAction, requiresScreen: boolean): void;
-    answerClarification(clarificationId: string, choice: string): Promise<void> | undefined;
+    answerClarification(clarificationId: string, choice: string, value?: string): Promise<void> | undefined;
     retryHighlight(): void;
     updateTask(event: "accept" | "arrive" | "pause" | "resume" | "continue" | "cancel" | "observe" | "extend" | "operation_result" | "take_control" | "clarify", offer?: AdaptiveTaskAction, observedAction?: string, operation?: {
         id: string;
@@ -66,6 +66,7 @@ export declare class GeoTaskController {
     }, clarification?: {
         clarificationId: string;
         choice: string;
+        value?: string;
     }): Promise<void>;
     private executeCurrentStep;
     resumeTaskPresentation(): void;

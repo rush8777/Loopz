@@ -313,6 +313,8 @@
 .geo-dock-row button svg{width:16px;height:16px}.geo-dock-row button:hover,.geo-dock-row button[aria-expanded=true]{background:#ffffff20;color:#fff}
 .geo-dock-expanded,.geo-dock-menu{position:absolute;bottom:calc(100% + 9px);left:50%;transform:translateX(-50%);width:min(310px,calc(100vw - 24px));max-height:min(340px,calc(100dvh - 100px));overflow:auto;overscroll-behavior:contain;padding:12px;border:1px solid var(--border);border-radius:18px;background:var(--bg);color:var(--ink);box-shadow:0 12px 36px #11182725;pointer-events:auto}
 .geo-dock-expanded p{margin:0 0 10px;font-size:13px;line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}
+.geo-dock-expanded form input{width:100%;box-sizing:border-box;margin:0 0 6px;padding:9px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--ink)}
+.geo-dock-expanded form{margin-bottom:6px}
 .geo-dock-expanded .geo-prompt-label{font-size:11px;font-weight:650;color:var(--muted);margin-bottom:6px}
 .geo-dock-expanded button,.geo-dock-menu button{display:flex;align-items:center;justify-content:space-between;width:100%;height:auto;min-height:38px;text-align:start;font-size:12px;line-height:1.35;padding:9px 11px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--ink);margin:0;white-space:normal;overflow-wrap:anywhere}
 .geo-dock-expanded button+button,.geo-dock-menu button+button{margin-top:6px}.geo-dock-expanded button:hover,.geo-dock-menu button:hover{border-color:var(--brand)}
@@ -638,18 +640,38 @@
               if (allow.isConnected) allow.focus();
             });
           }
+          if (!approval && (clarification == null ? void 0 : clarification.input)) {
+            const form = document.createElement("form");
+            const field = document.createElement("input");
+            field.type = "text";
+            field.inputMode = clarification.input.type === "number" ? "decimal" : "text";
+            field.maxLength = clarification.input.maxLength;
+            field.required = true;
+            field.autocomplete = "off";
+            field.setAttribute("aria-label", "Value for this step");
+            field.placeholder = "Enter value";
+            const submit = this.button("Use this value");
+            submit.type = "submit";
+            submit.classList.add("geo-primary");
+            form.append(field, submit);
+            form.addEventListener("submit", (event) => {
+              event.preventDefault();
+              if (field.value.trim()) void controller.answerClarification(clarification.id, "visitor", field.value);
+            });
+            this.prompt.append(form);
+          }
           if (!approval && clarification) for (const choice of clarification.choices) {
             const button2 = this.button(choice.label);
             button2.disabled = working;
             button2.addEventListener("click", () => {
               button2.disabled = true;
-              void controller.answerClarification(clarification.id, choice.id);
+              void controller.answerClarification(clarification.id, choice.id, choice.value);
             });
             this.prompt.append(button2);
           }
           if (clarification) queueMicrotask(() => {
             var _a;
-            return (_a = this.prompt.querySelector("button")) == null ? void 0 : _a.focus();
+            return (_a = this.prompt.querySelector("input") ?? this.prompt.querySelector("button")) == null ? void 0 : _a.focus();
           });
         }
       }
@@ -916,10 +938,10 @@
       this.runtime.changed();
       if (!this.awaitingExecutionConsent) this.acceptOffer();
     }
-    answerClarification(clarificationId, choice) {
+    answerClarification(clarificationId, choice, value) {
       var _a, _b;
-      if (((_b = (_a = this.task) == null ? void 0 : _a.clarification) == null ? void 0 : _b.id) === clarificationId && this.task.clarification.choices.some((item) => item.id === choice)) {
-        return this.updateTask("clarify", void 0, void 0, void 0, { clarificationId, choice });
+      if (((_b = (_a = this.task) == null ? void 0 : _a.clarification) == null ? void 0 : _b.id) === clarificationId && (this.task.clarification.choices.some((item) => item.id === choice && item.value === value) || choice === "visitor" && !!this.task.clarification.input && typeof value === "string")) {
+        return this.updateTask("clarify", void 0, void 0, void 0, { clarificationId, choice, value });
       }
     }
     retryHighlight() {
