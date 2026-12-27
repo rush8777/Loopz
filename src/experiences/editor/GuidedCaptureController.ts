@@ -66,7 +66,7 @@ export class GuidedCaptureController {
     session: EditorSession,
     private readonly draft: EditorDraft,
     private readonly applied: (version: EditorDraft["version"]) => void,
-    private readonly closed: () => void,
+    private readonly closed: (finished?: boolean) => void,
     private readonly dock = new EditorDock(),
   ) {
     this.root = dock.root;
@@ -75,14 +75,18 @@ export class GuidedCaptureController {
     this.revision = draft.version.revision;
   }
 
+  private get skillRecording(): boolean { return this.draft.recordingPurpose === "skill_demonstration"; }
+
   mount(): void {
     this.dock.host.dataset.movcuesGuideCapture = "";
-    this.dock.mount(captureStyles, captureControls, capturePopups);
+    this.dock.mount(captureStyles, captureControls(this.skillRecording), capturePopups(this.skillRecording));
     const signal = this.listeners.signal;
     this.root.addEventListener("click", this.handleClick, { signal });
-    this.root.addEventListener("input", this.handleInput, { signal });
-    this.root.addEventListener("change", this.handleChange, { signal });
-    this.root.querySelector("form")?.addEventListener("submit", event => { event.preventDefault(); void this.planGuide(); });
+    if (!this.skillRecording) {
+      this.root.addEventListener("input", this.handleInput, { signal });
+      this.root.addEventListener("change", this.handleChange, { signal });
+      this.root.querySelector("form")?.addEventListener("submit", event => { event.preventDefault(); void this.planGuide(); }, { signal });
+    }
     this.selection = new GuideCaptureSelection(element => this.select(element));
     this.unsubscribe = this.route.onChange(() => {
       this.journey.routeChanged();
@@ -190,8 +194,9 @@ export class GuidedCaptureController {
 
   private adopt(remote: StoredGuideCapture): void {
     // The server seeds new captures with the legacy Select default. Saved modes are authoritative.
+    if ((remote.recordingPurpose ?? "guide") !== (this.draft.recordingPurpose ?? "guide")) throw new Error("Recording purpose changed. Reopen from the dashboard.");
     const fresh = remote.checkpointRevision === 0 && !remote.targets.length && !remote.observations?.length && !remote.workflow;
-    this.checkpoint = { mode: fresh ? "navigate" : remote.mode, targets: remote.targets, paused: remote.paused, observations: remote.observations, workflow: remote.workflow };
+    this.checkpoint = { mode: fresh ? "navigate" : remote.mode, targets: remote.targets, paused: remote.paused, observations: remote.observations, workflow: this.skillRecording ? undefined : remote.workflow };
     this.revision = remote.revision;
     this.checkpointRevision = remote.checkpointRevision;
     this.pending = false;
@@ -202,7 +207,14 @@ export class GuidedCaptureController {
   private readLocal(): LocalCheckpoint | null {
     try {
       const item = JSON.parse(sessionStorage.getItem(this.key) ?? sessionStorage.getItem(this.previousKey) ?? "null") as LocalCheckpoint | null;
-      if (item && typeof item.prompt === "string" && Number.isInteger(item.baseRevision) && Array.isArray(item.checkpoint?.targets)) return item;
+      if (item && typeof item.prompt === "string" && Number.isInteger(item.baseRevision) && Array.isArray(item.checkpoint?.targets)) {
+        if (this.skillRecording) {
+          delete item.checkpoint.workflow;
+          if (item.sending) delete item.sending.workflow;
+          item.prompt = "";
+        }
+        return item;
+      }
     } catch { /* A server checkpoint is also available. */ }
     return null;
   }
@@ -227,6 +239,7 @@ export class GuidedCaptureController {
   }
 
   private workflowChanged(): void {
+    if (this.skillRecording) return;
     if (this.state === "expired" || this.state === "loading") return;
     this.checkpoint = { ...this.checkpoint, workflow: {
       stage: this.state, prompt: this.prompt, draftRevision: this.revision, plan: this.plan ? structuredClone(this.plan) : undefined,
@@ -423,6 +436,7 @@ export class GuidedCaptureController {
       this.setMode("select");
       this.message("Select the replacement element on this page.");
     }
+    if (this.skillRecording) return;
     if ("compile" in action) void this.compile();
     if ("editCapture" in action) { this.state = "capture"; this.plan = undefined; this.message(""); this.workflowChanged(); this.update(); }
     if ("editPlan" in action) { this.state = "plan"; this.candidate = undefined; this.preview.destroy(); this.message(""); this.workflowChanged(); this.update(); }
@@ -449,11 +463,16 @@ export class GuidedCaptureController {
   private async finishCapture(): Promise<void> {
     this.busy = true;
     this.update();
-    const saved = await this.syncCheckpoint();
-    if (this.destroyed) return;
-    this.busy = false;
-    if (saved) this.closed();
-    else this.update();
+    try {
+      if (!await this.syncCheckpoint() || this.destroyed) return;
+      if (this.skillRecording) {
+        await this.bridge.finishCapture(this.checkpointRevision);
+        if (this.destroyed) return;
+        try { sessionStorage.removeItem(this.key); sessionStorage.removeItem(this.previousKey); } catch { /* Checkpoint is finalized. */ }
+      }
+      this.closed(this.skillRecording);
+    } catch (error) { this.report(error); }
+    finally { this.busy = false; if (!this.destroyed) this.update(); }
   }
 
   private async discard(): Promise<void> {
@@ -515,6 +534,7 @@ export class GuidedCaptureController {
   };
 
   private async planGuide(): Promise<void> {
+    if (this.skillRecording) return;
     if (this.busy || this.state !== "capture" || !this.checkpoint.targets.length || !this.prompt.trim()) return;
     await this.run("Geo is planning your guide…", async signal => {
       if (!await this.syncCheckpoint() || signal.aborted) return;
@@ -577,6 +597,7 @@ export class GuidedCaptureController {
   }
 
   private async compile(restoredStepId?: string): Promise<void> {
+    if (this.skillRecording) return;
     const plan = this.plan;
     if (!plan || this.busy) return;
     if (plan.steps.some(step => step.advance.type === "unconfigured")) { this.message("Choose how to advance each step marked for configuration."); return; }
@@ -645,6 +666,7 @@ export class GuidedCaptureController {
   }
 
   private async apply(): Promise<void> {
+    if (this.skillRecording) return;
     const candidate = this.candidate;
     const plan = this.plan;
     if (!candidate || !plan || this.busy) return;

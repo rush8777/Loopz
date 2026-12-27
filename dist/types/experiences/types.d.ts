@@ -384,6 +384,7 @@ export type EditorChecklistDefinition = RuntimeChecklistDefinition & {
 };
 export interface EditorDraft {
     guidedCapture?: boolean;
+    recordingPurpose?: "guide" | "skill_demonstration";
     references?: {
         guides: Array<{
             id: string;

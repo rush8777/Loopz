@@ -70,7 +70,7 @@ test("composes a Guide Skill from an on-site recording and publishes the reviewe
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(/\/analytics$/);
   await page.goto("/experiences/geo-agents/skills");
-  await page.getByRole("button", { name: "New natural-language skill" }).click();
+  await page.getByRole("button", { name: "New skill", exact: true }).click();
   await page.getByLabel("What should Geo help users accomplish?").fill("Show visitors how to find project features.");
   await page.getByRole("button", { name: "Next", exact: true }).click();
   await expect(page.getByRole("radio", { name: /Guide the visitor/ })).toBeChecked();
@@ -83,6 +83,7 @@ test("composes a Guide Skill from an on-site recording and publishes the reviewe
   const editor = await opened;
   const panel = capture(editor);
   await expect(panel.getByRole("button", { name: "Navigate", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.locator("[data-capture-geo],[data-generate],[data-capture-review],[data-prompt-form],[data-compile],[data-apply]")).toHaveCount(0);
   await panel.getByRole("button", { name: "Select", exact: true }).click();
   await editor.locator("#nav-feature").click();
   await panel.getByRole("button", { name: "Pause", exact: true }).click();
@@ -114,8 +115,9 @@ test("composes a Guide Skill from an on-site recording and publishes the reviewe
   expect(checkpoint).not.toContain("8427");
   expect(checkpoint).not.toContain("secret-demo");
   expect(checkpoint).not.toContain("example-private-value");
+  const closed = editor.waitForEvent("close");
   await panel.getByRole("button", { name: "Finish recording" }).click();
-  await expect(panel).toHaveCount(0);
+  await closed;
 
   const generation = page.waitForResponse(response => response.url().endsWith("/workflows/generate"));
   await page.getByRole("button", { name: "Generate from recording" }).click();

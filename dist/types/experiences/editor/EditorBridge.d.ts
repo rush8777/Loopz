@@ -33,6 +33,7 @@ export declare class EditorBridge {
     saveCapture(checkpoint: GuideCaptureCheckpoint, checkpointRevision: number): Promise<{
         checkpointRevision: number;
     }>;
+    finishCapture(checkpointRevision: number): Promise<void>;
     planCapture(input: GuideCaptureRevision & {
         prompt: string;
     }, signal: AbortSignal): Promise<{

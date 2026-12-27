@@ -230,9 +230,10 @@ export class EditorModeController {
     if (draft.guidedCapture && this.guide && draft.experience.builderMode === "onsite") {
       this.capture = new GuidedCaptureController(bridge, session, draft, version => {
         void this.activate(session, { requestedStep: 0, launchPath: this.guideLaunchPath }, { ...draft, guidedCapture: false, version }, true);
-      }, () => {
+      }, finished => {
         window.opener?.focus();
         this.teardown(true, false, true);
+        if (finished && window.opener) window.close();
       }, this.dock);
       this.capture.mount();
     } else this.mount();

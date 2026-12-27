@@ -38,7 +38,8 @@ export declare class GuidedCaptureController {
     private busy;
     private reconnecting;
     private destroyed;
-    constructor(bridge: CaptureBridge, session: EditorSession, draft: EditorDraft, applied: (version: EditorDraft["version"]) => void, closed: () => void, dock?: EditorDock);
+    constructor(bridge: CaptureBridge, session: EditorSession, draft: EditorDraft, applied: (version: EditorDraft["version"]) => void, closed: (finished?: boolean) => void, dock?: EditorDock);
+    private get skillRecording();
     mount(): void;
     expire(): void;
     setReconnecting(reconnecting: boolean): void;

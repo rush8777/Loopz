@@ -9136,6 +9136,9 @@ ${themeCss}`;
     saveCapture(checkpoint, checkpointRevision) {
       return this.captureRequest("", "PUT", { ...checkpoint, checkpointRevision });
     }
+    finishCapture(checkpointRevision) {
+      return this.captureRequest("/finish", "POST", { checkpointRevision });
+    }
     planCapture(input2, signal) {
       return this.captureRequest("/plan", "POST", input2, signal);
     }
@@ -9582,8 +9585,8 @@ ${themeCss}`;
   textarea{resize:vertical}
   [hidden]{display:none!important}
 `;
-  const captureControls = `
-  <div class="dock-group">${dockTrigger("generate", "Plan a guide with Geo", geoDockMark + "<span>Geo</span>", "data-capture-geo")}</div>
+  const captureControls = (skill) => `
+  ${skill ? "" : `<div class="dock-group">${dockTrigger("generate", "Plan a guide with Geo", geoDockMark + "<span>Geo</span>", "data-capture-geo")}</div>`}
   <div class="dock-group dock-modes" data-capture-modes role="group" aria-label="Capture mode">
     <button type="button" data-mode="select" title="Select elements ? Shift + F8">${dockIcon("select")} Select</button>
     <button type="button" data-mode="navigate" title="Navigate ? Shift + F8">${dockIcon("navigate")} Navigate</button>
@@ -9591,27 +9594,27 @@ ${themeCss}`;
   <div class="dock-group" data-capture-actions>
     ${dockTrigger("targets", "Captured elements", '<span class="dock-chip" data-capture-count>0 elements</span>')}
     <button type="button" data-undo-target aria-label="Undo last selection" title="Undo last selection">${dockIcon("undo")}</button>
-    ${dockTrigger("generate", "Generate guide", dockIcon("spark") + " Generate", "data-generate data-primary")}
+    ${skill ? "" : dockTrigger("generate", "Generate guide", dockIcon("spark") + " Generate", "data-generate data-primary")}
   </div>
-  <div class="dock-group" data-capture-review hidden>
+  ${skill ? "" : `<div class="dock-group" data-capture-review hidden>
     <span class="dock-indicator" data-capture-stage></span>
     <button type="button" data-previous aria-label="Previous step" title="Previous step" hidden>${dockIcon("left")}</button>
     <span class="dock-chip" data-preview-position hidden></span>
     <button type="button" data-next aria-label="Next step" title="Next step" hidden>${dockIcon("right")}</button>
     ${dockTrigger("generate", "Review guide generation", "Review")}
-  </div>
+  </div>`}
   <div class="dock-group">
     ${dockTrigger("capture-status", "Capture status", '<span class="dock-status-text" data-checkpoint>Restoring?</span>', "data-capture-status")}
     <button type="button" data-pause hidden>Pause</button>
     <button type="button" data-finish-capture hidden>Finish recording</button>
     <button type="button" data-close aria-label="Close Guided Capture" title="Close Guided Capture">${dockIcon("close")}</button>
   </div>`;
-  const capturePopups = dockPopup("targets", "Captured elements", `<div class="dock-pop-body">
+  const capturePopups = (skill) => dockPopup("targets", "Captured elements", `<div class="dock-pop-body">
     <p class="muted" data-instructions role="status"></p>
     <ol data-targets aria-label="Captured elements"></ol>
     <div class="row"><button type="button" data-restart>Restart capture</button><button type="button" data-discard>Discard and close</button></div>
     <small>Shift + F8 switches modes. Shift + Tab also works in menus and listboxes.</small>
-  </div>`) + dockPopup("generate", "Generate a guide", `<div class="dock-pop-body">
+  </div>`) + (skill ? "" : dockPopup("generate", "Generate a guide", `<div class="dock-pop-body">
     <section data-capture hidden>
       <form data-prompt-form>
         <label>What should this guide help users do?
@@ -9634,7 +9637,7 @@ ${themeCss}`;
     </section>
     <p class="muted" data-workflow-message role="status" aria-live="polite" hidden></p>
     <div class="row"><button type="button" data-cancel hidden>Stop</button></div>
-  </div>`, geoDockMark) + dockPopup("capture-status", "Capture status", `<div class="dock-pop-body">
+  </div>`, geoDockMark)) + dockPopup("capture-status", "Capture status", `<div class="dock-pop-body">
     <p class="muted" data-message role="status" aria-live="polite">Restoring capture?</p>
     <p class="muted" data-checkpoint-details role="status"></p>
     <div class="row">
@@ -10052,6 +10055,7 @@ ${themeCss}`;
           this.setMode("select");
           this.message("Select the replacement element on this page.");
         }
+        if (this.skillRecording) return;
         if ("compile" in action) void this.compile();
         if ("editCapture" in action) {
           this.state = "capture";
@@ -10124,18 +10128,23 @@ ${themeCss}`;
       this.key = `movcues:guide-capture:${draft.experience.id}`;
       this.revision = draft.version.revision;
     }
+    get skillRecording() {
+      return this.draft.recordingPurpose === "skill_demonstration";
+    }
     mount() {
       var _a;
       this.dock.host.dataset.movcuesGuideCapture = "";
-      this.dock.mount(dockPanelStyles, captureControls, capturePopups);
+      this.dock.mount(dockPanelStyles, captureControls(this.skillRecording), capturePopups(this.skillRecording));
       const signal = this.listeners.signal;
       this.root.addEventListener("click", this.handleClick, { signal });
-      this.root.addEventListener("input", this.handleInput, { signal });
-      this.root.addEventListener("change", this.handleChange, { signal });
-      (_a = this.root.querySelector("form")) == null ? void 0 : _a.addEventListener("submit", (event) => {
-        event.preventDefault();
-        void this.planGuide();
-      });
+      if (!this.skillRecording) {
+        this.root.addEventListener("input", this.handleInput, { signal });
+        this.root.addEventListener("change", this.handleChange, { signal });
+        (_a = this.root.querySelector("form")) == null ? void 0 : _a.addEventListener("submit", (event) => {
+          event.preventDefault();
+          void this.planGuide();
+        }, { signal });
+      }
       this.selection = new GuideCaptureSelection((element) => this.select(element));
       this.unsubscribe = this.route.onChange(() => {
         var _a2;
@@ -10241,8 +10250,9 @@ ${themeCss}`;
     }
     adopt(remote) {
       var _a;
+      if ((remote.recordingPurpose ?? "guide") !== (this.draft.recordingPurpose ?? "guide")) throw new Error("Recording purpose changed. Reopen from the dashboard.");
       const fresh = remote.checkpointRevision === 0 && !remote.targets.length && !((_a = remote.observations) == null ? void 0 : _a.length) && !remote.workflow;
-      this.checkpoint = { mode: fresh ? "navigate" : remote.mode, targets: remote.targets, paused: remote.paused, observations: remote.observations, workflow: remote.workflow };
+      this.checkpoint = { mode: fresh ? "navigate" : remote.mode, targets: remote.targets, paused: remote.paused, observations: remote.observations, workflow: this.skillRecording ? void 0 : remote.workflow };
       this.revision = remote.revision;
       this.checkpointRevision = remote.checkpointRevision;
       this.pending = false;
@@ -10253,7 +10263,14 @@ ${themeCss}`;
       var _a;
       try {
         const item = JSON.parse(sessionStorage.getItem(this.key) ?? sessionStorage.getItem(this.previousKey) ?? "null");
-        if (item && typeof item.prompt === "string" && Number.isInteger(item.baseRevision) && Array.isArray((_a = item.checkpoint) == null ? void 0 : _a.targets)) return item;
+        if (item && typeof item.prompt === "string" && Number.isInteger(item.baseRevision) && Array.isArray((_a = item.checkpoint) == null ? void 0 : _a.targets)) {
+          if (this.skillRecording) {
+            delete item.checkpoint.workflow;
+            if (item.sending) delete item.sending.workflow;
+            item.prompt = "";
+          }
+          return item;
+        }
       } catch {
       }
       return null;
@@ -10284,6 +10301,7 @@ ${themeCss}`;
     }
     workflowChanged() {
       var _a, _b;
+      if (this.skillRecording) return;
       if (this.state === "expired" || this.state === "loading") return;
       this.checkpoint = { ...this.checkpoint, workflow: {
         stage: this.state,
@@ -10443,11 +10461,24 @@ ${themeCss}`;
     async finishCapture() {
       this.busy = true;
       this.update();
-      const saved = await this.syncCheckpoint();
-      if (this.destroyed) return;
-      this.busy = false;
-      if (saved) this.closed();
-      else this.update();
+      try {
+        if (!await this.syncCheckpoint() || this.destroyed) return;
+        if (this.skillRecording) {
+          await this.bridge.finishCapture(this.checkpointRevision);
+          if (this.destroyed) return;
+          try {
+            sessionStorage.removeItem(this.key);
+            sessionStorage.removeItem(this.previousKey);
+          } catch {
+          }
+        }
+        this.closed(this.skillRecording);
+      } catch (error) {
+        this.report(error);
+      } finally {
+        this.busy = false;
+        if (!this.destroyed) this.update();
+      }
     }
     async discard() {
       this.busy = true;
@@ -10465,6 +10496,7 @@ ${themeCss}`;
       this.closed();
     }
     async planGuide() {
+      if (this.skillRecording) return;
       if (this.busy || this.state !== "capture" || !this.checkpoint.targets.length || !this.prompt.trim()) return;
       await this.run("Geo is planning your guide…", async (signal) => {
         if (!await this.syncCheckpoint() || signal.aborted) return;
@@ -10524,6 +10556,7 @@ ${themeCss}`;
       return (_a = this.checkpoint.targets.find((item) => item.id === id)) == null ? void 0 : _a.target.targetContext.pagePath;
     }
     async compile(restoredStepId) {
+      if (this.skillRecording) return;
       const plan = this.plan;
       if (!plan || this.busy) return;
       if (plan.steps.some((step) => step.advance.type === "unconfigured")) {
@@ -10599,6 +10632,7 @@ ${themeCss}`;
       }, step.id);
     }
     async apply() {
+      if (this.skillRecording) return;
       const candidate = this.candidate;
       const plan = this.plan;
       if (!candidate || !plan || this.busy) return;
@@ -13435,10 +13469,11 @@ ${themeCss}`;
       if (draft.guidedCapture && this.guide && draft.experience.builderMode === "onsite") {
         this.capture = new GuidedCaptureController(bridge, session, draft, (version) => {
           void this.activate(session, { requestedStep: 0, launchPath: this.guideLaunchPath }, { ...draft, guidedCapture: false, version }, true);
-        }, () => {
+        }, (finished) => {
           var _a2;
           (_a2 = window.opener) == null ? void 0 : _a2.focus();
           this.teardown(true, false, true);
+          if (finished && window.opener) window.close();
         }, this.dock);
         this.capture.mount();
       } else this.mount();

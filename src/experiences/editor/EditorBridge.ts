@@ -64,6 +64,9 @@ export class EditorBridge {
   saveCapture(checkpoint: GuideCaptureCheckpoint, checkpointRevision: number): Promise<{ checkpointRevision: number }> {
     return this.captureRequest("", "PUT", { ...checkpoint, checkpointRevision });
   }
+  finishCapture(checkpointRevision: number): Promise<void> {
+    return this.captureRequest("/finish", "POST", { checkpointRevision });
+  }
   planCapture(input: GuideCaptureRevision & { prompt: string }, signal: AbortSignal): Promise<{ plan: CapturePlan }> {
     return this.captureRequest("/plan", "POST", input, signal);
   }

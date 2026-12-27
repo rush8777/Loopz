@@ -23,6 +23,42 @@ afterEach(() => {
 });
 
 describe("Guided Capture", () => {
+  it("keeps skill recording capture-only and finishes only after the checkpoint is saved", async () => {
+    document.body.innerHTML = '<button id="target">Invoice</button>';
+    const recorded = describeCaptureTarget(target(), "one", path());
+    const skillDraft = { ...draft, recordingPurpose: "skill_demonstration" as const };
+    const bridge = {
+      loadCapture: vi.fn().mockResolvedValue({ ...initial, recordingPurpose: "skill_demonstration", targets: [recorded] }),
+      saveCapture: vi.fn().mockResolvedValue({ checkpointRevision: 2 }),
+      finishCapture: vi.fn().mockRejectedValueOnce(new Error("Finish failed")).mockResolvedValue(undefined),
+      planCapture: vi.fn(), previewCapture: vi.fn(), applyCapture: vi.fn(),
+    };
+    const closed = vi.fn();
+    const controller = new GuidedCaptureController(bridge as unknown as CaptureBridge, session, skillDraft, vi.fn(), closed);
+    controller.mount();
+    try {
+      await vi.waitFor(() => expect(button("[data-finish-capture]")?.hidden).toBe(false));
+      expect(checkpoint()!.querySelector("[data-capture-geo],[data-generate],[data-capture-review],[data-prompt-form],[data-compile],[data-apply]")).toBeNull();
+      // A synthetic guide action must not enter the plan/preview state.
+      const forged = document.createElement("button");
+      forged.dataset.editPlan = "";
+      checkpoint()!.querySelector("[data-capture-actions]")!.append(forged);
+      forged.click();
+      expect(button("[data-mode=select]")?.getAttribute("aria-pressed")).toBe("true");
+      button("[data-pause]")!.click();
+      await vi.waitFor(() => expect(bridge.saveCapture).toHaveBeenCalled());
+      button("[data-finish-capture]")!.click();
+      await vi.waitFor(() => expect(bridge.finishCapture).toHaveBeenCalledWith(2));
+      expect(closed).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(button("[data-finish-capture]")?.disabled).toBe(false));
+      button("[data-finish-capture]")!.click();
+      await vi.waitFor(() => expect(closed).toHaveBeenCalledWith(true));
+      expect(bridge.planCapture).not.toHaveBeenCalled();
+      expect(bridge.previewCapture).not.toHaveBeenCalled();
+      expect(bridge.applyCapture).not.toHaveBeenCalled();
+    } finally { controller.destroy(); }
+  });
+
   it("starts fresh captures in Navigate and switches on keydown without moving focus", async () => {
     document.body.innerHTML = '<button id="target">Menu</button><input id="field">';
     const bridge = {

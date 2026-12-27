@@ -62,7 +62,9 @@ export interface GuideCaptureRevision {
     revision: number;
     checkpointRevision: number;
 }
-export type StoredGuideCapture = GuideCaptureCheckpoint & GuideCaptureRevision;
+export type StoredGuideCapture = GuideCaptureCheckpoint & GuideCaptureRevision & {
+    recordingPurpose?: EditorDraft["recordingPurpose"];
+};
 export type CaptureAdvance = {
     type: "button" | "element_click";
 } | {
@@ -104,6 +106,7 @@ export interface CaptureBridge {
     saveCapture(checkpoint: GuideCaptureCheckpoint, checkpointRevision: number): Promise<{
         checkpointRevision: number;
     }>;
+    finishCapture(checkpointRevision: number): Promise<void>;
     planCapture(input: GuideCaptureRevision & {
         prompt: string;
     }, signal: AbortSignal): Promise<{
