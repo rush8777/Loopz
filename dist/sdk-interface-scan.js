@@ -818,8 +818,8 @@
       return result.json();
     }
     return {
-      async stage(elements) {
-        const result = await request("/draft", { elements });
+      async stage(elements, publish = false, complete = false) {
+        const result = await request("/draft", { elements, ...publish && { publish, complete } });
         access.version = result.version;
         return result;
       },
@@ -990,6 +990,7 @@
         const sameLabel = sameRole.filter((saved2) => (!selectors.length || !saved2.selectors.length) && saved2.label.toLowerCase() === (name == null ? void 0 : name.toLowerCase()) && saved2.container === facts.container);
         const matches = sameLocator.length ? sameLocator : sameLabel;
         const saved = matches.length === 1 && matches[0].label === name ? matches[0] : void 0;
+        if (access.autoApprove && !replaced) reviewed.checked = (saved == null ? void 0 : saved.readable) ?? !saved;
         const record = {
           facts,
           name,
@@ -1148,7 +1149,7 @@
         saveButton.disabled = finishButton.disabled = generateButton.disabled = active;
         regenerateButton.disabled = confirmEdit.disabled = editText.disabled = active;
       }
-      async function stage(selection, signal) {
+      async function stage(selection, signal, publish = false) {
         var _a, _b;
         const entries = [...selection];
         const elements = entries.map(([element, record]) => {
@@ -1187,7 +1188,7 @@
           let end = start;
           let bytes = 0;
           while (end < elements.length && bytes + sizes[end] <= 65e3) bytes += sizes[end++];
-          const response = await client.stage(elements.slice(start, end));
+          const response = await client.stage(elements.slice(start, end), publish, publish && start === 0 && end === elements.length && candidates.size < MAX_CANDIDATES && selection.size === [...candidates.values()].filter((record) => !record.reviewed.disabled).length);
           differences.overflow += ((_a = response.differences) == null ? void 0 : _a.overflow) ?? 0;
           differences.ambiguous += ((_b = response.differences) == null ? void 0 : _b.ambiguous) ?? 0;
           for (const match of response.matches ?? []) {
@@ -1212,8 +1213,8 @@
         emphasize();
         status("Saving…", "Saving the reviewed elements to the draft.");
         try {
-          const { differences } = await stage(selection);
-          status("Draft saved", (differences == null ? void 0 : differences.overflow) || (differences == null ? void 0 : differences.ambiguous) ? `Draft saved. ${differences.overflow} exceeded the catalog limit and ${differences.ambiguous} had ambiguous identities. Review in Knowledge.` : "Draft saved. Approve it in Knowledge.");
+          const { differences } = await stage(selection, void 0, !!access.autoApprove);
+          status(access.autoApprove ? "Scan saved" : "Draft saved", (differences == null ? void 0 : differences.overflow) || (differences == null ? void 0 : differences.ambiguous) ? `Draft saved. ${differences.overflow} exceeded the catalog limit and ${differences.ambiguous} had ambiguous identities. Review in Knowledge.` : access.autoApprove ? "Eligible controls saved. Review exceptions in Knowledge." : "Draft saved. Approve it in Knowledge.");
         } catch (error) {
           status("Save failed", error instanceof Error ? error.message : "Reopen the scanner to try again.");
         } finally {

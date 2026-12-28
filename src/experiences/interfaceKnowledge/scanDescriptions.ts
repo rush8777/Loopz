@@ -17,6 +17,7 @@ export type ScanDescription = {
   provenance?: DescriptionProvenance;
   needsDescription: boolean;
   manuallyEdited: boolean;
+  readable?: boolean;
 };
 
 export type ScanSuggestion = {
@@ -32,6 +33,7 @@ export type ScanExchange = {
   version: number;
   expiresAt: string;
   elements?: ScanDescription[];
+  autoApprove?: boolean;
 };
 
 export class ScanRequestError extends Error {
@@ -64,9 +66,9 @@ export function scanDescriptionClient(endpoint: string, access: ScanExchange, se
   }
 
   return {
-    async stage(elements: unknown[]) {
-      const result = await request<{ version: number; differences?: { overflow: number; ambiguous: number };
-        matches?: { index: number; element: ScanDescription }[] }>("/draft", { elements });
+    async stage(elements: unknown[], publish = false, complete = false) {
+      const result = await request<{ version: number; automatic?: boolean; differences?: { overflow: number; ambiguous: number };
+        matches?: { index: number; element: ScanDescription }[] }>("/draft", { elements, ...(publish && { publish, complete }) });
       access.version = result.version;
       return result;
     },

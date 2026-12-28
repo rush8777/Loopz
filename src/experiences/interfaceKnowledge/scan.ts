@@ -165,6 +165,7 @@ export const scanner: ScanRuntime = {
         && saved.label.toLowerCase() === name?.toLowerCase() && saved.container === facts.container);
       const matches = sameLocator.length ? sameLocator : sameLabel;
       const saved = matches.length === 1 && matches[0].label === name ? matches[0] : undefined;
+      if (access.autoApprove && !replaced) reviewed.checked = saved?.readable ?? !saved;
       const record: Candidate = { facts, name, item, reviewed, edit, saved, description: saved?.description ?? "",
         selectors, region, destination, detail, detailStatus };
       candidates.set(element, record);
@@ -318,7 +319,7 @@ export const scanner: ScanRuntime = {
     }
 
     type Selection = Map<Element, Candidate>;
-    async function stage(selection: Selection, signal?: AbortSignal) {
+    async function stage(selection: Selection, signal?: AbortSignal, publish = false) {
       const entries = [...selection];
       const elements = entries.map(([element, record]) => {
         const { facts, name, selectors, region, destination, parent } = record;
@@ -349,7 +350,7 @@ export const scanner: ScanRuntime = {
         let end = start;
         let bytes = 0;
         while (end < elements.length && bytes + sizes[end] <= 65_000) bytes += sizes[end++];
-        const response = await client.stage(elements.slice(start, end));
+        const response = await client.stage(elements.slice(start, end), publish, publish && start === 0 && end === elements.length && candidates.size < MAX_CANDIDATES && selection.size === [...candidates.values()].filter(record => !record.reviewed.disabled).length);
         differences.overflow += response.differences?.overflow ?? 0;
         differences.ambiguous += response.differences?.ambiguous ?? 0;
         for (const match of response.matches ?? []) {
@@ -375,10 +376,10 @@ export const scanner: ScanRuntime = {
       emphasize();
       status("Saving…", "Saving the reviewed elements to the draft.");
       try {
-        const { differences } = await stage(selection);
-        status("Draft saved", differences?.overflow || differences?.ambiguous
+        const { differences } = await stage(selection, undefined, !!access.autoApprove);
+        status(access.autoApprove ? "Scan saved" : "Draft saved", differences?.overflow || differences?.ambiguous
           ? `Draft saved. ${differences.overflow} exceeded the catalog limit and ${differences.ambiguous} had ambiguous identities. Review in Knowledge.`
-          : "Draft saved. Approve it in Knowledge.");
+          : access.autoApprove ? "Eligible controls saved. Review exceptions in Knowledge." : "Draft saved. Approve it in Knowledge.");
       } catch (error) {
         status("Save failed", error instanceof Error ? error.message : "Reopen the scanner to try again.");
       } finally { busy(false); }
