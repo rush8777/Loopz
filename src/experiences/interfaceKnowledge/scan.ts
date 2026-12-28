@@ -343,6 +343,7 @@ export const scanner: ScanRuntime = {
       });
       const matches: { index: number; element: ScanDescription }[] = [];
       const differences = { overflow: 0, ambiguous: 0 };
+      let automatic = publish;
       const encoder = new TextEncoder();
       const sizes = elements.map(element => encoder.encode(JSON.stringify(element)).length + 1);
       for (let start = 0; start < elements.length;) {
@@ -351,6 +352,7 @@ export const scanner: ScanRuntime = {
         let bytes = 0;
         while (end < elements.length && bytes + sizes[end] <= 65_000) bytes += sizes[end++];
         const response = await client.stage(elements.slice(start, end), publish, publish && start === 0 && end === elements.length && candidates.size < MAX_CANDIDATES && selection.size === [...candidates.values()].filter(record => !record.reviewed.disabled).length);
+        automatic = automatic && !!response.automatic;
         differences.overflow += response.differences?.overflow ?? 0;
         differences.ambiguous += response.differences?.ambiguous ?? 0;
         for (const match of response.matches ?? []) {
@@ -360,7 +362,7 @@ export const scanner: ScanRuntime = {
         }
         start = end;
       }
-      return { differences, matches };
+      return { differences, matches, automatic };
     }
 
     async function saveDraft() {
@@ -376,10 +378,10 @@ export const scanner: ScanRuntime = {
       emphasize();
       status("Saving…", "Saving the reviewed elements to the draft.");
       try {
-        const { differences } = await stage(selection, undefined, !!access.autoApprove);
-        status(access.autoApprove ? "Scan saved" : "Draft saved", differences?.overflow || differences?.ambiguous
+        const { differences, automatic } = await stage(selection, undefined, !!access.autoApprove);
+        status(automatic ? "Scan saved" : "Draft saved", differences?.overflow || differences?.ambiguous
           ? `Draft saved. ${differences.overflow} exceeded the catalog limit and ${differences.ambiguous} had ambiguous identities. Review in Knowledge.`
-          : access.autoApprove ? "Eligible controls saved. Review exceptions in Knowledge." : "Draft saved. Approve it in Knowledge.");
+          : automatic ? "Eligible controls saved. Review exceptions in Knowledge." : "Draft saved. Approve it in Knowledge.");
       } catch (error) {
         status("Save failed", error instanceof Error ? error.message : "Reopen the scanner to try again.");
       } finally { busy(false); }

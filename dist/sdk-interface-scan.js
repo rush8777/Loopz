@@ -1181,6 +1181,7 @@
         });
         const matches = [];
         const differences = { overflow: 0, ambiguous: 0 };
+        let automatic = publish;
         const encoder = new TextEncoder();
         const sizes = elements.map((element) => encoder.encode(JSON.stringify(element)).length + 1);
         for (let start = 0; start < elements.length; ) {
@@ -1189,6 +1190,7 @@
           let bytes = 0;
           while (end < elements.length && bytes + sizes[end] <= 65e3) bytes += sizes[end++];
           const response = await client.stage(elements.slice(start, end), publish, publish && start === 0 && end === elements.length && candidates.size < MAX_CANDIDATES && selection.size === [...candidates.values()].filter((record) => !record.reviewed.disabled).length);
+          automatic = automatic && !!response.automatic;
           differences.overflow += ((_a = response.differences) == null ? void 0 : _a.overflow) ?? 0;
           differences.ambiguous += ((_b = response.differences) == null ? void 0 : _b.ambiguous) ?? 0;
           for (const match of response.matches ?? []) {
@@ -1198,7 +1200,7 @@
           }
           start = end;
         }
-        return { differences, matches };
+        return { differences, matches, automatic };
       }
       async function saveDraft() {
         if (saving) return;
@@ -1213,8 +1215,8 @@
         emphasize();
         status("Saving…", "Saving the reviewed elements to the draft.");
         try {
-          const { differences } = await stage(selection, void 0, !!access.autoApprove);
-          status(access.autoApprove ? "Scan saved" : "Draft saved", (differences == null ? void 0 : differences.overflow) || (differences == null ? void 0 : differences.ambiguous) ? `Draft saved. ${differences.overflow} exceeded the catalog limit and ${differences.ambiguous} had ambiguous identities. Review in Knowledge.` : access.autoApprove ? "Eligible controls saved. Review exceptions in Knowledge." : "Draft saved. Approve it in Knowledge.");
+          const { differences, automatic } = await stage(selection, void 0, !!access.autoApprove);
+          status(automatic ? "Scan saved" : "Draft saved", (differences == null ? void 0 : differences.overflow) || (differences == null ? void 0 : differences.ambiguous) ? `Draft saved. ${differences.overflow} exceeded the catalog limit and ${differences.ambiguous} had ambiguous identities. Review in Knowledge.` : automatic ? "Eligible controls saved. Review exceptions in Knowledge." : "Draft saved. Approve it in Knowledge.");
         } catch (error) {
           status("Save failed", error instanceof Error ? error.message : "Reopen the scanner to try again.");
         } finally {
