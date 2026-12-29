@@ -30,6 +30,7 @@ export type ScanSuggestion = {
 export type ScanExchange = {
   token: string;
   route: string;
+  destinationRoutes?: string[];
   version: number;
   expiresAt: string;
   elements?: ScanDescription[];
@@ -67,6 +68,9 @@ export function scanDescriptionClient(endpoint: string, access: ScanExchange, se
   }
 
   return {
+    async savePreview(image: string) {
+      await request("/preview", { image: image.split(",")[1] });
+    },
     async stage(elements: unknown[], publish = false, complete = false) {
       const result = await request<{ version: number; automatic?: boolean; differences?: { overflow: number; ambiguous: number };
         matches?: { index: number; element: ScanDescription }[]; pending?: string }>("/draft", { elements, pending, ...(publish && { publish, complete }) });

@@ -1,10 +1,10 @@
+import { trustedSelector } from "./discovery";
 import { composedParent, readStrictSemantics, suggestInterfaceLabel } from "../../dom/StrictSemantics";
 import type { GuidancePresentationOptions, HighlightTarget } from "./types";
 import { presentGuidance } from "./GuidancePresentation";
 
 type Walk = (visit: (node: Element) => void, signal: AbortSignal) => boolean;
 const guidanceConflict = "[data-movcues-experience-root],[data-movcues-editor]";
-const trustedSelector = /^\[data-(?:qa|testid|movcues-target)="[a-z][a-z-]{0,29}"\]$/i;
 
 export function resolveHighlightTarget(target: HighlightTarget, signal: AbortSignal, walkInterface: Walk): Element | null {
   if (signal.aborted || target.selectors.some(selector => !trustedSelector.test(selector))) return null;

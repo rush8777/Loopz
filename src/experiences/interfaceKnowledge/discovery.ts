@@ -1,28 +1,52 @@
-import { composedParent, isApprovedSemanticAttribute, strictSemanticRoute } from "../../dom/StrictSemantics";
+import { composedParent, isApprovedSemanticAttribute, isStaticSemanticToken, strictSemanticRoute } from "../../dom/StrictSemantics";
 
 export const MAX_CANDIDATES = 160;
 const attributes = ["data-movcues-target", "data-testid", "data-qa"];
 
-export function safeTargets(element: Element) {
+export const trustedSelector = /^(?:\[(?:data-(?:qa|testid|movcues-target)|id|name)="[a-z][a-z-]{0,29}"\]|a\[href="(?:\.\/|\/)?[a-z][a-z-]{0,29}(?:\/[a-z][a-z-]{0,29})*\/?"\])$/i;
+
+export function safeTargets(element: Element, destination?: string) {
   const root = element.getRootNode();
   if (root !== document) return [];
-  return attributes.flatMap(attribute => {
+  const marked = attributes.flatMap(attribute => {
     const value = element.getAttribute(attribute);
     if (!value || !isApprovedSemanticAttribute(attribute, value, new Set([value]))) return [];
     const selector = `[${attribute}="${value}"]`;
     const matches = document.querySelectorAll(selector);
     return matches.length === 1 && matches[0] === element ? [selector] : [];
   });
+  if (marked.length) return marked;
+
+  // Native attributes are usable only when they identify one control in this document.
+  const native = ["id", "name"].flatMap(attribute => {
+    const value = element.getAttribute(attribute);
+    if (!value || !isStaticSemanticToken(value)) return [];
+    return [`[${attribute}="${value}"]`];
+  });
+  if (destination && element instanceof HTMLAnchorElement) {
+    const href = element.getAttribute("href");
+    if (href) native.push(`a[href="${href}"]`);
+  }
+  return native.filter(selector => {
+    if (selector.length > 58 || !trustedSelector.test(selector)) return false;
+    const matches = document.querySelectorAll(selector);
+    return matches.length === 1 && matches[0] === element;
+  });
 }
 
-export function navigationTarget(element: Element) {
-  if (!(element instanceof HTMLAnchorElement)) return undefined;
-  const url = new URL(element.href);
-  if (url.origin !== location.origin || url.search || url.hash) return undefined;
-  const path = url.pathname.replace(/\/$/, "") || "/";
-  // Slugs may contain private names. Only developer-declared destinations
-  // enter the local review and the backend separately checks registration.
-  return strictSemanticRoute(url, new Set([element.getAttribute("data-movcues-interface-route") ?? ""])) === path ? path : undefined;
+export function navigationTarget(element: Element, registered?: ReadonlySet<string>) {
+  if (!(element instanceof HTMLAnchorElement) || !element.hasAttribute("href")) return undefined;
+  let url: URL;
+  try {
+    url = new URL(element.href);
+  } catch {
+    return undefined;
+  }
+  if (!url || url.origin !== location.origin || url.username || url.password || url.search || url.hash) return undefined;
+  const declared = element.getAttribute("data-movcues-interface-route");
+  // Explicit declarations take precedence. Never transmit an unmatched URL.
+  const allowed = declared === null ? registered : new Set([declared]);
+  return allowed ? strictSemanticRoute(url, allowed) ?? undefined : undefined;
 }
 
 export function semanticParent(element: Element, candidates: ReadonlySet<Element>) {

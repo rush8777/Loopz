@@ -271,7 +271,7 @@ export class GeoTaskController {
         this.clearTask();
         this.runtime.endHighlight();
         this.showTerminal(state.status === "expired" ? "Guidance expired."
-          : state.status === "completed" ? ["Guidance completed.", state.instruction].filter(Boolean).join(" ")
+          : state.status === "completed" ? [state.execution ? "Execution completed." : "Guidance completed.", state.instruction].filter(Boolean).join(" ")
           : "Guidance cancelled.", state.status === "expired" ? "blocked" : "completed");
         this.runtime.report(state.instruction || this.dockTerminal);
       } else {

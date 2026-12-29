@@ -1,3 +1,4 @@
+import { renderPreview } from "./scanPreview";
 import { EditorDock } from "../editor/EditorDock";
 import { dockPanelStyles } from "../editor/EditorDockPanelStyles";
 import { isStrictlyExcluded, normalizeStaticSemanticLabel, readStrictSemantics, suggestInterfaceLabel } from "../../dom/StrictSemantics";
@@ -27,6 +28,7 @@ export const scanner: ScanRuntime = {
     if (!matchesScreenPage(access.route, location.pathname)) return null;
     const controller = new AbortController();
     const client = scanDescriptionClient(endpoint, access, controller.signal);
+    const destinationRoutes = new Set(access.destinationRoutes);
     const savedControls = new Map((access.elements ?? []).map(element => [element.id, element]));
     const path = location.pathname;
     const dock = new EditorDock();
@@ -141,7 +143,8 @@ export const scanner: ScanRuntime = {
         candidates.delete(element);
       }
       const { facts, name } = observed;
-      const selectors = safeTargets(element);
+      const destination = navigationTarget(element, destinationRoutes);
+      const selectors = safeTargets(element, destination);
       const replaced = selectors.length ? [...candidates].find(([node, record]) => !node.isConnected &&
         record.name === name && record.facts.role === facts.role && record.selectors.some(selector => selectors.includes(selector))) : undefined;
       if (replaced) {
@@ -167,7 +170,6 @@ export const scanner: ScanRuntime = {
       const detail = document.createElement("small");
       detailStatus.className = "scan-provenance";
       const region = coarsePosition(element);
-      const destination = navigationTarget(element);
       const sameRole = [...savedControls.values()].filter(saved => saved.role === facts.role);
       const sameLocator = sameRole.filter(saved => saved.selectors.some(selector => selectors.includes(selector)));
       const sameLabel = sameRole.filter(saved => (!selectors.length || !saved.selectors.length)
@@ -197,7 +199,8 @@ export const scanner: ScanRuntime = {
       for (const [element, record] of candidates) {
         const { facts, name, detail, reviewed } = record;
         if (element.isConnected && !isStrictlyExcluded(element, true)) {
-          record.selectors = safeTargets(element);
+          record.destination = navigationTarget(element, destinationRoutes);
+          record.selectors = safeTargets(element, record.destination);
           record.parent = semanticParent(element, observed);
         }
         const ambiguous = (byName.get(nameKey(record)) ?? 0) > 1 && !record.selectors.length;
@@ -437,6 +440,21 @@ export const scanner: ScanRuntime = {
           }
           task.signal.throwIfAborted();
           staged = await stage(selection, task.signal, true);
+        }
+        if (valid() && !task.signal.aborted) {
+          try {
+            const labels = new Map<Element, string>();
+            for (const [element, record] of candidates) {
+              if (record.saved && (record.reviewed.checked || record.saved.readable)) {
+                labels.set(element, record.saved.label);
+              }
+            }
+            const image = renderPreview(labels);
+            if (image) await client.savePreview(image);
+          } catch {
+            if (valid()) status("Draft saved", "The page preview could not be updated.");
+            return;
+          }
         }
         const { differences, automatic } = staged;
         const exceptions = staged.matches.filter(({ element }) => !element.readable).length;

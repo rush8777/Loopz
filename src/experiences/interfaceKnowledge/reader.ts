@@ -1,3 +1,4 @@
+import { trustedSelector as locator } from "./discovery";
 import { resolveHighlightTarget, showInterfaceHighlight } from "./highlight";
 import { composedParent, readStrictSemantics, normalizeStaticSemanticLabel, suggestInterfaceLabel } from "../../dom/StrictSemantics";
 import { coarsePosition } from "./geometry";
@@ -5,7 +6,6 @@ import type { InterfaceReader, ScreenPolicy, ScreenObservation } from "./types";
 
 const candidate = 'a[href],nav,button,input,textarea,select,form,dialog,table,h1,h2,h3,h4,h5,h6,[role]';
 const boundary = 'iframe,script,style,template,table,[role="table"],[role="grid"],[role="treegrid"],[data-private],[data-ignore],[data-analytics-ignore],[data-movcues-private],[data-movcues-no-capture],[data-movcues-editor],[data-movcues-geo-agent],[data-movcues-experience],[data-movcues-checklist],[hidden],[inert],[aria-hidden="true"]';
-const locator = /^\[data-(?:qa|testid|movcues-target)="[a-z][a-z-]{0,29}"\]$/i;
 const MAX_NODES = 1400;
 const MAX_TIME_MS = 70;
 

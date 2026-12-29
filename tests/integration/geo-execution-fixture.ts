@@ -198,7 +198,7 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
     await consent.click();
     if (policy) {
       await expect(page).toHaveURL(new RegExp(end + "$"));
-      await expect(dock).toContainText("Guidance completed.");
+      await expect(dock).toContainText("Execution completed.");
       const elapsedMs = Date.now() - started;
       expect(await page.evaluate(() => ({ search: sessionStorage.getItem("search"), result: sessionStorage.getItem("result-search"), saved: sessionStorage.getItem("saved") }))).toEqual({ search: "Acme", result: "Summary", saved: null });
       expect(operations).toEqual(["type", "navigate", "type"]);
@@ -263,7 +263,7 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
     expect(await calls()).toBe(planned);
     await page.getByRole("button", { name: "Save invoice" }).click();
     await dock.getByRole("button", { name: "Continue" }).click();
-    await expect(dock).toContainText("Guidance completed.");
+    await expect(dock).toContainText("Execution completed.");
     await expect(cursor).toHaveCount(0);
     await dock.getByRole("button", { name: "Dismiss", exact: true }).click();
     await expect(page.getByRole("button", { name: "Explore with Geo Agent" })).toBeVisible();

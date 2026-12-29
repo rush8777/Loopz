@@ -234,6 +234,7 @@
       ...expanded === "true" || expanded === "false" ? { expanded: expanded === "true" } : {}
     };
   }
+  const trustedSelector = /^(?:\[(?:data-(?:qa|testid|movcues-target)|id|name)="[a-z][a-z-]{0,29}"\]|a\[href="(?:\.\/|\/)?[a-z][a-z-]{0,29}(?:\/[a-z][a-z-]{0,29})*\/?"\])$/i;
   function positionFrame(render) {
     let frame = 0;
     return {
@@ -480,7 +481,6 @@
     return true;
   }
   const guidanceConflict = "[data-movcues-experience-root],[data-movcues-editor]";
-  const trustedSelector = /^\[data-(?:qa|testid|movcues-target)="[a-z][a-z-]{0,29}"\]$/i;
   function resolveHighlightTarget(target, signal, walkInterface2) {
     if (signal.aborted || target.selectors.some((selector) => !trustedSelector.test(selector))) return null;
     const names = /* @__PURE__ */ new Set([target.label]);
@@ -537,7 +537,6 @@
   }
   const candidate = "a[href],nav,button,input,textarea,select,form,dialog,table,h1,h2,h3,h4,h5,h6,[role]";
   const boundary = 'iframe,script,style,template,table,[role="table"],[role="grid"],[role="treegrid"],[data-private],[data-ignore],[data-analytics-ignore],[data-movcues-private],[data-movcues-no-capture],[data-movcues-editor],[data-movcues-geo-agent],[data-movcues-experience],[data-movcues-checklist],[hidden],[inert],[aria-hidden="true"]';
-  const locator = /^\[data-(?:qa|testid|movcues-target)="[a-z][a-z-]{0,29}"\]$/i;
   const MAX_NODES = 1400;
   const MAX_TIME_MS = 70;
   function matchesScreenPage(pattern, pathname) {
@@ -613,7 +612,7 @@ ${element.label}`;
       for (const known of policy.elements) {
         if (signal.aborted || performance.now() - start >= 20) break;
         for (const selector of known.selectors) {
-          if (!locator.test(selector)) continue;
+          if (!trustedSelector.test(selector)) continue;
           const matches = document.querySelectorAll(selector);
           if (matches.length > 1 || matches.length && resolved.has(known.id) && resolved.get(known.id) !== matches[0]) {
             ambiguous.add(known.id);
@@ -637,14 +636,14 @@ ${element.label}`;
         if (policy.mode === "live" && policy.discovery && discovered.length < 12 && discoveryRoles.has(facts.role) && element.getAttribute("data-movcues-readable") === "true" && !facts.disabled && !directlyFound.has(element)) {
           const label = normalizeStaticSemanticLabel(element.getAttribute("data-movcues-name"));
           const selector = `[data-movcues-target="${element.getAttribute("data-movcues-target")}"]`;
-          if (label && label.length <= 64 && locator.test(selector) && element.hasAttribute("data-movcues-target") && document.querySelectorAll(selector).length === 1 && document.querySelector(selector) === element && !policy.elements.some((known) => known.selectors.includes(selector) || known.label === label && known.role === facts.role) && coarsePosition(element)) {
+          if (label && label.length <= 64 && trustedSelector.test(selector) && element.hasAttribute("data-movcues-target") && document.querySelectorAll(selector).length === 1 && document.querySelector(selector) === element && !policy.elements.some((known) => known.selectors.includes(selector) || known.label === label && known.role === facts.role) && coarsePosition(element)) {
             discovered.push({ label, selector, role: facts.role });
           }
         }
         if (policy.mode === "live" && policy.discovery && ordinaryLabels.size && ["button", "combobox", "option", "tab", "menuitem"].includes(facts.role) && !facts.disabled && !element.matches('input[type="submit"],button[type="submit"],form button:not([type])') && !directlyFound.has(element)) {
           const name = suggestInterfaceLabel(element);
           const label = name && ordinaryLabels.get(name.toLowerCase());
-          if (label && !policy.elements.some((known) => known.label.toLowerCase() === label.toLowerCase() && known.role === facts.role) && !((_a = policy.excluded) == null ? void 0 : _a.some((known) => known.label.toLowerCase() === label.toLowerCase() && known.role === facts.role || known.selectors.some((selector) => locator.test(selector) && !!element.closest(selector)))) && coarsePosition(element)) {
+          if (label && !policy.elements.some((known) => known.label.toLowerCase() === label.toLowerCase() && known.role === facts.role) && !((_a = policy.excluded) == null ? void 0 : _a.some((known) => known.label.toLowerCase() === label.toLowerCase() && known.role === facts.role || known.selectors.some((selector) => trustedSelector.test(selector) && !!element.closest(selector)))) && coarsePosition(element)) {
             const key = facts.role + "\n" + label;
             if (ordinary.has(key)) ordinary.set(key, null);
             else ordinary.set(key, {

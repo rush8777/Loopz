@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { navigationTarget, safeTargets } from "../src/experiences/interfaceKnowledge/discovery";
 import { matchesScreenPage, reader } from "../src/experiences/interfaceKnowledge/reader";
 import type { ScreenPolicy } from "../src/experiences/interfaceKnowledge/types";
 
@@ -6,6 +7,36 @@ const options = (element: Partial<ScreenPolicy["elements"][number]>) =>
   ({ id: crypto.randomUUID(), label: "Create project", role: "button", selectors: [], ...element });
 const policy = (...elements: ScreenPolicy["elements"]): ScreenPolicy => ({
   revision: crypto.randomUUID(), page: "/projects/:projectId", mode: "live", elements,
+});
+
+it("resolves unique native targets without proprietary attributes", () => {
+  document.body.innerHTML = '<a href="./inventory">Inventory</a><button id="new-project">Create project</button>';
+  const link = document.querySelector("a")!;
+  const destination = navigationTarget(link, new Set(["/inventory"]));
+  expect(safeTargets(link, destination)).toEqual(['a[href="./inventory"]']);
+  expect(safeTargets(link)).toEqual([]);
+  expect(safeTargets(document.querySelector("button")!)).toEqual(['[id="new-project"]']);
+  document.body.append(link.cloneNode(true));
+  expect(safeTargets(link, destination)).toEqual([]);
+  link.href = "/inventory?private=1";
+  expect(safeTargets(link, navigationTarget(link, new Set(["/inventory"])))).toEqual([]);
+  document.body.replaceChildren();
+});
+
+it("discovers only matching static same-origin links during a scan", () => {
+  const link = document.createElement("a");
+  const routes = new Set(["/inventory"]);
+  link.href = "/inventory/";
+  expect(navigationTarget(link, routes)).toBe("/inventory");
+  for (const href of ["/unknown", "/inventory?item=1", "/inventory#tab", "https://other.test/inventory"]) {
+    link.href = href;
+    expect(navigationTarget(link, routes)).toBeUndefined();
+  }
+  link.href = "/inventory";
+  link.dataset.movcuesInterfaceRoute = "/another";
+  expect(navigationTarget(link, routes)).toBeUndefined();
+  link.dataset.movcuesInterfaceRoute = "/inventory";
+  expect(navigationTarget(link)).toBe("/inventory");
 });
 
 beforeEach(() => {

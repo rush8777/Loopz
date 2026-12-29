@@ -223,7 +223,11 @@ export function strictSemanticRoute({ pathname }: Pick<Location, "pathname">, ap
 }
 
 /** Use only reviewed, static selector attributes. No attribute data is returned by readStrictSemantics. */
+export function isStaticSemanticToken(value: string) {
+  return /^[a-z][a-z-]{0,29}$/i.test(value) && !sensitiveText.test(value);
+}
+
 export function isApprovedSemanticAttribute(attribute: string, value: string, approvedValues: ReadonlySet<string>) {
   return ["data-testid", "data-qa", "data-movcues-target"].includes(attribute)
-    && /^[a-z][a-z-]{0,29}$/i.test(value) && !sensitiveText.test(value) && approvedValues.has(value);
+    && isStaticSemanticToken(value) && approvedValues.has(value);
 }

@@ -1,5 +1,328 @@
 (function() {
   "use strict";
+  const SENSITIVE_INPUT_TYPES = /* @__PURE__ */ new Set(["password", "email", "tel", "credit-card", "cc-number"]);
+  const SENSITIVE_TAGS = /* @__PURE__ */ new Set(["INPUT", "TEXTAREA", "SELECT"]);
+  const PRIVATE_ATTRIBUTES = ["data-private", "data-ignore", "data-analytics-ignore"];
+  class SensitiveElementDetector {
+    isSensitiveFormElement(el) {
+      const tag = el.tagName;
+      if (!SENSITIVE_TAGS.has(tag)) return false;
+      if (tag === "INPUT") {
+        const type = (el.getAttribute("type") || "text").toLowerCase();
+        if (SENSITIVE_INPUT_TYPES.has(type)) return true;
+        if (type === "text" || type === "search" || type === "number") return true;
+      }
+      return tag === "TEXTAREA" || tag === "SELECT" ? false : tag === "INPUT";
+    }
+    hasPrivacyMarker(el) {
+      return PRIVATE_ATTRIBUTES.some((attr) => el.hasAttribute(attr));
+    }
+    /** Walk up the tree - if any ancestor (or the element itself) is marked private, the whole subtree is private. */
+    isWithinPrivateSubtree(el) {
+      let node = el;
+      while (node) {
+        if (this.hasPrivacyMarker(node)) return true;
+        node = node.parentElement;
+      }
+      return false;
+    }
+  }
+  function computeElementRole(el) {
+    const explicit = el.getAttribute("role");
+    if (explicit) return explicit;
+    const tag = el.tagName.toLowerCase();
+    if (tag === "button") return "button";
+    if (tag === "a") return "link";
+    if (tag === "input") return `input:${(el.getAttribute("type") || "text").toLowerCase()}`;
+    if (tag === "select") return "select";
+    if (tag === "textarea") return "textarea";
+    return void 0;
+  }
+  const sensitive = new SensitiveElementDetector();
+  const excluded = [
+    "[data-movcues-private]",
+    "[data-movcues-no-capture]",
+    "[data-movcues-editor]",
+    "[data-movcues-experience]",
+    "[data-movcues-picker-overlay]",
+    "[data-movcues-geo-agent]",
+    "[data-movcues-guidance]",
+    "[data-movcues-guidance-cancel]",
+    "[data-movcues-checklist]",
+    "dialog:not([open])",
+    "[hidden]",
+    "[inert]",
+    '[aria-hidden="true"]',
+    "[contenteditable]:not([contenteditable=false])",
+    "iframe",
+    "template",
+    "style",
+    "script"
+  ].join(",");
+  const permittedInputs = /* @__PURE__ */ new Set(["button", "submit", "reset", "checkbox", "radio"]);
+  const roles = /* @__PURE__ */ new Set(["button", "link", "checkbox", "radio", "switch", "tab", "menuitem", "menuitemcheckbox", "menuitemradio"]);
+  const containers = ["nav", "main", "aside", "header", "footer", "form", "fieldset", "section"];
+  function composedParent(element) {
+    if (element.assignedSlot) return element.assignedSlot;
+    if (element.parentElement) return element.parentElement;
+    const root = element.getRootNode();
+    return "host" in root ? root.host : null;
+  }
+  const visibilityRules = 'dialog:not([open]),[hidden],[inert],[aria-hidden="true"],';
+  const decorativeExclusions = excluded.replace(',[aria-hidden="true"]', "");
+  const dataTable = 'table,[role="table"],[role="grid"],[role="treegrid"]';
+  const structuralInputTypes = /* @__PURE__ */ new Set([...permittedInputs, "text", "search", "date", "time", "number", "url"]);
+  function excludedHere(element, structure, own, includeHidden) {
+    var _a;
+    const rules = includeHidden ? excluded : excluded.replace(visibilityRules, "");
+    if (sensitive.hasPrivacyMarker(element) || element.matches(rules)) return true;
+    if (element.matches(dataTable) && (!structure || !own)) return true;
+    if (!structure && element.matches("option,textarea,select")) return true;
+    if (element.matches("input") && !(structure ? structuralInputTypes : permittedInputs).has(element.type)) return true;
+    if (/\b(?:one-time-code|current-password|new-password|cc-[\w-]+|transaction-amount|email|tel[\w-]*)\b/i.test(element.getAttribute("autocomplete") ?? "")) return true;
+    if (!includeHidden) return false;
+    const style = (_a = element.ownerDocument.defaultView) == null ? void 0 : _a.getComputedStyle(element);
+    return (style == null ? void 0 : style.display) === "none" || (style == null ? void 0 : style.visibility) === "hidden" || (style == null ? void 0 : style.visibility) === "collapse" || (style == null ? void 0 : style.contentVisibility) === "hidden" || (style == null ? void 0 : style.opacity) === "0";
+  }
+  function isStrictlyExcluded(element, structure = false, includeHidden = true) {
+    const view = element.ownerDocument.defaultView;
+    if (includeHidden && !element.isConnected || !view || view !== view.top) return true;
+    const ancestors = [element];
+    const visited = /* @__PURE__ */ new Set();
+    while (ancestors.length) {
+      const node = ancestors.pop();
+      if (visited.has(node)) continue;
+      visited.add(node);
+      if (excludedHere(node, structure, node === element, includeHidden)) return true;
+      const composed = composedParent(node);
+      if (composed) ancestors.push(composed);
+      if (node.parentElement && node.parentElement !== composed) ancestors.push(node.parentElement);
+    }
+    return false;
+  }
+  const sensitiveText = /[@<>{}\[\]=\u0000-\u001f\u007f]|(?:https?|mailto|tel|javascript|data):|\b(?:bearer|token|api[ _-]?key|password|passcode|secret|credential|otp)\b|\d{4,}|(?:\+?\d[\s().-]*){7,}|[\p{L}\p{N}_-]{28,}/iu;
+  function normalizeStaticSemanticLabel(text) {
+    const value = text == null ? void 0 : text.normalize("NFKC").replace(/\s+/g, " ").trim();
+    return value && value.length <= 100 && !sensitiveText.test(value) ? value : void 0;
+  }
+  function approvedSemanticText(text, approvedLabels) {
+    const value = normalizeStaticSemanticLabel(text);
+    return value && approvedLabels.has(value) ? value : void 0;
+  }
+  function staticText(element) {
+    let value = "";
+    const pending = [element];
+    let visited = 0;
+    while (pending.length) {
+      const node = pending.pop();
+      if (++visited > 32) return void 0;
+      if (node.nodeType === 3) {
+        value += node.nodeValue ?? "";
+        if (value.length > 200) return void 0;
+        continue;
+      }
+      if (!(node instanceof Element)) continue;
+      if ((node.matches("svg") || node !== element && node.matches('[aria-hidden="true"],img[alt=""]')) && !node.matches(decorativeExclusions) && !sensitive.hasPrivacyMarker(node)) continue;
+      if (isStrictlyExcluded(node, true) || node.shadowRoot || node.matches("slot,input,textarea,select,option")) return void 0;
+      for (let child = node.lastChild; child; child = child.previousSibling) {
+        if (pending.length >= 32) return void 0;
+        pending.push(child);
+      }
+    }
+    return value;
+  }
+  function suggestInterfaceLabel(element) {
+    const declared = element.getAttribute("data-movcues-name");
+    if (declared !== null) return normalizeStaticSemanticLabel(declared);
+    const references = element.getAttribute("aria-labelledby");
+    if (references !== null) {
+      if (references.length > 200) return void 0;
+      const ids = references.trim().split(/\s+/);
+      if (ids.length > 3) return void 0;
+      const tree = element.getRootNode();
+      const labels = ids.map((id) => {
+        const target = tree.getElementById(id);
+        return target && target !== element ? staticText(target) : void 0;
+      });
+      if (labels.some((label) => !label)) return void 0;
+      return normalizeStaticSemanticLabel(labels.join(" "));
+    }
+    const explicit = element.getAttribute("aria-label");
+    if (explicit !== null) return normalizeStaticSemanticLabel(explicit);
+    const associated = element.labels;
+    if (associated == null ? void 0 : associated.length) {
+      if (associated.length !== 1) return void 0;
+      const label = associated[0];
+      if (label.contains(element)) {
+        if (isStrictlyExcluded(label, true)) return void 0;
+        const parts = [];
+        if (label.childNodes.length > 16 || element.parentElement !== label) return void 0;
+        for (const node of label.childNodes) {
+          if (node === element) continue;
+          const part = node instanceof Element ? staticText(node) : node.nodeType === 3 ? node.nodeValue : "";
+          if (part === void 0) return void 0;
+          parts.push(part ?? "");
+        }
+        return normalizeStaticSemanticLabel(parts.join(" "));
+      }
+      return normalizeStaticSemanticLabel(staticText(label));
+    }
+    if (element.matches('nav,form,dialog,table,[role="menu"],[role="dialog"],[role="listbox"],[role="navigation"],[role="table"],[role="grid"]')) return void 0;
+    return normalizeStaticSemanticLabel(staticText(element));
+  }
+  function legacyLeafText(element) {
+    if (isStrictlyExcluded(element) || element.shadowRoot || element.matches("slot,input") || element.childElementCount) return void 0;
+    let value = "";
+    for (const node of element.childNodes) {
+      if (node.nodeType !== 3) continue;
+      value += node.nodeValue ?? "";
+      if (value.length > 200) return void 0;
+    }
+    return value;
+  }
+  function legacyLabel(element) {
+    const references = element.getAttribute("aria-labelledby");
+    if (references !== null) {
+      if (references.length > 200) return void 0;
+      const ids = references.trim().split(/\s+/);
+      if (ids.length > 3) return void 0;
+      const tree = element.getRootNode();
+      const labels = ids.map((id) => {
+        const target = tree.getElementById(id);
+        return target ? legacyLeafText(target) : void 0;
+      });
+      return labels.every(Boolean) ? labels.join(" ") : void 0;
+    }
+    const explicit = element.getAttribute("aria-label");
+    if (explicit !== null) return explicit;
+    const associated = element.labels;
+    return (associated == null ? void 0 : associated.length) ? associated.length === 1 ? legacyLeafText(associated[0]) : void 0 : legacyLeafText(element);
+  }
+  const interfaceRoles = /* @__PURE__ */ new Set([...roles, "navigation", "menu", "combobox", "textbox", "form", "dialog", "heading", "table", "note", "option"]);
+  const structuralRole = (element, inputRole, computed) => {
+    if (element.matches("textarea")) return "textbox";
+    if (element.matches("select")) return "combobox";
+    if (inputRole && !permittedInputs.has(inputRole)) return "textbox";
+    if (element.matches(dataTable)) return "table";
+    if (element.matches("h1,h2,h3,h4,h5,h6")) return "heading";
+    if (element.matches("nav")) return "navigation";
+    if (element.matches("form")) return "form";
+    if (computed === "listbox") return "menu";
+    if (computed === "menuitemcheckbox" || computed === "menuitemradio") return "menuitem";
+    if (element.matches("dialog")) return element.hasAttribute("open") ? "dialog" : void 0;
+    return computed;
+  };
+  function readStrictSemantics(element, approvedLabels, structure = false) {
+    if (isStrictlyExcluded(element, structure)) return null;
+    const computed = computeElementRole(element);
+    const inputRole = (computed == null ? void 0 : computed.startsWith("input:")) ? computed.slice(6) : null;
+    const baseRole = inputRole && ["submit", "reset", "button"].includes(inputRole) ? "button" : inputRole ?? computed;
+    const role = structure ? structuralRole(element, inputRole, baseRole) : baseRole;
+    if (!role || !(structure ? interfaceRoles : roles).has(role) || role === "link" && element.matches("a:not([href])")) return null;
+    let container;
+    for (let parent = composedParent(element); parent && !container; parent = composedParent(parent)) {
+      container = containers.find((tag) => parent.localName === tag);
+    }
+    const label = approvedLabels.size ? approvedSemanticText(structure ? suggestInterfaceLabel(element) : legacyLabel(element), approvedLabels) : void 0;
+    const expanded = element.getAttribute("aria-expanded");
+    return {
+      role,
+      ...label ? { label } : {},
+      ...container ? { container } : {},
+      disabled: element.matches(":disabled") || element.getAttribute("aria-disabled") === "true",
+      required: element.hasAttribute("required") || element.getAttribute("aria-required") === "true",
+      ...expanded === "true" || expanded === "false" ? { expanded: expanded === "true" } : {}
+    };
+  }
+  function strictSemanticRoute({ pathname }, approvedPaths) {
+    if (!/^\/(?:[a-z][a-z-]{0,29}(?:\/[a-z][a-z-]{0,29})*)?\/?$/i.test(pathname) || pathname === "//" || /(?:^|[\/-])(?:auth|token|password|otp|secret|credential|session)(?=[\/-]|$)/i.test(pathname)) return null;
+    const route = pathname.replace(/\/$/, "") || "/";
+    return approvedPaths.has(route) ? route : null;
+  }
+  function isStaticSemanticToken(value) {
+    return /^[a-z][a-z-]{0,29}$/i.test(value) && !sensitiveText.test(value);
+  }
+  function isApprovedSemanticAttribute(attribute, value, approvedValues) {
+    return ["data-testid", "data-qa", "data-movcues-target"].includes(attribute) && isStaticSemanticToken(value) && approvedValues.has(value);
+  }
+  const skip = [
+    "[data-movcues-editor]",
+    "[data-movcues-geo-agent]",
+    "[data-movcues-experience-root]",
+    "[data-movcues-private]",
+    "[data-movcues-no-capture]",
+    "[contenteditable]",
+    "input",
+    "textarea",
+    "select",
+    "option",
+    "iframe",
+    "canvas",
+    "video",
+    "img",
+    "svg",
+    "tbody",
+    "td",
+    "[role=row]",
+    "[role=gridcell]",
+    "script",
+    "style",
+    "template"
+  ].join(",");
+  function renderPreview(labels) {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    if (!width || !height) return;
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, 800 / width, 600 / height);
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    const drawing = canvas.getContext("2d");
+    if (!drawing) return;
+    const context = drawing;
+    context.scale(scale, scale);
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, width, height);
+    let remaining = 1200;
+    function paint(element, depth) {
+      if (depth > 40 || remaining-- <= 0 || element.matches(skip) || isStrictlyExcluded(element, true)) return;
+      const style = getComputedStyle(element);
+      if (style.display === "none" || style.visibility !== "visible" || style.opacity === "0") return;
+      const box = element.getBoundingClientRect();
+      if (box.width > 0 && box.height > 0 && box.right > 0 && box.bottom > 0 && box.left < width && box.top < height) {
+        const { left, top, width: w, height: h } = box;
+        const radius = Math.min(parseFloat(style.borderTopLeftRadius) || 0, w / 2, h / 2);
+        context.beginPath();
+        context.roundRect(left, top, w, h, radius);
+        context.fillStyle = style.backgroundColor;
+        context.fill();
+        if (parseFloat(style.borderTopWidth)) {
+          context.strokeStyle = style.borderTopColor;
+          context.lineWidth = parseFloat(style.borderTopWidth);
+          context.stroke();
+        }
+        const label = labels.get(element);
+        if (label && !element.querySelector("[data-movcues-private],[data-movcues-no-capture],input,textarea,select,[contenteditable]")) {
+          context.save();
+          context.clip();
+          context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          context.fillStyle = style.color;
+          context.textBaseline = "middle";
+          const offset = parseFloat(style.paddingLeft) || 0;
+          context.fillText(label, left + offset, top + h / 2, Math.max(1, w - offset));
+          context.restore();
+          return;
+        }
+      }
+      for (const child of element.children) {
+        if (remaining <= 0) break;
+        paint(child, depth + 1);
+      }
+    }
+    paint(document.body, 0);
+    const image = canvas.toDataURL("image/jpeg", 0.75);
+    if (image.startsWith("data:image/jpeg;base64,") && image.length <= 131094) return image;
+  }
   class EditorDock {
     constructor() {
       this.host = document.createElement("div");
@@ -248,247 +571,61 @@
   textarea{resize:vertical}
   [hidden]{display:none!important}
 `;
-  const SENSITIVE_INPUT_TYPES = /* @__PURE__ */ new Set(["password", "email", "tel", "credit-card", "cc-number"]);
-  const SENSITIVE_TAGS = /* @__PURE__ */ new Set(["INPUT", "TEXTAREA", "SELECT"]);
-  const PRIVATE_ATTRIBUTES = ["data-private", "data-ignore", "data-analytics-ignore"];
-  class SensitiveElementDetector {
-    isSensitiveFormElement(el) {
-      const tag = el.tagName;
-      if (!SENSITIVE_TAGS.has(tag)) return false;
-      if (tag === "INPUT") {
-        const type = (el.getAttribute("type") || "text").toLowerCase();
-        if (SENSITIVE_INPUT_TYPES.has(type)) return true;
-        if (type === "text" || type === "search" || type === "number") return true;
-      }
-      return tag === "TEXTAREA" || tag === "SELECT" ? false : tag === "INPUT";
-    }
-    hasPrivacyMarker(el) {
-      return PRIVATE_ATTRIBUTES.some((attr) => el.hasAttribute(attr));
-    }
-    /** Walk up the tree - if any ancestor (or the element itself) is marked private, the whole subtree is private. */
-    isWithinPrivateSubtree(el) {
-      let node = el;
-      while (node) {
-        if (this.hasPrivacyMarker(node)) return true;
-        node = node.parentElement;
-      }
-      return false;
-    }
-  }
-  function computeElementRole(el) {
-    const explicit = el.getAttribute("role");
-    if (explicit) return explicit;
-    const tag = el.tagName.toLowerCase();
-    if (tag === "button") return "button";
-    if (tag === "a") return "link";
-    if (tag === "input") return `input:${(el.getAttribute("type") || "text").toLowerCase()}`;
-    if (tag === "select") return "select";
-    if (tag === "textarea") return "textarea";
-    return void 0;
-  }
-  const sensitive = new SensitiveElementDetector();
-  const excluded = [
-    "[data-movcues-private]",
-    "[data-movcues-no-capture]",
-    "[data-movcues-editor]",
-    "[data-movcues-experience]",
-    "[data-movcues-picker-overlay]",
-    "[data-movcues-geo-agent]",
-    "[data-movcues-guidance]",
-    "[data-movcues-guidance-cancel]",
-    "[data-movcues-checklist]",
-    "dialog:not([open])",
-    "[hidden]",
-    "[inert]",
-    '[aria-hidden="true"]',
-    "[contenteditable]:not([contenteditable=false])",
-    "iframe",
-    "template",
-    "style",
-    "script"
-  ].join(",");
-  const permittedInputs = /* @__PURE__ */ new Set(["button", "submit", "reset", "checkbox", "radio"]);
-  const roles = /* @__PURE__ */ new Set(["button", "link", "checkbox", "radio", "switch", "tab", "menuitem", "menuitemcheckbox", "menuitemradio"]);
-  const containers = ["nav", "main", "aside", "header", "footer", "form", "fieldset", "section"];
-  function composedParent(element) {
-    if (element.assignedSlot) return element.assignedSlot;
-    if (element.parentElement) return element.parentElement;
+  const MAX_CANDIDATES = 160;
+  const attributes = ["data-movcues-target", "data-testid", "data-qa"];
+  const trustedSelector = /^(?:\[(?:data-(?:qa|testid|movcues-target)|id|name)="[a-z][a-z-]{0,29}"\]|a\[href="(?:\.\/|\/)?[a-z][a-z-]{0,29}(?:\/[a-z][a-z-]{0,29})*\/?"\])$/i;
+  function safeTargets(element, destination) {
     const root = element.getRootNode();
-    return "host" in root ? root.host : null;
-  }
-  const visibilityRules = 'dialog:not([open]),[hidden],[inert],[aria-hidden="true"],';
-  const decorativeExclusions = excluded.replace(',[aria-hidden="true"]', "");
-  const dataTable = 'table,[role="table"],[role="grid"],[role="treegrid"]';
-  const structuralInputTypes = /* @__PURE__ */ new Set([...permittedInputs, "text", "search", "date", "time", "number", "url"]);
-  function excludedHere(element, structure, own, includeHidden) {
-    var _a;
-    const rules = includeHidden ? excluded : excluded.replace(visibilityRules, "");
-    if (sensitive.hasPrivacyMarker(element) || element.matches(rules)) return true;
-    if (element.matches(dataTable) && (!structure || !own)) return true;
-    if (!structure && element.matches("option,textarea,select")) return true;
-    if (element.matches("input") && !(structure ? structuralInputTypes : permittedInputs).has(element.type)) return true;
-    if (/\b(?:one-time-code|current-password|new-password|cc-[\w-]+|transaction-amount|email|tel[\w-]*)\b/i.test(element.getAttribute("autocomplete") ?? "")) return true;
-    if (!includeHidden) return false;
-    const style = (_a = element.ownerDocument.defaultView) == null ? void 0 : _a.getComputedStyle(element);
-    return (style == null ? void 0 : style.display) === "none" || (style == null ? void 0 : style.visibility) === "hidden" || (style == null ? void 0 : style.visibility) === "collapse" || (style == null ? void 0 : style.contentVisibility) === "hidden" || (style == null ? void 0 : style.opacity) === "0";
-  }
-  function isStrictlyExcluded(element, structure = false, includeHidden = true) {
-    const view = element.ownerDocument.defaultView;
-    if (includeHidden && !element.isConnected || !view || view !== view.top) return true;
-    const ancestors = [element];
-    const visited = /* @__PURE__ */ new Set();
-    while (ancestors.length) {
-      const node = ancestors.pop();
-      if (visited.has(node)) continue;
-      visited.add(node);
-      if (excludedHere(node, structure, node === element, includeHidden)) return true;
-      const composed = composedParent(node);
-      if (composed) ancestors.push(composed);
-      if (node.parentElement && node.parentElement !== composed) ancestors.push(node.parentElement);
+    if (root !== document) return [];
+    const marked = attributes.flatMap((attribute) => {
+      const value = element.getAttribute(attribute);
+      if (!value || !isApprovedSemanticAttribute(attribute, value, /* @__PURE__ */ new Set([value]))) return [];
+      const selector = `[${attribute}="${value}"]`;
+      const matches = document.querySelectorAll(selector);
+      return matches.length === 1 && matches[0] === element ? [selector] : [];
+    });
+    if (marked.length) return marked;
+    const native = ["id", "name"].flatMap((attribute) => {
+      const value = element.getAttribute(attribute);
+      if (!value || !isStaticSemanticToken(value)) return [];
+      return [`[${attribute}="${value}"]`];
+    });
+    if (destination && element instanceof HTMLAnchorElement) {
+      const href = element.getAttribute("href");
+      if (href) native.push(`a[href="${href}"]`);
     }
-    return false;
+    return native.filter((selector) => {
+      if (selector.length > 58 || !trustedSelector.test(selector)) return false;
+      const matches = document.querySelectorAll(selector);
+      return matches.length === 1 && matches[0] === element;
+    });
   }
-  const sensitiveText = /[@<>{}\[\]=\u0000-\u001f\u007f]|(?:https?|mailto|tel|javascript|data):|\b(?:bearer|token|api[ _-]?key|password|passcode|secret|credential|otp)\b|\d{4,}|(?:\+?\d[\s().-]*){7,}|[\p{L}\p{N}_-]{28,}/iu;
-  function normalizeStaticSemanticLabel(text) {
-    const value = text == null ? void 0 : text.normalize("NFKC").replace(/\s+/g, " ").trim();
-    return value && value.length <= 100 && !sensitiveText.test(value) ? value : void 0;
-  }
-  function approvedSemanticText(text, approvedLabels) {
-    const value = normalizeStaticSemanticLabel(text);
-    return value && approvedLabels.has(value) ? value : void 0;
-  }
-  function staticText(element) {
-    let value = "";
-    const pending = [element];
-    let visited = 0;
-    while (pending.length) {
-      const node = pending.pop();
-      if (++visited > 32) return void 0;
-      if (node.nodeType === 3) {
-        value += node.nodeValue ?? "";
-        if (value.length > 200) return void 0;
-        continue;
-      }
-      if (!(node instanceof Element)) continue;
-      if ((node.matches("svg") || node !== element && node.matches('[aria-hidden="true"],img[alt=""]')) && !node.matches(decorativeExclusions) && !sensitive.hasPrivacyMarker(node)) continue;
-      if (isStrictlyExcluded(node, true) || node.shadowRoot || node.matches("slot,input,textarea,select,option")) return void 0;
-      for (let child = node.lastChild; child; child = child.previousSibling) {
-        if (pending.length >= 32) return void 0;
-        pending.push(child);
-      }
+  function navigationTarget(element, registered) {
+    if (!(element instanceof HTMLAnchorElement) || !element.hasAttribute("href")) return void 0;
+    let url;
+    try {
+      url = new URL(element.href);
+    } catch {
+      return void 0;
     }
-    return value;
+    if (!url || url.origin !== location.origin || url.username || url.password || url.search || url.hash) return void 0;
+    const declared = element.getAttribute("data-movcues-interface-route");
+    const allowed = declared === null ? registered : /* @__PURE__ */ new Set([declared]);
+    return allowed ? strictSemanticRoute(url, allowed) ?? void 0 : void 0;
   }
-  function suggestInterfaceLabel(element) {
-    const declared = element.getAttribute("data-movcues-name");
-    if (declared !== null) return normalizeStaticSemanticLabel(declared);
-    const references = element.getAttribute("aria-labelledby");
-    if (references !== null) {
-      if (references.length > 200) return void 0;
-      const ids = references.trim().split(/\s+/);
-      if (ids.length > 3) return void 0;
-      const tree = element.getRootNode();
-      const labels = ids.map((id) => {
-        const target = tree.getElementById(id);
-        return target && target !== element ? staticText(target) : void 0;
-      });
-      if (labels.some((label) => !label)) return void 0;
-      return normalizeStaticSemanticLabel(labels.join(" "));
+  function semanticParent(element, candidates) {
+    for (let parent = composedParent(element); parent; parent = composedParent(parent)) {
+      if (candidates.has(parent)) return parent;
     }
-    const explicit = element.getAttribute("aria-label");
-    if (explicit !== null) return normalizeStaticSemanticLabel(explicit);
-    const associated = element.labels;
-    if (associated == null ? void 0 : associated.length) {
-      if (associated.length !== 1) return void 0;
-      const label = associated[0];
-      if (label.contains(element)) {
-        if (isStrictlyExcluded(label, true)) return void 0;
-        const parts = [];
-        if (label.childNodes.length > 16 || element.parentElement !== label) return void 0;
-        for (const node of label.childNodes) {
-          if (node === element) continue;
-          const part = node instanceof Element ? staticText(node) : node.nodeType === 3 ? node.nodeValue : "";
-          if (part === void 0) return void 0;
-          parts.push(part ?? "");
-        }
-        return normalizeStaticSemanticLabel(parts.join(" "));
-      }
-      return normalizeStaticSemanticLabel(staticText(label));
-    }
-    if (element.matches('nav,form,dialog,table,[role="menu"],[role="dialog"],[role="listbox"],[role="navigation"],[role="table"],[role="grid"]')) return void 0;
-    return normalizeStaticSemanticLabel(staticText(element));
+    const popup = element.closest('[role="menu"],[role="listbox"],[role="dialog"],dialog');
+    if (!(popup == null ? void 0 : popup.id)) return void 0;
+    const root = popup.getRootNode();
+    if (root.getElementById(popup.id) !== popup) return void 0;
+    const owners = [...candidates].filter((control) => control !== element && !popup.contains(control) && control.getRootNode() === root && control.getAttribute("aria-controls") === popup.id);
+    return owners.length === 1 ? owners[0] : void 0;
   }
-  function legacyLeafText(element) {
-    if (isStrictlyExcluded(element) || element.shadowRoot || element.matches("slot,input") || element.childElementCount) return void 0;
-    let value = "";
-    for (const node of element.childNodes) {
-      if (node.nodeType !== 3) continue;
-      value += node.nodeValue ?? "";
-      if (value.length > 200) return void 0;
-    }
-    return value;
-  }
-  function legacyLabel(element) {
-    const references = element.getAttribute("aria-labelledby");
-    if (references !== null) {
-      if (references.length > 200) return void 0;
-      const ids = references.trim().split(/\s+/);
-      if (ids.length > 3) return void 0;
-      const tree = element.getRootNode();
-      const labels = ids.map((id) => {
-        const target = tree.getElementById(id);
-        return target ? legacyLeafText(target) : void 0;
-      });
-      return labels.every(Boolean) ? labels.join(" ") : void 0;
-    }
-    const explicit = element.getAttribute("aria-label");
-    if (explicit !== null) return explicit;
-    const associated = element.labels;
-    return (associated == null ? void 0 : associated.length) ? associated.length === 1 ? legacyLeafText(associated[0]) : void 0 : legacyLeafText(element);
-  }
-  const interfaceRoles = /* @__PURE__ */ new Set([...roles, "navigation", "menu", "combobox", "textbox", "form", "dialog", "heading", "table", "note", "option"]);
-  const structuralRole = (element, inputRole, computed) => {
-    if (element.matches("textarea")) return "textbox";
-    if (element.matches("select")) return "combobox";
-    if (inputRole && !permittedInputs.has(inputRole)) return "textbox";
-    if (element.matches(dataTable)) return "table";
-    if (element.matches("h1,h2,h3,h4,h5,h6")) return "heading";
-    if (element.matches("nav")) return "navigation";
-    if (element.matches("form")) return "form";
-    if (computed === "listbox") return "menu";
-    if (computed === "menuitemcheckbox" || computed === "menuitemradio") return "menuitem";
-    if (element.matches("dialog")) return element.hasAttribute("open") ? "dialog" : void 0;
-    return computed;
-  };
-  function readStrictSemantics(element, approvedLabels, structure = false) {
-    if (isStrictlyExcluded(element, structure)) return null;
-    const computed = computeElementRole(element);
-    const inputRole = (computed == null ? void 0 : computed.startsWith("input:")) ? computed.slice(6) : null;
-    const baseRole = inputRole && ["submit", "reset", "button"].includes(inputRole) ? "button" : inputRole ?? computed;
-    const role = structure ? structuralRole(element, inputRole, baseRole) : baseRole;
-    if (!role || !(structure ? interfaceRoles : roles).has(role) || role === "link" && element.matches("a:not([href])")) return null;
-    let container;
-    for (let parent = composedParent(element); parent && !container; parent = composedParent(parent)) {
-      container = containers.find((tag) => parent.localName === tag);
-    }
-    const label = approvedLabels.size ? approvedSemanticText(structure ? suggestInterfaceLabel(element) : legacyLabel(element), approvedLabels) : void 0;
-    const expanded = element.getAttribute("aria-expanded");
-    return {
-      role,
-      ...label ? { label } : {},
-      ...container ? { container } : {},
-      disabled: element.matches(":disabled") || element.getAttribute("aria-disabled") === "true",
-      required: element.hasAttribute("required") || element.getAttribute("aria-required") === "true",
-      ...expanded === "true" || expanded === "false" ? { expanded: expanded === "true" } : {}
-    };
-  }
-  function strictSemanticRoute({ pathname }, approvedPaths) {
-    if (!/^\/(?:[a-z][a-z-]{0,29}(?:\/[a-z][a-z-]{0,29})*)?\/?$/i.test(pathname) || pathname === "//" || /(?:^|[\/-])(?:auth|token|password|otp|secret|credential|session)(?=[\/-]|$)/i.test(pathname)) return null;
-    const route = pathname.replace(/\/$/, "") || "/";
-    return approvedPaths.has(route) ? route : null;
-  }
-  function isApprovedSemanticAttribute(attribute, value, approvedValues) {
-    return ["data-testid", "data-qa", "data-movcues-target"].includes(attribute) && /^[a-z][a-z-]{0,29}$/i.test(value) && !sensitiveText.test(value) && approvedValues.has(value);
+  function describeControl(role, label) {
+    return !label ? "" : `${role[0].toUpperCase()}${role.slice(1)} labeled ${label}.`;
   }
   function positionFrame(render) {
     let frame = 0;
@@ -512,7 +649,6 @@
     element.style.width = `${width}px`;
     element.style.height = `${height}px`;
   }
-  const trustedSelector = /^\[data-(?:qa|testid|movcues-target)="[a-z][a-z-]{0,29}"\]$/i;
   function resolveHighlightTarget(target, signal, walkInterface) {
     if (signal.aborted || target.selectors.some((selector) => !trustedSelector.test(selector))) return null;
     const names = /* @__PURE__ */ new Set([target.label]);
@@ -579,40 +715,6 @@
   }
   function isInterfaceCandidate(element) {
     return element.matches(candidate);
-  }
-  const MAX_CANDIDATES = 160;
-  const attributes = ["data-movcues-target", "data-testid", "data-qa"];
-  function safeTargets(element) {
-    const root = element.getRootNode();
-    if (root !== document) return [];
-    return attributes.flatMap((attribute) => {
-      const value = element.getAttribute(attribute);
-      if (!value || !isApprovedSemanticAttribute(attribute, value, /* @__PURE__ */ new Set([value]))) return [];
-      const selector = `[${attribute}="${value}"]`;
-      const matches = document.querySelectorAll(selector);
-      return matches.length === 1 && matches[0] === element ? [selector] : [];
-    });
-  }
-  function navigationTarget(element) {
-    if (!(element instanceof HTMLAnchorElement)) return void 0;
-    const url = new URL(element.href);
-    if (url.origin !== location.origin || url.search || url.hash) return void 0;
-    const path = url.pathname.replace(/\/$/, "") || "/";
-    return strictSemanticRoute(url, /* @__PURE__ */ new Set([element.getAttribute("data-movcues-interface-route") ?? ""])) === path ? path : void 0;
-  }
-  function semanticParent(element, candidates) {
-    for (let parent = composedParent(element); parent; parent = composedParent(parent)) {
-      if (candidates.has(parent)) return parent;
-    }
-    const popup = element.closest('[role="menu"],[role="listbox"],[role="dialog"],dialog');
-    if (!(popup == null ? void 0 : popup.id)) return void 0;
-    const root = popup.getRootNode();
-    if (root.getElementById(popup.id) !== popup) return void 0;
-    const owners = [...candidates].filter((control) => control !== element && !popup.contains(control) && control.getRootNode() === root && control.getAttribute("aria-controls") === popup.id);
-    return owners.length === 1 ? owners[0] : void 0;
-  }
-  function describeControl(role, label) {
-    return !label ? "" : `${role[0].toUpperCase()}${role.slice(1)} labeled ${label}.`;
   }
   const scanControls = `
   <div class="dock-group">
@@ -869,6 +971,9 @@
       return result.json();
     }
     return {
+      async savePreview(image) {
+        await request("/preview", { image: image.split(",")[1] });
+      },
       async stage(elements, publish = false, complete = false) {
         const result = await request("/draft", { elements, pending, ...publish && { publish, complete } });
         access.version = result.version;
@@ -927,6 +1032,7 @@
       if (!matchesScreenPage(access.route, location.pathname)) return null;
       const controller = new AbortController();
       const client = scanDescriptionClient(endpoint, access, controller.signal);
+      const destinationRoutes = new Set(access.destinationRoutes);
       const savedControls = new Map((access.elements ?? []).map((element) => [element.id, element]));
       const path = location.pathname;
       const dock = new EditorDock();
@@ -1022,7 +1128,8 @@
           candidates.delete(element);
         }
         const { facts, name } = observed;
-        const selectors = safeTargets(element);
+        const destination = navigationTarget(element, destinationRoutes);
+        const selectors = safeTargets(element, destination);
         const replaced = selectors.length ? [...candidates].find(([node, record2]) => !node.isConnected && record2.name === name && record2.facts.role === facts.role && record2.selectors.some((selector) => selectors.includes(selector))) : void 0;
         if (replaced) {
           replaced[1].item.remove();
@@ -1047,7 +1154,6 @@
         const detail = document.createElement("small");
         detailStatus.className = "scan-provenance";
         const region = coarsePosition(element);
-        const destination = navigationTarget(element);
         const sameRole = [...savedControls.values()].filter((saved2) => saved2.role === facts.role);
         const sameLocator = sameRole.filter((saved2) => saved2.selectors.some((selector) => selectors.includes(selector)));
         const sameLabel = sameRole.filter((saved2) => (!selectors.length || !saved2.selectors.length) && saved2.label.toLowerCase() === (name == null ? void 0 : name.toLowerCase()) && saved2.container === facts.container);
@@ -1087,7 +1193,8 @@
         for (const [element, record] of candidates) {
           const { facts, name, detail, reviewed } = record;
           if (element.isConnected && !isStrictlyExcluded(element, true)) {
-            record.selectors = safeTargets(element);
+            record.destination = navigationTarget(element, destinationRoutes);
+            record.selectors = safeTargets(element, record.destination);
             record.parent = semanticParent(element, observed);
           }
           const ambiguous = (byName.get(nameKey(record)) ?? 0) > 1 && !record.selectors.length;
@@ -1331,6 +1438,21 @@
             }
             task.signal.throwIfAborted();
             staged = await stage(selection, task.signal, true);
+          }
+          if (valid() && !task.signal.aborted) {
+            try {
+              const labels = /* @__PURE__ */ new Map();
+              for (const [element, record] of candidates) {
+                if (record.saved && (record.reviewed.checked || record.saved.readable)) {
+                  labels.set(element, record.saved.label);
+                }
+              }
+              const image = renderPreview(labels);
+              if (image) await client.savePreview(image);
+            } catch {
+              if (valid()) status("Draft saved", "The page preview could not be updated.");
+              return;
+            }
           }
           const { differences, automatic } = staged;
           const exceptions = staged.matches.filter(({ element }) => !element.readable).length;
