@@ -796,6 +796,7 @@
     }
   }
   function scanDescriptionClient(endpoint, access, session) {
+    let pending;
     async function request(path, data, signal) {
       const body = JSON.stringify({ version: access.version, ...data });
       if (path === "/draft" && new TextEncoder().encode(body).byteLength > 65536) {
@@ -819,8 +820,9 @@
     }
     return {
       async stage(elements, publish = false, complete = false) {
-        const result = await request("/draft", { elements, ...publish && { publish, complete } });
+        const result = await request("/draft", { elements, pending, ...publish && { publish, complete } });
         access.version = result.version;
+        pending = result.pending;
         return result;
       },
       async enrich(ids, signal, waiting, regenerate = false) {
@@ -850,8 +852,9 @@
         }
       },
       async save(changes) {
-        const result = await request("/descriptions", { changes });
+        const result = await request("/descriptions", { changes, pending });
         access.version = result.version;
+        pending = result.pending;
         return result.elements;
       }
     };
@@ -1188,7 +1191,7 @@
           signal == null ? void 0 : signal.throwIfAborted();
           let end = start;
           let bytes = 0;
-          while (end < elements.length && bytes + sizes[end] <= 65e3) bytes += sizes[end++];
+          while (end < elements.length && bytes + sizes[end] <= 55e3) bytes += sizes[end++];
           const response = await client.stage(elements.slice(start, end), publish, publish && start === 0 && end === elements.length && candidates.size < MAX_CANDIDATES && selection.size === [...candidates.values()].filter((record) => !record.reviewed.disabled).length);
           automatic = automatic && !!response.automatic;
           differences.overflow += ((_a = response.differences) == null ? void 0 : _a.overflow) ?? 0;
@@ -1202,6 +1205,42 @@
         }
         return { differences, matches, automatic };
       }
+      async function enrichStaged(selection, staged, task, automatic = false, progress2 = { saved: 0 }) {
+        var _a, _b;
+        const ids = /* @__PURE__ */ new Map();
+        const records = [...selection.values()];
+        for (const { index, element } of staged.matches) {
+          if (element.needsDescription && (!automatic || !element.provenance)) ids.set(element.id, records[index]);
+        }
+        let saved = 0, processed = selection.size - staged.matches.length, uncertain = processed, interfaceBased = 0;
+        const keys = [...ids.keys()];
+        for (let offset = 0; offset < keys.length; offset += 8) {
+          task.throwIfAborted();
+          progressMessage(`Generating descriptions · ${processed} of ${keys.length + selection.size - staged.matches.length}`);
+          const result = await client.enrich(keys.slice(offset, offset + 8), task, (seconds) => progressMessage(`Rate limited. Resuming in up to ${seconds} seconds…`));
+          task.throwIfAborted();
+          for (const id of result.uncertain) {
+            const record = ids.get(id);
+            if (record) {
+              record.failure = descriptionFailure((_b = (_a = result.diagnostics) == null ? void 0 : _a.find((item) => item.id === id)) == null ? void 0 : _b.reason);
+              updateDescriptionRow(record);
+            }
+          }
+          if (result.suggestions.length) {
+            const updates = await client.save(result.suggestions.map(({ id, description, semantic, proof }) => ({ id, description, ai: { semantic, proof } })));
+            for (const element of updates) {
+              const record = ids.get(element.id);
+              if (record) remember(record, element);
+            }
+            saved += updates.length;
+            progress2.saved = saved;
+            interfaceBased += updates.filter((element) => element.provenance === "observed").length;
+          }
+          uncertain += result.uncertain.length;
+          processed += result.suggestions.length + result.uncertain.length;
+        }
+        return { saved, uncertain, interfaceBased };
+      }
       async function saveDraft() {
         if (saving) return;
         refresh();
@@ -1214,17 +1253,34 @@
         busy(true);
         emphasize();
         status("Saving…", "Saving the reviewed elements to the draft.");
+        const task = generation = new AbortController();
         try {
-          const { differences, automatic } = await stage(selection, void 0, !!access.autoApprove);
-          status(automatic ? "Scan saved" : "Draft saved", (differences == null ? void 0 : differences.overflow) || (differences == null ? void 0 : differences.ambiguous) ? `Draft saved. ${differences.overflow} exceeded the catalog limit and ${differences.ambiguous} had ambiguous identities. Review in Knowledge.` : automatic ? "Eligible controls saved. Review exceptions in Knowledge." : "Draft saved. Approve it in Knowledge.");
+          let staged = await stage(selection, task.signal);
+          let enrichmentFailed = false;
+          if (access.autoApprove) {
+            cancelGeneration.hidden = false;
+            cancelGeneration.disabled = false;
+            try {
+              await enrichStaged(selection, staged, task.signal, true);
+            } catch (error) {
+              if (task.signal.aborted) throw error;
+              enrichmentFailed = true;
+            }
+            task.signal.throwIfAborted();
+            staged = await stage(selection, task.signal, true);
+          }
+          const { differences, automatic } = staged;
+          const exceptions = staged.matches.filter(({ element }) => !element.readable).length;
+          status(automatic ? "Scan saved" : "Draft saved", differences.overflow || differences.ambiguous ? `Draft saved. ${differences.overflow} exceeded the catalog limit and ${differences.ambiguous} had ambiguous identities. Review in Knowledge.` : automatic ? `Eligible controls saved.${exceptions ? ` ${exceptions} require review.` : ""}${enrichmentFailed ? " Some descriptions could not be generated; retry in this scan or review in Knowledge." : " Review exceptions in Knowledge."}` : "Draft saved. Approve it in Knowledge.");
         } catch (error) {
-          status("Save failed", error instanceof Error ? error.message : "Reopen the scanner to try again.");
+          status(task.signal.aborted ? "Draft saved" : "Save failed", task.signal.aborted ? "Generation cancelled. Staged descriptions remain in the draft." : error instanceof Error ? error.message : "Reopen the scanner to try again.");
         } finally {
+          generation = void 0;
+          cancelGeneration.hidden = true;
           busy(false);
         }
       }
       async function generate() {
-        var _a, _b, _c;
         if (saving) return;
         refresh();
         const checked = [...candidates].some(([, record]) => record.reviewed.checked);
@@ -1238,42 +1294,14 @@
         const task = generation = new AbortController();
         cancelGeneration.hidden = false;
         cancelGeneration.disabled = false;
-        let saved = 0, processed = 0, uncertain = 0, interfaceBased = 0;
         progressMessage("Preparing controls in the draft…");
+        const progress2 = { saved: 0 };
         try {
           const staged = await stage(selection, task.signal);
-          const ids = /* @__PURE__ */ new Map();
-          const records = [...selection.values()];
-          for (const { index, element } of staged.matches ?? []) {
-            if (element.needsDescription) ids.set(element.id, records[index]);
-          }
-          const missing = selection.size - (((_a = staged.matches) == null ? void 0 : _a.length) ?? 0);
-          uncertain += missing;
-          processed += missing;
-          const keys = [...ids.keys()];
-          for (let offset = 0; offset < keys.length && !task.signal.aborted; offset += 8) {
-            progressMessage(`Generating descriptions · ${processed} of ${keys.length + missing}`);
-            const result = await client.enrich(keys.slice(offset, offset + 8), task.signal, (seconds) => progressMessage(`Rate limited. Resuming in up to ${seconds} seconds…`));
-            if (task.signal.aborted) break;
-            for (const id of result.uncertain) {
-              const record = ids.get(id);
-              if (record) {
-                record.failure = descriptionFailure((_c = (_b = result.diagnostics) == null ? void 0 : _b.find((item) => item.id === id)) == null ? void 0 : _c.reason);
-                updateDescriptionRow(record);
-              }
-            }
-            if (result.suggestions.length) {
-              const updates = await client.save(result.suggestions.map(({ id, description, semantic, proof }) => ({ id, description, ai: { semantic, proof } })));
-              for (const element of updates) remember(ids.get(element.id), element);
-              saved += updates.length;
-              interfaceBased += updates.filter((element) => element.provenance === "observed").length;
-            }
-            uncertain += result.uncertain.length;
-            processed += result.suggestions.length + result.uncertain.length;
-          }
-          progressMessage(`${task.signal.aborted ? "Generation cancelled. " : ""}${saved} descriptions saved to draft${interfaceBased ? ` · ${interfaceBased} interface-based` : ""}${uncertain ? ` · ${uncertain} unavailable` : ""}. Review and approve in Knowledge.`);
+          const { saved, uncertain, interfaceBased } = await enrichStaged(selection, staged, task.signal, false, progress2);
+          progressMessage(`${saved} descriptions saved to draft${interfaceBased ? ` · ${interfaceBased} interface-based` : ""}${uncertain ? ` · ${uncertain} unavailable` : ""}. ${access.autoApprove ? "Save the scan to approve eligible controls." : "Review and approve in Knowledge."}`);
         } catch (error) {
-          progressMessage(task.signal.aborted ? `Generation cancelled. ${saved} descriptions saved to draft.` : `${saved} descriptions saved. ${error instanceof Error ? error.message : "Generation could not finish."}`);
+          progressMessage(task.signal.aborted ? `Generation cancelled. ${progress2.saved} descriptions saved to draft.` : `${progress2.saved} descriptions saved. ${error instanceof Error ? error.message : "Generation could not finish."}`);
         } finally {
           generation = void 0;
           cancelGeneration.hidden = true;

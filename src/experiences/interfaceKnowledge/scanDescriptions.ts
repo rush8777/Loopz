@@ -41,6 +41,7 @@ export class ScanRequestError extends Error {
 }
 
 export function scanDescriptionClient(endpoint: string, access: ScanExchange, session: AbortSignal) {
+  let pending: string | undefined;
   async function request<T>(path: string, data: object, signal?: AbortSignal): Promise<T> {
     const body = JSON.stringify({ version: access.version, ...data });
     if (path === "/draft" && new TextEncoder().encode(body).byteLength > 65_536) {
@@ -68,8 +69,9 @@ export function scanDescriptionClient(endpoint: string, access: ScanExchange, se
   return {
     async stage(elements: unknown[], publish = false, complete = false) {
       const result = await request<{ version: number; automatic?: boolean; differences?: { overflow: number; ambiguous: number };
-        matches?: { index: number; element: ScanDescription }[] }>("/draft", { elements, ...(publish && { publish, complete }) });
+        matches?: { index: number; element: ScanDescription }[]; pending?: string }>("/draft", { elements, pending, ...(publish && { publish, complete }) });
       access.version = result.version;
+      pending = result.pending;
       return result;
     },
     async enrich(ids: string[], signal: AbortSignal, waiting: (seconds: number) => void, regenerate = false) {
@@ -91,8 +93,9 @@ export function scanDescriptionClient(endpoint: string, access: ScanExchange, se
       }
     },
     async save(changes: { id: string; description: string; ai?: Pick<ScanSuggestion, "semantic" | "proof"> }[]) {
-      const result = await request<{ version: number; elements: ScanDescription[] }>("/descriptions", { changes });
+      const result = await request<{ version: number; elements: ScanDescription[]; pending?: string }>("/descriptions", { changes, pending });
       access.version = result.version;
+      pending = result.pending;
       return result.elements;
     },
   };

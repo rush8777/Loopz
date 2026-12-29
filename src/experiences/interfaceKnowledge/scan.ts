@@ -350,7 +350,7 @@ export const scanner: ScanRuntime = {
         signal?.throwIfAborted();
         let end = start;
         let bytes = 0;
-        while (end < elements.length && bytes + sizes[end] <= 65_000) bytes += sizes[end++];
+        while (end < elements.length && bytes + sizes[end] <= 55_000) bytes += sizes[end++];
         const response = await client.stage(elements.slice(start, end), publish, publish && start === 0 && end === elements.length && candidates.size < MAX_CANDIDATES && selection.size === [...candidates.values()].filter(record => !record.reviewed.disabled).length);
         automatic = automatic && !!response.automatic;
         differences.overflow += response.differences?.overflow ?? 0;
@@ -365,6 +365,40 @@ export const scanner: ScanRuntime = {
       return { differences, matches, automatic };
     }
 
+    // Both the existing Generate action and automatic Save use the same
+    // staged identities, batched enrichment, signed suggestions and draft writes.
+    async function enrichStaged(selection: Selection, staged: Awaited<ReturnType<typeof stage>>, task: AbortSignal, automatic = false, progress = { saved: 0 }) {
+      const ids = new Map<string, Candidate>();
+      const records = [...selection.values()];
+      for (const { index, element } of staged.matches) {
+        if (element.needsDescription && (!automatic || !element.provenance)) ids.set(element.id, records[index]);
+      }
+      let saved = 0, processed = selection.size - staged.matches.length, uncertain = processed, interfaceBased = 0;
+      const keys = [...ids.keys()];
+      for (let offset = 0; offset < keys.length; offset += 8) {
+        task.throwIfAborted();
+        progressMessage(`Generating descriptions · ${processed} of ${keys.length + selection.size - staged.matches.length}`);
+        const result = await client.enrich(keys.slice(offset, offset + 8), task, seconds =>
+          progressMessage(`Rate limited. Resuming in up to ${seconds} seconds…`));
+        task.throwIfAborted();
+        for (const id of result.uncertain) {
+          const record = ids.get(id);
+          if (record) { record.failure = descriptionFailure(result.diagnostics?.find(item => item.id === id)?.reason); updateDescriptionRow(record); }
+        }
+        if (result.suggestions.length) {
+          const updates = await client.save(result.suggestions.map(({ id, description, semantic, proof }) =>
+            ({ id, description, ai: { semantic, proof } })));
+          for (const element of updates) { const record = ids.get(element.id); if (record) remember(record, element); }
+          saved += updates.length;
+          progress.saved = saved;
+          interfaceBased += updates.filter(element => element.provenance === "observed").length;
+        }
+        uncertain += result.uncertain.length;
+        processed += result.suggestions.length + result.uncertain.length;
+      }
+      return { saved, uncertain, interfaceBased };
+    }
+
     async function saveDraft() {
       if (saving) return;
       refresh();
@@ -377,14 +411,34 @@ export const scanner: ScanRuntime = {
       busy(true);
       emphasize();
       status("Saving…", "Saving the reviewed elements to the draft.");
+      const task = generation = new AbortController();
       try {
-        const { differences, automatic } = await stage(selection, undefined, !!access.autoApprove);
-        status(automatic ? "Scan saved" : "Draft saved", differences?.overflow || differences?.ambiguous
+        let staged = await stage(selection, task.signal);
+        let enrichmentFailed = false;
+        if (access.autoApprove) {
+          cancelGeneration.hidden = false;
+          cancelGeneration.disabled = false;
+          try { await enrichStaged(selection, staged, task.signal, true); }
+          catch (error) {
+            if (task.signal.aborted) throw error;
+            enrichmentFailed = true;
+          }
+          task.signal.throwIfAborted();
+          staged = await stage(selection, task.signal, true);
+        }
+        const { differences, automatic } = staged;
+        const exceptions = staged.matches.filter(({ element }) => !element.readable).length;
+        status(automatic ? "Scan saved" : "Draft saved", differences.overflow || differences.ambiguous
           ? `Draft saved. ${differences.overflow} exceeded the catalog limit and ${differences.ambiguous} had ambiguous identities. Review in Knowledge.`
-          : automatic ? "Eligible controls saved. Review exceptions in Knowledge." : "Draft saved. Approve it in Knowledge.");
+          : automatic ? `Eligible controls saved.${exceptions ? ` ${exceptions} require review.` : ""}${enrichmentFailed ? " Some descriptions could not be generated; retry in this scan or review in Knowledge." : " Review exceptions in Knowledge."}` : "Draft saved. Approve it in Knowledge.");
       } catch (error) {
-        status("Save failed", error instanceof Error ? error.message : "Reopen the scanner to try again.");
-      } finally { busy(false); }
+        status(task.signal.aborted ? "Draft saved" : "Save failed", task.signal.aborted
+          ? "Generation cancelled. Staged descriptions remain in the draft." : error instanceof Error ? error.message : "Reopen the scanner to try again.");
+      } finally {
+        generation = undefined;
+        cancelGeneration.hidden = true;
+        busy(false);
+      }
     }
 
     async function generate() {
@@ -399,43 +453,15 @@ export const scanner: ScanRuntime = {
       const task = generation = new AbortController();
       cancelGeneration.hidden = false;
       cancelGeneration.disabled = false;
-      let saved = 0, processed = 0, uncertain = 0, interfaceBased = 0;
       progressMessage("Preparing controls in the draft…");
+      const progress = { saved: 0 };
       try {
         const staged = await stage(selection, task.signal);
-        // Use only identities returned by this revision, never a prior ambiguous match.
-        const ids = new Map<string, Candidate>();
-        const records = [...selection.values()];
-        for (const { index, element } of staged.matches ?? []) {
-          if (element.needsDescription) ids.set(element.id, records[index]);
-        }
-        const missing = selection.size - (staged.matches?.length ?? 0);
-        uncertain += missing;
-        processed += missing;
-        const keys = [...ids.keys()];
-        for (let offset = 0; offset < keys.length && !task.signal.aborted; offset += 8) {
-          progressMessage(`Generating descriptions · ${processed} of ${keys.length + missing}`);
-          const result = await client.enrich(keys.slice(offset, offset + 8), task.signal, seconds =>
-            progressMessage(`Rate limited. Resuming in up to ${seconds} seconds…`));
-          if (task.signal.aborted) break;
-          for (const id of result.uncertain) {
-            const record = ids.get(id);
-            if (record) { record.failure = descriptionFailure(result.diagnostics?.find(item => item.id === id)?.reason); updateDescriptionRow(record); }
-          }
-          if (result.suggestions.length) {
-            const updates = await client.save(result.suggestions.map(({ id, description, semantic, proof }) =>
-              ({ id, description, ai: { semantic, proof } })));
-            for (const element of updates) remember(ids.get(element.id)!, element);
-            saved += updates.length;
-            interfaceBased += updates.filter(element => element.provenance === "observed").length;
-          }
-          uncertain += result.uncertain.length;
-          processed += result.suggestions.length + result.uncertain.length;
-        }
-        progressMessage(`${task.signal.aborted ? "Generation cancelled. " : ""}${saved} descriptions saved to draft${interfaceBased ? ` · ${interfaceBased} interface-based` : ""}${uncertain ? ` · ${uncertain} unavailable` : ""}. Review and approve in Knowledge.`);
+        const { saved, uncertain, interfaceBased } = await enrichStaged(selection, staged, task.signal, false, progress);
+        progressMessage(`${saved} descriptions saved to draft${interfaceBased ? ` · ${interfaceBased} interface-based` : ""}${uncertain ? ` · ${uncertain} unavailable` : ""}. ${access.autoApprove ? "Save the scan to approve eligible controls." : "Review and approve in Knowledge."}`);
       } catch (error) {
-        progressMessage(task.signal.aborted ? `Generation cancelled. ${saved} descriptions saved to draft.`
-          : `${saved} descriptions saved. ${error instanceof Error ? error.message : "Generation could not finish."}`);
+        progressMessage(task.signal.aborted ? `Generation cancelled. ${progress.saved} descriptions saved to draft.`
+          : `${progress.saved} descriptions saved. ${error instanceof Error ? error.message : "Generation could not finish."}`);
       } finally {
         generation = undefined;
         cancelGeneration.hidden = true;
