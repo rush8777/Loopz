@@ -1702,7 +1702,13 @@
       this.config = resolveConfig(userConfig);
       this.debugEnabled = !!this.config.debug;
       const generation = ++this.generation;
-      const editorToken = new URL(location.href).searchParams.get("movcues_editor_token");
+      let editorToken = new URL(location.href).searchParams.get("movcues_editor_token");
+      if (!editorToken) {
+        try {
+          editorToken = sessionStorage.getItem("movcues:scan:" + this.config.siteId);
+        } catch {
+        }
+      }
       const editorContinuation = editorToken ? null : readEditorContinuation();
       if ((editorToken || editorContinuation) && !this.editorAttempted) {
         this.initialized = true;
@@ -1864,7 +1870,7 @@
           history.replaceState(history.state, "", url.href);
           const runtime = this.runtimeProviders.loadInterfaceScan ? await this.runtimeProviders.loadInterfaceScan() : await loadSdkBundle(sdkBundleUrl("interface-scan"), () => window.__movcuesInterfaceScanner__, "interface scanner", { timeoutMs: 8e3 });
           if (!this.initialized || this.generation !== generation) return;
-          const scanner = await (runtime == null ? void 0 : runtime.start(this.config.endpoint, editorToken));
+          const scanner = await (runtime == null ? void 0 : runtime.start(this.config.endpoint, editorToken, this.config.siteId));
           if (!this.initialized || this.generation !== generation) {
             scanner == null ? void 0 : scanner.destroy();
             return;

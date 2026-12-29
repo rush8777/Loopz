@@ -81,7 +81,10 @@ export class Analytics {
     this.debugEnabled = !!this.config.debug;
     const generation = ++this.generation;
 
-    const editorToken = new URL(location.href).searchParams.get("movcues_editor_token");
+    let editorToken = new URL(location.href).searchParams.get("movcues_editor_token");
+    if (!editorToken) {
+      try { editorToken = sessionStorage.getItem("movcues:scan:" + this.config.siteId); } catch { /* Storage unavailable. */ }
+    }
     const editorContinuation = editorToken ? null : readEditorContinuation();
     if ((editorToken || editorContinuation) && !this.editorAttempted) {
       // Do not create a SessionManager, collectors, or a page view until the
@@ -261,7 +264,7 @@ export class Analytics {
         const runtime = this.runtimeProviders.loadInterfaceScan ? await this.runtimeProviders.loadInterfaceScan()
           : await loadSdkBundle(sdkBundleUrl("interface-scan"), () => window.__movcuesInterfaceScanner__, "interface scanner", { timeoutMs: 8000 });
         if (!this.initialized || this.generation !== generation) return;
-        const scanner = await runtime?.start(this.config.endpoint, editorToken);
+        const scanner = await runtime?.start(this.config.endpoint, editorToken, this.config.siteId);
         if (!this.initialized || this.generation !== generation) { scanner?.destroy(); return; }
         if (scanner) {
           this.interfaceScanner = scanner;

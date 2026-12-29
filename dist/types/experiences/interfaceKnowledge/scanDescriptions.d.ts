@@ -6,12 +6,15 @@ export type ScanDescription = {
     label: string;
     role: string;
     container?: string;
+    destination?: string;
+    parentLabel?: string;
     selectors: string[];
     description: string;
     goals?: string[];
     provenance?: DescriptionProvenance;
     needsDescription: boolean;
     manuallyEdited: boolean;
+    readable?: boolean;
 };
 export type ScanSuggestion = {
     id: string;
@@ -28,9 +31,14 @@ export type ScanSuggestion = {
 export type ScanExchange = {
     token: string;
     route: string;
+    destinationRoutes?: string[];
+    continuous?: boolean;
+    patterns?: string[];
+    pageId?: string;
     version: number;
     expiresAt: string;
     elements?: ScanDescription[];
+    autoApprove?: boolean;
 };
 export declare class ScanRequestError extends Error {
     readonly status: number;
@@ -38,8 +46,10 @@ export declare class ScanRequestError extends Error {
     constructor(status: number, message: string, retryAfter: number);
 }
 export declare function scanDescriptionClient(endpoint: string, access: ScanExchange, session: AbortSignal): {
-    stage(elements: unknown[]): Promise<{
+    savePreview(image: string): Promise<void>;
+    stage(elements: unknown[], publish?: boolean, complete?: boolean): Promise<{
         version: number;
+        automatic?: boolean;
         differences?: {
             overflow: number;
             ambiguous: number;
@@ -48,6 +58,7 @@ export declare function scanDescriptionClient(endpoint: string, access: ScanExch
             index: number;
             element: ScanDescription;
         }[];
+        pending?: string;
     }>;
     enrich(ids: string[], signal: AbortSignal, waiting: (seconds: number) => void, regenerate?: boolean): Promise<{
         suggestions: ScanSuggestion[];

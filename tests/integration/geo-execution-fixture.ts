@@ -5,11 +5,12 @@ const origin = "https://interface-fixture.example";
 const start = "/interface-fixture/execute";
 const end = "/interface-fixture/result";
 
-export function registerGeoExecutionScenario(scenario: "standard" | "lost-observation" | "cross-page" | "policy") {
+export function registerGeoExecutionScenario(scenario: "standard" | "lost-observation" | "cross-page" | "policy" | "learned") {
   const loseObservation = scenario === "lost-observation";
-  const policy = scenario === "policy";
+  const learned = scenario === "learned";
+  const policy = scenario === "policy" || learned;
   const crossPage = scenario === "cross-page" || policy;
-  test(policy ? "executes a cross-page workflow without a published Skill" : loseObservation ? "pauses an uncertain interaction without retrying it" : crossPage
+  test(learned ? "executes a workflow from a continuous scan without custom attributes or Skills" : policy ? "executes a cross-page workflow without a published Skill" : loseObservation ? "pauses an uncertain interaction without retrying it" : crossPage
     ? "restores the execution cursor for the next authorized control after full navigation"
     : "executes an approved browser workflow once and hands off the consequential step", async ({ page, context, request }) => {
     test.skip(process.env.GEO_EXECUTION_ENABLED !== "true", "Requires the isolated Geo execution rollout");
@@ -33,18 +34,18 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
       await route.fulfill({ contentType: "text/html", body: `<!doctype html><meta charset="utf-8"><title>Invoice fixture</title><main>${
         url.pathname === start ? `<button type="button" data-testid="invoice-filter" aria-expanded="false">Invoice filter</button>
         <div role="listbox" hidden><button type="button" data-testid="outstanding" role="option" aria-selected="false">Outstanding</button></div>
-        <input type="search" data-testid="invoice-search" aria-label="Invoice search"><a data-testid="billing-results" href="${end}">Billing results</a>`
-        : `${crossPage ? '<input type="search" data-testid="result-search" aria-label="Result search">' : ''}<button type="button" data-testid="save-invoice">Save invoice</button>`}</main>
+        <input type="search" id="invoice-search" aria-label="Invoice search"><a id="billing-results" href="${end}">Billing results</a>`
+        : `${crossPage ? '<input type="search" id="result-search" aria-label="Result search">' : ''}<button type="button" data-testid="save-invoice">Save invoice</button>`}</main>
         <script>
         const rememberCursor = (e) => {
           const cursor = document.querySelector('[data-movcues-geo-cursor]');
           const record = JSON.parse(sessionStorage.getItem('cursor-dispatches') || '[]');
-          record.push({ target: e.target.dataset.testid, state: cursor?.dataset.state, count: document.querySelectorAll('[data-movcues-geo-cursor]').length });
+          record.push({ target: e.target.dataset.testid || e.target.id, state: cursor?.dataset.state, count: document.querySelectorAll('[data-movcues-geo-cursor]').length });
           sessionStorage.setItem('cursor-dispatches', JSON.stringify(record));
         };
-        document.querySelectorAll('[data-testid=invoice-filter],[data-testid=outstanding],[data-testid=billing-results]').forEach(el => el.addEventListener('click', rememberCursor));
-        document.querySelector('[data-testid=invoice-search]')?.addEventListener('input', rememberCursor);
-        document.querySelector('[data-testid=result-search]')?.addEventListener('input', e => { rememberCursor(e); sessionStorage.setItem('result-search', e.target.value); });
+        document.querySelectorAll('[data-testid=invoice-filter],[data-testid=outstanding],#billing-results').forEach(el => el.addEventListener('click', rememberCursor));
+        document.querySelector('#invoice-search')?.addEventListener('input', rememberCursor);
+        document.querySelector('#result-search')?.addEventListener('input', e => { rememberCursor(e); sessionStorage.setItem('result-search', e.target.value); });
         const filter = document.querySelector('[data-testid=invoice-filter]');
         filter?.addEventListener('click', () => {
           sessionStorage.setItem('first-interaction-at', String(Date.now()));
@@ -55,7 +56,7 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
         document.querySelector('[role=option]')?.addEventListener('click', e => {
           e.currentTarget.setAttribute('aria-selected', 'true'); sessionStorage.setItem('status', 'Outstanding');
         });
-        document.querySelector('[data-testid=invoice-search]')?.addEventListener('input', e => sessionStorage.setItem('search', e.target.value));
+        document.querySelector('#invoice-search')?.addEventListener('input', e => sessionStorage.setItem('search', e.target.value));
         document.querySelector('[data-testid=save-invoice]')?.addEventListener('click', () => sessionStorage.setItem('saved', 'true'));
         </script>
         ${loseObservation ? '<script src="/dist/sdk.min.js"></script>' : ""}
@@ -74,7 +75,7 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
     const root = `${api}/orgs/${organization.id}/sites/${site.id}`;
     await request.post(api + "/__test__/execution-site/" + site.id);
     const control = (label: string, role: string, selector: string, description: string, destination?: string) => ({
-      id: crypto.randomUUID(), label, role, description, category: "Controls", readable: true, selectors: [`[data-testid="${selector}"]`], ...(destination && { destination }),
+      id: crypto.randomUUID(), label, role, description, category: "Controls", readable: true, selectors: [`[${["invoice-search", "result-search", "billing-results"].includes(selector) ? "id" : "data-testid"}="${selector}"]`], ...(destination && { destination }),
     });
     const filter = control("Invoice filter", "button", "invoice-filter", "Reveals the Outstanding option.");
     const status = control("Outstanding", "option", "outstanding", "Filters the results shown on this page.");
@@ -83,7 +84,53 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
     const save = control("Save invoice", "button", "save-invoice", "Persists an invoice.");
     const resultSearch = control("Result search", "textbox", "result-search", "Filters the displayed results.");
     const approvedPages = new Map<string, { id: string; revision: string }>();
-    for (const [route, elements] of [[end, crossPage ? [resultSearch, save] : [save]], [start, [filter, status, search, billing]]] as const) {
+    if (learned) {
+      const interfaceRoot = root + "/knowledge/interface";
+      const startScan = await request.post(interfaceRoot + "/learn", { headers, data: { url: origin + end } });
+      expect(startScan.status(), await startScan.text()).toBe(201);
+      const launch = new URL((await startScan.json()).launchUrl);
+      launch.searchParams.set("site", site.siteId);
+      await page.goto(launch.href);
+      const scanner = page.locator("[data-movcues-editor]");
+      await expect(scanner.locator("[data-status]")).toHaveText("Draft saved", { timeout: 20000 });
+      await page.goto(origin + start);
+      await expect(scanner.locator("[data-learning]")).toContainText("2 pages");
+      await expect(scanner.locator("[data-status]")).toHaveText("Draft saved", { timeout: 20000 });
+      const stopped = page.waitForResponse(response => response.url().endsWith("/stop"));
+      await scanner.locator("[data-finish]").click();
+      await stopped;
+      const { pages } = await (await request.get(interfaceRoot + "/pages", { headers })).json();
+      const controls = [];
+      for (const entry of pages) {
+        const endpoint = interfaceRoot + "/pages/" + entry.id;
+        const { page: { draft, version } } = await (await request.get(endpoint, { headers })).json();
+        const selected = draft.elements.filter((element: { label: string }) =>
+          [billing.label, search.label, resultSearch.label].includes(element.label));
+        for (const element of selected) {
+          expect(element.selectors.length).toBeGreaterThan(0);
+          if (element.label === billing.label) expect(element.destination).toBe(end);
+        }
+        const updated = await request.patch(endpoint, { headers, data: { version, draft: {
+          ...draft, liveEnabled: true, elements: draft.elements.map((element: { id: string }) => ({ ...element, readable: selected.includes(element) })),
+        } } });
+        expect(updated.status(), await updated.text()).toBe(200);
+        const approved = await request.post(endpoint + "/approve", { headers, data: { version: version + 1 } });
+        expect(approved.status(), await approved.text()).toBe(200);
+        const { page: active } = await (await request.get(endpoint, { headers })).json();
+        for (const element of selected) {
+          const input = element.role === "textbox";
+          controls.push({ siteId: site.id, pageId: entry.id, risk: "low", rule: {
+            page: entry.route, targetId: element.id, interfaceRevision: active.revision, allowedValues: [],
+            operation: input ? "type" : "navigate", ...(input && { inputName: element.label, valuePolicy: "visitor_text" }),
+          } });
+        }
+      }
+      const data = { revision: null, policy: { enabled: true, controls, denied: [],
+        websites: [{ siteId: site.id, navigation: true, inputs: true, autoApprove: false }] } };
+      const saved = await request.put(interfaceRoot + "/execution-policy", { headers, data });
+      expect(saved.status(), await saved.text()).toBe(200);
+    }
+    if (!learned) for (const [route, elements] of [[end, crossPage ? [resultSearch, save] : [save]], [start, [filter, status, search, billing]]] as const) {
       const registered = await request.post(root + "/knowledge/interface/pages", { headers, data: { name: route === start ? "Invoice controls" : "Invoice results", route, url: origin + route } });
       expect(registered.status(), await registered.text()).toBe(201);
       const { page: entry } = await registered.json();
@@ -97,7 +144,7 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
       approvedPages.set(route, active);
     }
     let id: string | undefined;
-    if (policy) {
+    if (policy && !learned) {
       const rule = (route: string, target: typeof filter, operation: string, inputName?: string) => ({ siteId: site.id, pageId: approvedPages.get(route)!.id,
         risk: "low", rule: { page: route, targetId: target.id, interfaceRevision: approvedPages.get(route)!.revision, operation, allowedValues: [], ...(inputName && { valuePolicy: "visitor_text", inputName }) } });
       const data = { revision: null, policy: { enabled: true, controls: [rule(start, search, "type", search.label), rule(start, billing, "navigate"), rule(end, resultSearch, "type", resultSearch.label)], denied: [] } };
@@ -108,7 +155,7 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
       const invalid = await request.put(root + "/knowledge/interface/execution-policy", { headers, data: { ...data, revision: (await saved.json()).revision,
         policy: { ...data.policy, controls: [{ ...data.policy.controls[0], rule: { ...data.policy.controls[0].rule, targetId: crypto.randomUUID() } }] } } });
       expect(invalid.status()).toBe(422);
-    } else {
+    } else if (!learned) {
     const workflowRoot = root + "/agent-skills/workflows";
     const created = await request.post(workflowRoot, { headers, data: {
       metadata: { name: "Invoice browser fixture", description: "Find invoice results", intentExamples: ["Run the authorized invoice fixture"] },
@@ -174,8 +221,15 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
       await route.fulfill({ response });
     });
     await page.goto(`${origin}${start}?site=${site.siteId}`);
-    await page.getByRole("button", { name: "Explore with Geo Agent" }).click();
-    const composer = page.getByRole("textbox", { name: "Your message" });
+    const command = page.getByRole("textbox", { name: "Geo command" });
+    await expect(command.or(page.getByRole("button", { name: "Explore with Geo Agent" }))).toBeVisible();
+    const dockFirst = await command.isVisible();
+    if (dockFirst) {
+      await page.getByRole("button", { name: "Turn on screen access" }).click();
+      await page.getByRole("button", { name: "Allow for this website" }).click();
+      await expect(page.getByRole("button", { name: "Turn off screen access" })).toBeVisible();
+    } else await page.getByRole("button", { name: "Explore with Geo Agent" }).click();
+    const composer = dockFirst ? command : page.getByRole("textbox", { name: "Your message" });
     const before = await calls();
     await composer.fill(policy ? "Set Invoice search to Acme, open Billing results, set Result search to Summary." : loseObservation ? "Run the authorized invoice fixture" : crossPage ? "Run and confirm the cross-page authorized invoice fixture" : "Run and confirm the authorized invoice fixture");
     await composer.press("Enter");
@@ -195,7 +249,7 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
     const consent = dock.getByRole("button", { name: "Allow for this website" });
     await expect(cursor).toHaveCount(0);
     started = Date.now();
-    await consent.click();
+    if (!dockFirst) await consent.click();
     if (policy) {
       await expect(page).toHaveURL(new RegExp(end + "$"));
       await expect(dock).toContainText("Execution completed.");

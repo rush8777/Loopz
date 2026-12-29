@@ -11,6 +11,8 @@ export type ScanDescription = {
   label: string;
   role: string;
   container?: string;
+  destination?: string;
+  parentLabel?: string;
   selectors: string[];
   description: string;
   goals?: string[];
@@ -31,6 +33,9 @@ export type ScanExchange = {
   token: string;
   route: string;
   destinationRoutes?: string[];
+  continuous?: boolean;
+  patterns?: string[];
+  pageId?: string;
   version: number;
   expiresAt: string;
   elements?: ScanDescription[];
@@ -42,7 +47,14 @@ export class ScanRequestError extends Error {
 }
 
 export function scanDescriptionClient(endpoint: string, access: ScanExchange, session: AbortSignal) {
+  const key = access.pageId && "movcues:pending:" + access.pageId;
   let pending: string | undefined;
+  if (key) {
+    try {
+      const value = JSON.parse(sessionStorage.getItem(key) ?? "null");
+      if (value?.version === access.version) pending = value.proof;
+    } catch { /* A missing proof leaves controls in review. */ }
+  }
   async function request<T>(path: string, data: object, signal?: AbortSignal): Promise<T> {
     const body = JSON.stringify({ version: access.version, ...data });
     if (path === "/draft" && new TextEncoder().encode(body).byteLength > 65_536) {
@@ -67,6 +79,12 @@ export function scanDescriptionClient(endpoint: string, access: ScanExchange, se
     return result.json();
   }
 
+  function rememberPending(proof?: string) {
+    pending = proof;
+    if (key) {
+      try { sessionStorage.setItem(key, JSON.stringify({ version: access.version, proof })); } catch { /* Optional recovery. */ }
+    }
+  }
   return {
     async savePreview(image: string) {
       await request("/preview", { image: image.split(",")[1] });
@@ -75,7 +93,7 @@ export function scanDescriptionClient(endpoint: string, access: ScanExchange, se
       const result = await request<{ version: number; automatic?: boolean; differences?: { overflow: number; ambiguous: number };
         matches?: { index: number; element: ScanDescription }[]; pending?: string }>("/draft", { elements, pending, ...(publish && { publish, complete }) });
       access.version = result.version;
-      pending = result.pending;
+      rememberPending(result.pending);
       return result;
     },
     async enrich(ids: string[], signal: AbortSignal, waiting: (seconds: number) => void, regenerate = false) {
@@ -99,7 +117,7 @@ export function scanDescriptionClient(endpoint: string, access: ScanExchange, se
     async save(changes: { id: string; description: string; ai?: Pick<ScanSuggestion, "semantic" | "proof"> }[]) {
       const result = await request<{ version: number; elements: ScanDescription[]; pending?: string }>("/descriptions", { changes, pending });
       access.version = result.version;
-      pending = result.pending;
+      rememberPending(result.pending);
       return result.elements;
     },
   };

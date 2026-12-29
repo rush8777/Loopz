@@ -5,6 +5,8 @@ export const scanControls = `
     <span class="dock-indicator dock-brand">${geoDockMark}<span class="dock-wide-label">Interface Scan</span></span>
   </div>
   <div class="dock-group dock-modes" role="group" aria-label="Interface scan controls">
+    <span data-learning hidden role="status"></span>
+    <button type="button" data-pause-learning hidden>Pause</button>
     <button type="button" data-scan aria-label="Scan" title="Scan this page">${dockIcon("layers")} Scan</button>
     <button type="button" data-interact aria-pressed="false" aria-label="Interact" title="Interact with the page">${dockIcon("navigate")}<span class="dock-wide-label">Interact</span></button>
   </div>

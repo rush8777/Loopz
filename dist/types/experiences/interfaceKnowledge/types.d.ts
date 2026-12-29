@@ -106,7 +106,7 @@ export type InterfaceReader = {
     highlight?(target: HighlightTarget, color: string, signal: AbortSignal, onEnd: (reason: "dismissed" | "missing") => void, presentation?: GuidancePresentationOptions): boolean;
 };
 export type ScanRuntime = {
-    start(apiBase: string, token: string): Promise<{
+    start(apiBase: string, token: string, siteId?: string): Promise<{
         destroy(): void;
     } | null>;
 };

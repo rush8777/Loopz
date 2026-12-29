@@ -19,5 +19,6 @@ export declare function readStrictSemantics(element: Element, approvedLabels: Re
 /** Routes must match a reviewed static path. Never serialize a dynamic segment, origin, query or fragment. */
 export declare function strictSemanticRoute({ pathname }: Pick<Location, "pathname">, approvedPaths: ReadonlySet<string>): string | null;
 /** Use only reviewed, static selector attributes. No attribute data is returned by readStrictSemantics. */
+export declare function isStaticSemanticToken(value: string): boolean;
 export declare function isApprovedSemanticAttribute(attribute: string, value: string, approvedValues: ReadonlySet<string>): boolean;
 export {};

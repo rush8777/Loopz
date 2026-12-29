@@ -18,13 +18,104 @@ const category = (role: string) => ["navigation", "link", "tab", "menu", "menuit
     : role === "table" ? "Data displays" : ["heading", "note"].includes(role) ? "Content" : "Controls";
 
 export const scanner: ScanRuntime = {
-  async start(apiBase, token) {
+  async start(apiBase, token, siteId) {
     if (window !== window.top) return null;
     const endpoint = `${apiBase}/public/interface-editor`;
-    const exchanged = await fetch(endpoint + "/exchange", { method: "POST", credentials: "omit",
+    const key = "movcues:scan:" + siteId;
+    const resumed = token.startsWith("isc_resume_");
+    const session = resumed ? token.slice("isc_resume_".length) : undefined;
+    const exchanged = session ? null : await fetch(endpoint + "/exchange", { method: "POST", credentials: "omit",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }), signal: AbortSignal.timeout(8000) });
-    if (!exchanged.ok) return null;
-    const access = await exchanged.json() as ScanExchange;
+    if (exchanged && !exchanged.ok) return null;
+    const access = exchanged ? await exchanged.json() as ScanExchange : undefined;
+    if (session || access?.continuous) {
+      if (!siteId) return null;
+      return learn(endpoint, key, siteId, session ?? access!.token, access?.patterns);
+    }
+    return access ? mount(endpoint, access) : null;
+  },
+};
+
+async function learn(endpoint: string, key: string, siteId: string, token: string, patterns?: string[]) {
+  const session = new AbortController();
+  const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+  const request = (action: string, body: object) => fetch(endpoint + action, {
+    method: "POST", credentials: "omit", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(8000),
+  });
+  let current: { destroy(): void } | null = null;
+  let path = "";
+  let paused = false;
+  let retry = 0;
+  const pages = new Map<string, number>();
+  const cacheKey = key + ":pages";
+  const patternKey = key + ":routes";
+  try {
+    if (patterns) {
+      sessionStorage.setItem(patternKey, JSON.stringify(patterns));
+      sessionStorage.removeItem(cacheKey);
+      sessionStorage.removeItem(key + ":pause");
+    } else patterns = JSON.parse(sessionStorage.getItem(patternKey) ?? "[]");
+    const stored = JSON.parse(sessionStorage.getItem(cacheKey) ?? "[]");
+    for (const [id, count] of stored) pages.set(id, count);
+    paused = sessionStorage.getItem(key + ":pause") === "1";
+    sessionStorage.setItem(key, "isc_resume_" + token);
+  } catch { /* The current document can still be scanned. */ }
+  const stop = () => {
+    session.abort();
+    current?.destroy();
+    try {
+      sessionStorage.removeItem(key);
+      sessionStorage.removeItem(cacheKey);
+      sessionStorage.removeItem(patternKey);
+      sessionStorage.removeItem(key + ":pause");
+      for (const id of pages.keys()) sessionStorage.removeItem("movcues:pending:" + id);
+    } catch { /* Storage unavailable. */ }
+    void request("/stop", {}).catch(() => {});
+  };
+  const learning = {
+    stop,
+    get paused() { return paused; },
+    toggle() {
+      paused = !paused;
+      try { sessionStorage.setItem(key + ":pause", paused ? "1" : "0"); } catch { /* Optional. */ }
+    },
+    count(id: string, elements: number) {
+      pages.set(id, elements);
+      try { sessionStorage.setItem(cacheKey, JSON.stringify([...pages])); } catch { /* Optional. */ }
+      return pages.size + " pages ? " + [...pages.values()].reduce((a, b) => a + b, 0) + " elements";
+    },
+  };
+  async function navigate() {
+    if (session.signal.aborted || path === location.pathname || retry > Date.now()) return;
+    current?.destroy();
+    current = null;
+    path = location.pathname;
+    const route = path;
+    const matching = (patterns ?? []).filter(pattern => matchesScreenPage(pattern, route));
+    if (matching.length > 1 || !matching.length && !/^\/(?:[a-z][a-z-]{0,29}(?:\/[a-z][a-z-]{0,29})*)?\/?$/i.test(route)) return;
+    const heading = document.querySelector("h1");
+    const name = heading && !isStrictlyExcluded(heading, true) ? suggestInterfaceLabel(heading) : undefined;
+    try {
+      const response = await request("/resume", { siteId, path: matching[0] ?? route, name: matching.length ? undefined : name });
+      if (response.status === 404) { stop(); return; }
+      if (!response.ok) {
+        if (response.status >= 500 || response.status === 429) { path = ""; retry = Date.now() + 5000; }
+        return;
+      }
+      const access = await response.json() as ScanExchange;
+      if (!session.signal.aborted && route === location.pathname) current = mount(endpoint, access, learning);
+    } catch { path = ""; retry = Date.now() + 5000; }
+  }
+  await navigate();
+  if (session.signal.aborted) return null;
+  const timer = window.setInterval(() => void navigate(), 350);
+  session.signal.addEventListener("abort", () => clearInterval(timer));
+  return { destroy: stop };
+}
+
+type Learning = { stop(): void; paused: boolean; toggle(): void; count(id: string, elements: number): string };
+
+function mount(endpoint: string, access: ScanExchange, learning?: Learning) {
     if (!matchesScreenPage(access.route, location.pathname)) return null;
     const controller = new AbortController();
     const client = scanDescriptionClient(endpoint, access, controller.signal);
@@ -73,7 +164,10 @@ export const scanner: ScanRuntime = {
     geometry.observe(document.body, { subtree: true, childList: true, attributes: true });
     controller.signal.addEventListener("abort", () => geometry.disconnect());
     let generation: AbortController | undefined;
-    const expiry = window.setInterval(() => { if (!valid()) destroy(); }, 500);
+    const expiry = window.setInterval(() => {
+      if (Date.parse(access.expiresAt) <= Date.now() && learning) learning.stop();
+      else if (!valid()) destroy();
+    }, 500);
     type Candidate = {
       facts: NonNullable<ReturnType<typeof readStrictSemantics>>;
       name?: string;
@@ -414,10 +508,32 @@ export const scanner: ScanRuntime = {
       return { saved, uncertain, interfaceBased };
     }
 
+    // Compare the observed identity to the saved scan, excluding transient state and values.
+    function changed(record: Candidate) {
+      const saved = record.saved;
+      if (!saved) return true;
+      const parent = record.parent && candidates.get(record.parent);
+      const parentLabel = parent && (parent.reviewed.checked || parent.saved) ? parent.name : undefined;
+      return saved.label !== record.name || saved.role !== record.facts.role || saved.container !== record.facts.container ||
+        saved.destination !== record.destination || saved.parentLabel !== parentLabel ||
+        JSON.stringify(saved.selectors) !== JSON.stringify(record.selectors);
+    }
+
+    let lastFingerprint = "";
     async function saveDraft() {
       if (saving) return;
       refresh();
-      const selection = new Map([...candidates].filter(([, record]) => record.reviewed.checked));
+      const fingerprint = learning ? JSON.stringify([...candidates.values()].filter(record => record.reviewed.checked)
+        .map(record => [record.facts.role, record.name, record.facts.container, record.selectors,
+          record.destination, record.parent && candidates.get(record.parent)?.name])) : "";
+      if (learning && fingerprint === lastFingerprint) return;
+      const selection = new Map([...candidates].filter(([, record]) => record.reviewed.checked &&
+        (!learning || changed(record) || record.saved?.needsDescription && !record.saved.provenance && !record.saved.manuallyEdited)));
+      if (learning && !selection.size) {
+        lastFingerprint = fingerprint;
+        status("Up to date", "No interface changes.");
+        return;
+      }
       if (!selection.size) {
         setMode("review");
         status("Review labels", "Select reviewed controls with stable names before saving.");
@@ -430,7 +546,7 @@ export const scanner: ScanRuntime = {
       try {
         let staged = await stage(selection, task.signal);
         let enrichmentFailed = false;
-        if (access.autoApprove) {
+        if (access.autoApprove || learning) {
           cancelGeneration.hidden = false;
           cancelGeneration.disabled = false;
           try { await enrichStaged(selection, staged, task.signal, true); }
@@ -439,7 +555,7 @@ export const scanner: ScanRuntime = {
             enrichmentFailed = true;
           }
           task.signal.throwIfAborted();
-          staged = await stage(selection, task.signal, true);
+          if (access.autoApprove && valid()) staged = await stage(selection, task.signal, true);
         }
         if (valid() && !task.signal.aborted) {
           try {
@@ -455,6 +571,10 @@ export const scanner: ScanRuntime = {
             if (valid()) status("Draft saved", "The page preview could not be updated.");
             return;
           }
+        }
+        if (learning) {
+          lastFingerprint = fingerprint;
+          find("[data-learning]").textContent = learning.count(access.pageId!, savedControls.size);
         }
         const { differences, automatic } = staged;
         const exceptions = staged.matches.filter(({ element }) => !element.readable).length;
@@ -549,7 +669,16 @@ export const scanner: ScanRuntime = {
       const action = event.target.closest("button");
       if (!action) return;
       if (action.matches("[data-cancel]")) {
-        destroy(true); return;
+        if (learning) learning.stop(); else destroy(true);
+        return;
+      }
+      if (learning && action.matches("[data-finish]")) { learning.stop(); return; }
+      if (learning && action.matches("[data-pause-learning]")) {
+        learning.toggle();
+        pauseButton.textContent = learning.paused ? "Resume" : "Pause";
+        if (learning.paused) { stopDiscovery(); generation?.abort(); status("Paused", "Resume to keep learning."); }
+        else schedule();
+        return;
       }
       if (action.matches("[data-cancel-generation]")) {
         cancelGeneration.disabled = true;
@@ -606,7 +735,7 @@ export const scanner: ScanRuntime = {
     }
     const select = (event: Event) => {
       if (editing || !valid() || event.composedPath().includes(dock.host)) return;
-      if (interacting && (event.type === "click" || event.type === "keydown")) {
+      if (!learning && interacting && (event.type === "click" || event.type === "keydown")) {
         window.clearTimeout(scheduled);
         scheduled = window.setTimeout(() => discover(() => {}), 120);
       }
@@ -630,6 +759,42 @@ export const scanner: ScanRuntime = {
     for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "keydown", "auxclick", "contextmenu"]) {
       window.addEventListener(type, select, { capture: true, signal: controller.signal });
     }
+    const pauseButton = find<HTMLButtonElement>("[data-pause-learning]");
+    function schedule() {
+      if (!learning || learning.paused || !valid()) return;
+      window.clearTimeout(scheduled);
+      scheduled = window.setTimeout(() => {
+        if (saving || editing) { schedule(); return; }
+        for (const [node, record] of candidates) {
+          if (!node.isConnected || !inspect(node)) {
+            record.item.remove();
+            candidates.delete(node);
+          }
+        }
+        discover(() => {
+          if (!valid() || learning.paused) return;
+          for (const [element, record] of candidates) {
+            record.reviewed.checked = element.isConnected && !!record.identifiable && !!inspect(element)?.name;
+          }
+          void saveDraft();
+        });
+      }, 350);
+    }
+    if (learning) {
+      const count = find("[data-learning]");
+      find("[data-scan]").hidden = interactButton.hidden = true;
+      saveButton.hidden = true;
+      count.hidden = pauseButton.hidden = false;
+      pauseButton.textContent = learning.paused ? "Resume" : "Pause";
+      count.textContent = learning.count(access.pageId!, savedControls.size);
+      finishButton.textContent = "Finish";
+      setMode("interact");
+      const observer = new MutationObserver(records => {
+        if (records.some(record => !dock.host.contains(record.target) && !(record.target instanceof Element && record.target.closest("[data-movcues-editor]")))) schedule();
+      });
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "aria-expanded", "aria-hidden", "open", "class", "id", "name", "href", "role", "aria-label"] });
+      controller.signal.addEventListener("abort", () => observer.disconnect());
+      schedule();
+    }
     return { destroy };
-  },
-};
+}

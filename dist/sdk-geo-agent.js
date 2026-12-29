@@ -1017,7 +1017,7 @@
         if (state.status === "completed" || state.status === "cancelled" || state.status === "expired") {
           this.clearTask();
           this.runtime.endHighlight();
-          this.showTerminal(state.status === "expired" ? "Guidance expired." : state.status === "completed" ? ["Guidance completed.", state.instruction].filter(Boolean).join(" ") : "Guidance cancelled.", state.status === "expired" ? "blocked" : "completed");
+          this.showTerminal(state.status === "expired" ? "Guidance expired." : state.status === "completed" ? [state.execution ? "Execution completed." : "Guidance completed.", state.instruction].filter(Boolean).join(" ") : "Guidance cancelled.", state.status === "expired" ? "blocked" : "completed");
           this.runtime.report(state.instruction || this.dockTerminal);
         } else {
           this.task = state;
