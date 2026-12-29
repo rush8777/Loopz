@@ -39,9 +39,13 @@ export function moveReviewPanel(panel: HTMLElement, handle: HTMLElement, signal:
     const box = panel.getBoundingClientRect();
     move(box.left + delta[0] * 24, box.top + delta[1] * 24);
   }, { signal });
-  window.addEventListener("resize", () => {
-    if (position) fit(...position);
-  }, { signal });
+  const refit = () => { if (position) fit(...position); };
+  window.addEventListener("resize", refit, { signal });
+  if (typeof ResizeObserver !== "undefined") {
+    const observer = new ResizeObserver(refit);
+    observer.observe(panel);
+    signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  }
 
   return (target: DOMRect) => {
     const box = panel.getBoundingClientRect();

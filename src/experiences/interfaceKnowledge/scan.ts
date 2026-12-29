@@ -91,14 +91,21 @@ export const scanner: ScanRuntime = {
     };
     const interactButton = find<HTMLButtonElement>("[data-interact]");
     const saveButton = find<HTMLButtonElement>("[data-save]");
+    if (access.autoApprove) saveButton.textContent = "Save scan";
     const finishButton = find<HTMLButtonElement>("[data-finish]");
     let picking = false;
     let saving = false;
     const search = find<HTMLInputElement>("[data-search]");
     function filter() {
       const query = search.value.trim().toLowerCase();
-      for (const record of candidates.values()) record.item.hidden =
-        ![record.name, record.description, record.facts.role].join(" ").toLowerCase().includes(query);
+      let visible = 0;
+      for (const record of candidates.values()) {
+        record.item.hidden = ![record.name, record.description, record.facts.role].join(" ").toLowerCase().includes(query);
+        if (!record.item.hidden) visible++;
+      }
+      const empty = find("[data-empty]");
+      empty.hidden = visible > 0;
+      empty.querySelector("span")!.textContent = candidates.size ? "No matching elements" : "No elements scanned";
     }
     search.addEventListener("input", filter, { signal: controller.signal });
 
@@ -144,12 +151,13 @@ export const scanner: ScanRuntime = {
       if (candidates.size >= MAX_CANDIDATES) return;
       const item = document.createElement("li");
       const include = document.createElement("label");
-      include.className = "row";
+      include.className = "scan-include";
       const reviewed = document.createElement("input");
       reviewed.type = "checkbox";
       reviewed.checked = replaced?.[1].reviewed.checked ?? false;
-      include.append(reviewed, document.createTextNode("Include reviewed " + (name ?? facts.role)));
-      reviewed.style.width = "auto";
+      reviewed.setAttribute("aria-label", "Include reviewed " + (name ?? facts.role));
+      include.title = "Include " + (name ?? facts.role);
+      include.append(reviewed);
       const edit = document.createElement("button");
       edit.type = "button";
       edit.dataset.editDescription = "";
@@ -157,6 +165,7 @@ export const scanner: ScanRuntime = {
       edit.setAttribute("aria-label", "Edit description for " + (name ?? facts.role));
       const detailStatus = document.createElement("small");
       const detail = document.createElement("small");
+      detailStatus.className = "scan-provenance";
       const region = coarsePosition(element);
       const destination = navigationTarget(element);
       const sameRole = [...savedControls.values()].filter(saved => saved.role === facts.role);
@@ -169,7 +178,10 @@ export const scanner: ScanRuntime = {
       const record: Candidate = { facts, name, item, reviewed, edit, saved, description: saved?.description ?? "",
         selectors, region, destination, detail, detailStatus };
       candidates.set(element, record);
-      item.append(edit, detailStatus, include, detail);
+      const info = document.createElement("div");
+      info.className = "scan-item-info";
+      info.append(edit, detail, detailStatus);
+      item.append(info, include);
       updateDescriptionRow(record);
       list.append(item);
     }

@@ -18,17 +18,28 @@ export const scanControls = `
 export const scanReview = `
   <section class="dock-popup scan-review" aria-label="Review interface elements">
     <div class="dock-popup-heading">
-      <strong>${geoDockMark} Scanned elements <span data-count>0</span></strong>
+      <strong>${geoDockMark} Scanned elements <span class="scan-count" data-count>0</span></strong>
       <button type="button" data-move-panel aria-label="Move review panel" title="Drag or use arrow keys to move">⠿</button>
     </div>
     <div class="dock-pop-body">
-    <label>Search elements<input type="search" data-search></label>
-    <div class="row"><button type="button" data-generate data-primary>Generate AI descriptions</button><button type="button" data-cancel-generation hidden>Cancel generation</button></div>
-    <p class="muted" data-generation-progress role="status" hidden></p>
-    <div class="row"><button type="button" data-review-all>Include all named controls</button><button type="button" data-clear-review>Clear selection</button></div>
-    <ol data-list aria-label="Scanned interface elements"></ol>
-    <p class="muted" role="status"><strong data-status>Ready</strong> <span data-scan-message>Scan to find controls.</span></p>
-    <button type="button" data-save>Save draft</button>
+      <div class="scan-toolbar">
+        <label class="scan-search">
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5"/><path d="m12 12 4 4"/></svg>
+          <input type="search" aria-label="Search elements" placeholder="Search elements" data-search>
+        </label>
+        <div class="scan-generate"><button type="button" data-generate>${dockIcon("spark")} Generate AI descriptions</button><button type="button" data-cancel-generation hidden>Cancel generation</button></div>
+        <p class="muted scan-progress" data-generation-progress role="status" hidden></p>
+      </div>
+      <div class="scan-selection">
+        <button type="button" data-review-all aria-label="Include all named controls">Select all</button>
+        <button type="button" data-clear-review>Clear selection</button>
+      </div>
+      <div class="scan-empty" data-empty>${dockIcon("layers")}<span>No elements scanned</span></div>
+      <ol data-list aria-label="Scanned interface elements"></ol>
+      <div class="scan-footer">
+        <p class="muted" role="status"><strong data-status>Ready</strong> <span data-scan-message>Scan to find controls.</span></p>
+        <button type="button" data-save>Save draft</button>
+      </div>
     </div>
   </section>`;
 
@@ -56,12 +67,45 @@ export const scanDescriptionPanel = `
   </dialog>`;
 
 export const scanDescriptionStyles = `
-  .dock-popup.scan-review{position:fixed;inset:8px 8px auto auto;width:min(320px,calc(100vw - 16px));height:min(530px,calc(100dvh - 72px));max-height:none;transform:none;opacity:1;visibility:visible;pointer-events:auto;transition:none;--dock-line:#e3eaf5}
-  .scan-review .dock-pop-body{display:flex;flex-direction:column;gap:8px;flex:1}
+  .dock-popup.scan-review{position:fixed;inset:8px 8px auto auto;width:min(320px,calc(100vw - 16px));height:auto;max-height:min(530px,calc(100dvh - 72px));transform:none;opacity:1;visibility:visible;pointer-events:auto;transition:none;--dock-line:#e3eaf5;gap:0}
+  .scan-review .dock-popup-heading{min-height:46px;padding:8px 10px 8px 13px}
+  .scan-review .dock-popup-heading strong{font-size:13px;gap:8px;min-width:0}
+  .scan-count{padding:2px 7px;border-radius:9px;background:#eef2f7;color:#526480;font-size:11px;font-weight:650;font-variant-numeric:tabular-nums}
+  .scan-review .dock-pop-body{display:flex;flex-direction:column;min-height:0;gap:0;padding:0;overflow:auto;flex:1}
+  .scan-toolbar{display:grid;gap:8px;padding:12px 12px 9px;flex:none}
+  .scan-search{position:relative;display:flex;align-items:center}
+  .scan-search svg{position:absolute;left:10px;width:16px;height:16px;color:#687892;pointer-events:none}
+  .scan-search input{height:35px;padding:7px 10px 7px 34px;border-radius:8px;background:#f8fafc;font-size:12px;font-weight:400}
+  .scan-search input::placeholder{color:#718098}
+  .scan-generate{display:flex;align-items:center;gap:6px}
+  .scan-generate [data-generate]{display:flex;flex:1;min-width:0;align-items:center;justify-content:center;gap:6px;padding:8px 6px;font-weight:600;border-radius:8px;background:#f1f5ff;border-color:#dce6fb;color:#315b9d}
+  .scan-generate [data-generate]:hover:not(:disabled){background:#e7efff}
+  .scan-generate svg{width:15px;height:15px;flex:none}
+  .scan-progress{padding:7px 9px;border-radius:7px;background:#f7f9fc;font-size:11px;line-height:1.5}
+  .scan-selection{display:flex;align-items:center;justify-content:space-between;padding:0 12px 8px;gap:6px;border-bottom:1px solid #edf0f5;flex:none}
+  .scan-selection button{padding:4px 6px;border:0;background:transparent;color:#526480;font-weight:600;font-size:11px}
+  .scan-selection button:hover:not(:disabled){background:#edf3fe;color:#1d51bc}
   .scan-review [data-move-panel]{cursor:grab;touch-action:none;font-size:18px;color:#526480}
   .scan-review [data-move-panel]:active{cursor:grabbing}
-  .scan-review ol{overflow:auto;min-height:min(72px,20dvh);flex:1;align-content:start}
-  .scan-review li:has([aria-current=true]){border-color:#7898f2}
+  .scan-review .scan-empty{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:7px;padding:22px 12px;color:#64748b;font-size:12px}
+  .scan-empty svg{width:27px;height:27px;color:#9aaac1}
+  .scan-review ol{overflow:auto;min-height:0;flex:0 1 auto;align-content:start;gap:5px;padding:8px 10px;scrollbar-width:thin}
+  .scan-review ol:not(:has(li:not([hidden]))){display:none}
+  .scan-review li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:9px 10px;border:1px solid #e7ecf3;border-radius:8px;background:#fff}
+  .scan-review li:hover{background:#f8faff}
+  .scan-review li:has([aria-current=true]){border-color:#7898f2;background:#f5f8ff}
+  .scan-item-info{display:grid;gap:3px;min-width:0}
+  .scan-item-info [data-edit-description]{padding:0;border:0;background:transparent;color:#17233b;text-align:left;font-size:12px;font-weight:650;line-height:1.4;overflow-wrap:anywhere}
+  .scan-item-info [data-edit-description]:hover:not(:disabled){color:#315b9d;text-decoration:underline}
+  .scan-item-info small{color:#63748a;font-size:10px;line-height:1.4}
+  .scan-item-info .scan-provenance{color:#526480}
+  .scan-review .scan-include{display:flex;align-items:center;justify-content:center;width:25px;height:25px;cursor:pointer}
+  .scan-include input{margin:0;width:15px!important;height:15px;accent-color:#356cd4;cursor:pointer}
+  .scan-footer{display:grid;gap:9px;padding:11px 12px;border-top:1px solid #e7ecf3;flex:none;background:#fff}
+  .scan-footer p{font-size:11px;line-height:1.5;color:#617189}
+  .scan-footer strong{color:#33445e;font-weight:650}
+  .scan-footer [data-save]{width:100%;min-height:34px;border-radius:8px;background:#262b3c;color:#fff;border-color:#262b3c;font-size:12px;font-weight:600}
+  .scan-footer [data-save]:hover:not(:disabled){background:#373e52}
   .scan-marks{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
   .scan-outline{position:fixed;pointer-events:none;z-index:1;outline:2px solid #7898f2;outline-offset:2px;border-radius:5px}
   .scan-outline span{position:absolute;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(280px,90vw);padding:3px 7px;border-radius:4px;background:#262b3c;color:#fff;font:500 11px/16px system-ui}
@@ -74,7 +118,7 @@ export const scanDescriptionStyles = `
   .scan-description li{margin:0}
   .scan-description-actions{flex-wrap:wrap;justify-content:flex-end}
   .scan-description-actions [data-regenerate]{margin-inline-end:auto}
-  .scan-description-actions [data-primary],[data-generate][data-primary]{background:#262b3c;color:white;border-color:transparent}
+  .scan-description-actions [data-primary]{background:#262b3c;color:white;border-color:transparent}
   .scan-description [hidden],.scan-outline[hidden],[data-cancel-generation][hidden]{display:none}
   [data-edit-description]{text-align:start}
 `;
