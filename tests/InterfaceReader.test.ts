@@ -9,6 +9,18 @@ const policy = (...elements: ScreenPolicy["elements"]): ScreenPolicy => ({
   revision: crypto.randomUUID(), page: "/projects/:projectId", mode: "live", elements,
 });
 
+it("distinguishes shared destinations only when a semantic region uniquely identifies a link", () => {
+  document.body.innerHTML = '<nav><a href="./inventory">Inventory</a></nav><main><a href="./inventory">Browse</a></main>';
+  const [sidebar, card] = document.querySelectorAll("a");
+  const route = navigationTarget(sidebar, new Set(["/inventory"]));
+  expect(safeTargets(sidebar, route)).toEqual(['nav a[href="./inventory"]']);
+  expect(safeTargets(card, route)).toEqual(['main a[href="./inventory"]']);
+  expect(safeTargets(card)).toEqual([]);
+  sidebar.parentElement!.append(sidebar.cloneNode(true));
+  expect(safeTargets(sidebar, route)).toEqual([]);
+  document.body.replaceChildren();
+});
+
 it("resolves unique native targets without proprietary attributes", () => {
   document.body.innerHTML = '<a href="./inventory">Inventory</a><button id="new-project">Create project</button>';
   const link = document.querySelector("a")!;

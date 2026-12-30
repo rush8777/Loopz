@@ -234,7 +234,7 @@
       ...expanded === "true" || expanded === "false" ? { expanded: expanded === "true" } : {}
     };
   }
-  const trustedSelector = /^(?:\[(?:data-(?:qa|testid|movcues-target)|id|name)="[a-z][a-z-]{0,29}"\]|a\[href="(?:\.\/|\/)?[a-z][a-z-]{0,29}(?:\/[a-z][a-z-]{0,29})*\/?"\])$/i;
+  const trustedSelector = /^(?:\[(?:data-(?:qa|testid|movcues-target)|id|name)="[a-z][a-z-]{0,29}"\]|(?:(?:nav|aside|main|header|footer|section|article|dialog) )?a\[href="(?:\.\/|\/)?[a-z][a-z-]{0,29}(?:\/[a-z][a-z-]{0,29})*\/?"\])$/i;
   function positionFrame(render) {
     let frame = 0;
     return {

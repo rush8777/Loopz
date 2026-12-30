@@ -3,7 +3,7 @@ import { composedParent, isApprovedSemanticAttribute, isStaticSemanticToken, str
 export const MAX_CANDIDATES = 160;
 const attributes = ["data-movcues-target", "data-testid", "data-qa"];
 
-export const trustedSelector = /^(?:\[(?:data-(?:qa|testid|movcues-target)|id|name)="[a-z][a-z-]{0,29}"\]|a\[href="(?:\.\/|\/)?[a-z][a-z-]{0,29}(?:\/[a-z][a-z-]{0,29})*\/?"\])$/i;
+export const trustedSelector = /^(?:\[(?:data-(?:qa|testid|movcues-target)|id|name)="[a-z][a-z-]{0,29}"\]|(?:(?:nav|aside|main|header|footer|section|article|dialog) )?a\[href="(?:\.\/|\/)?[a-z][a-z-]{0,29}(?:\/[a-z][a-z-]{0,29})*\/?"\])$/i;
 
 export function safeTargets(element: Element, destination?: string) {
   const root = element.getRootNode();
@@ -27,11 +27,25 @@ export function safeTargets(element: Element, destination?: string) {
     const href = element.getAttribute("href");
     if (href) native.push(`a[href="${href}"]`);
   }
-  return native.filter(selector => {
+  const unique = native.filter(selector => {
     if (selector.length > 58 || !trustedSelector.test(selector)) return false;
     const matches = document.querySelectorAll(selector);
     return matches.length === 1 && matches[0] === element;
   });
+  if (unique.length || !destination || !(element instanceof HTMLAnchorElement)) return unique;
+
+  // A shared route can have distinct navigation and content links. Only use
+  // a semantic region if it identifies this exact anchor across the document.
+  const anchor = `a[href="${element.getAttribute("href")}"]`;
+  if (!trustedSelector.test(anchor)) return [];
+  for (const region of ["nav", "aside", "main", "header", "footer", "section", "article", "dialog"]) {
+    if (!element.closest(region)) continue;
+    const selector = `${region} ${anchor}`;
+    if (selector.length > 58) continue;
+    const matches = document.querySelectorAll(selector);
+    if (matches.length === 1 && matches[0] === element) return [selector];
+  }
+  return [];
 }
 
 export function navigationTarget(element: Element, registered?: ReadonlySet<string>) {
