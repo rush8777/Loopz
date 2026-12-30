@@ -2,12 +2,12 @@ import { expect, test } from "@playwright/test";
 
 const api = "http://127.0.0.1:4310";
 const origin = "https://interface-fixture.example";
-const start = "/interface-fixture/execute";
 const end = "/interface-fixture/result";
 
 export function registerGeoExecutionScenario(scenario: "standard" | "lost-observation" | "cross-page" | "policy" | "learned") {
   const loseObservation = scenario === "lost-observation";
   const learned = scenario === "learned";
+  const start = learned ? "/interface-fixture/invoices" : "/interface-fixture/execute";
   const policy = scenario === "policy" || learned;
   const crossPage = scenario === "cross-page" || policy;
   test(learned ? "executes a workflow from a continuous scan without custom attributes or Skills" : policy ? "executes a cross-page workflow without a published Skill" : loseObservation ? "pauses an uncertain interaction without retrying it" : crossPage
@@ -90,15 +90,21 @@ export function registerGeoExecutionScenario(scenario: "standard" | "lost-observ
       expect(startScan.status(), await startScan.text()).toBe(201);
       const launch = new URL((await startScan.json()).launchUrl);
       launch.searchParams.set("site", site.siteId);
-      await page.goto(launch.href);
-      const scanner = page.locator("[data-movcues-editor]");
+      const opened = page.waitForEvent("popup");
+      await page.evaluate(() => { window.open("about:blank", "_blank")!.opener = null; });
+      const scanPage = await opened;
+      await scanPage.goto(launch.href);
+      const scanner = scanPage.locator("[data-movcues-editor]");
       await expect(scanner.locator("[data-status]")).toHaveText("Draft saved", { timeout: 20000 });
-      await page.goto(origin + start);
-      await expect(scanner.locator("[data-learning]")).toContainText("2 pages");
+      await scanPage.goto(origin + start);
+      await scanPage.getByRole("button", { name: "Save page" }).click();
+      await expect(scanner.locator("[data-scan]")).toBeVisible();
       await expect(scanner.locator("[data-status]")).toHaveText("Draft saved", { timeout: 20000 });
-      const stopped = page.waitForResponse(response => response.url().endsWith("/stop"));
+      const closed = scanPage.waitForEvent("close");
+      const stopped = scanPage.waitForResponse(response => response.url().endsWith("/stop"));
       await scanner.locator("[data-finish]").click();
       await stopped;
+      await closed;
       const { pages } = await (await request.get(interfaceRoot + "/pages", { headers })).json();
       const controls = [];
       for (const entry of pages) {

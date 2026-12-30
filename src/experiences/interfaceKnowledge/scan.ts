@@ -44,7 +44,6 @@ async function learn(endpoint: string, key: string, siteId: string, token: strin
   });
   let current: { destroy(): void } | null = null;
   let path = "";
-  let paused = false;
   let retry = 0;
   const pages = new Map<string, number>();
   const cacheKey = key + ":pages";
@@ -53,40 +52,30 @@ async function learn(endpoint: string, key: string, siteId: string, token: strin
     if (patterns) {
       sessionStorage.setItem(patternKey, JSON.stringify(patterns));
       sessionStorage.removeItem(cacheKey);
-      sessionStorage.removeItem(key + ":pause");
     } else patterns = JSON.parse(sessionStorage.getItem(patternKey) ?? "[]");
     const stored = JSON.parse(sessionStorage.getItem(cacheKey) ?? "[]");
     for (const [id, count] of stored) pages.set(id, count);
-    paused = sessionStorage.getItem(key + ":pause") === "1";
     sessionStorage.setItem(key, "isc_resume_" + token);
   } catch { /* The current document can still be scanned. */ }
-  const stop = () => {
+  const stop = (closeTab = false) => {
+    if (session.signal.aborted) return;
     session.abort();
     current?.destroy();
     try {
       sessionStorage.removeItem(key);
       sessionStorage.removeItem(cacheKey);
       sessionStorage.removeItem(patternKey);
-      sessionStorage.removeItem(key + ":pause");
       for (const id of pages.keys()) sessionStorage.removeItem("movcues:pending:" + id);
     } catch { /* Storage unavailable. */ }
-    void request("/stop", {}).catch(() => {});
+    void request("/stop", {}).catch(() => {}).finally(() => {
+      // The Dashboard deliberately clears opener. Let the browser enforce whether
+      // this scanner window is script-closeable, and leave other tabs alone.
+      if (closeTab) window.close();
+    });
   };
-  const learning = {
-    stop,
-    get paused() { return paused; },
-    toggle() {
-      paused = !paused;
-      try { sessionStorage.setItem(key + ":pause", paused ? "1" : "0"); } catch { /* Optional. */ }
-    },
-    count(id: string, elements: number) {
-      pages.set(id, elements);
-      try { sessionStorage.setItem(cacheKey, JSON.stringify([...pages])); } catch { /* Optional. */ }
-      return pages.size + " pages ? " + [...pages.values()].reduce((a, b) => a + b, 0) + " elements";
-    },
-  };
-  async function navigate() {
-    if (session.signal.aborted || path === location.pathname || retry > Date.now()) return;
+  const learning = { stop, finish: () => stop(true) };
+  async function navigate(save = false) {
+    if (session.signal.aborted || !save && (path === location.pathname || retry > Date.now())) return;
     current?.destroy();
     current = null;
     path = location.pathname;
@@ -96,24 +85,56 @@ async function learn(endpoint: string, key: string, siteId: string, token: strin
     const heading = document.querySelector("h1");
     const name = heading && !isStrictlyExcluded(heading, true) ? suggestInterfaceLabel(heading) : undefined;
     try {
-      const response = await request("/resume", { siteId, path: matching[0] ?? route, name: matching.length ? undefined : name });
+      const response = await request("/resume", { siteId, path: matching[0] ?? route,
+        name: matching.length ? undefined : name, ...(save && { save: true }) });
       if (response.status === 404) { stop(); return; }
       if (!response.ok) {
         if (response.status >= 500 || response.status === 429) { path = ""; retry = Date.now() + 5000; }
         return;
       }
-      const access = await response.json() as ScanExchange;
-      if (!session.signal.aborted && route === location.pathname) current = mount(endpoint, access, learning);
+      const access = await response.json() as ScanExchange & { newPage?: boolean };
+      if (session.signal.aborted || route !== location.pathname) return;
+      if (access.newPage) {
+        const dock = new EditorDock();
+        dock.mount(dockPanelStyles, scanControls, "");
+        const notice = dock.root.querySelector<HTMLElement>("[data-learning]")!;
+        notice.hidden = false;
+        notice.textContent = "Save " + (name || route) + " as a new page?";
+        const saveButton = dock.root.querySelector<HTMLButtonElement>("[data-scan]")!;
+        saveButton.textContent = "Save page";
+        saveButton.setAttribute("aria-label", "Save page");
+        saveButton.title = "Save and scan this page";
+        const skip = dock.root.querySelector<HTMLButtonElement>("[data-interact]")!;
+        skip.textContent = "Skip";
+        skip.setAttribute("aria-label", "Skip");
+        skip.title = "Continue browsing without saving";
+        dock.root.querySelector<HTMLElement>("[data-finish]")!.hidden = true;
+        dock.root.querySelector<HTMLElement>("[data-cancel]")!.hidden = true;
+        saveButton.onclick = () => { if (route === location.pathname) void navigate(true); };
+        skip.onclick = () => {
+          notice.textContent = "Page skipped";
+          saveButton.hidden = skip.hidden = true;
+          const finish = dock.root.querySelector<HTMLButtonElement>("[data-finish]")!;
+          finish.hidden = false;
+          finish.onclick = learning.finish;
+        };
+        dock.root.querySelector<HTMLButtonElement>("[data-cancel]")!.onclick = () => stop();
+        current = dock;
+      } else {
+        pages.set(access.pageId!, 0);
+        try { sessionStorage.setItem(cacheKey, JSON.stringify([...pages])); } catch { /* Optional recovery. */ }
+        current = mount(endpoint, access, learning);
+      }
     } catch { path = ""; retry = Date.now() + 5000; }
   }
   await navigate();
   if (session.signal.aborted) return null;
   const timer = window.setInterval(() => void navigate(), 350);
   session.signal.addEventListener("abort", () => clearInterval(timer));
-  return { destroy: stop };
+  return { destroy: () => stop() };
 }
 
-type Learning = { stop(): void; paused: boolean; toggle(): void; count(id: string, elements: number): string };
+type Learning = { stop(): void; finish(): void };
 
 function mount(endpoint: string, access: ScanExchange, learning?: Learning) {
     if (!matchesScreenPage(access.route, location.pathname)) return null;
@@ -474,13 +495,14 @@ function mount(endpoint: string, access: ScanExchange, learning?: Learning) {
       return { differences, matches, automatic };
     }
 
-    // Both the existing Generate action and automatic Save use the same
-    // staged identities, batched enrichment, signed suggestions and draft writes.
-    async function enrichStaged(selection: Selection, staged: Awaited<ReturnType<typeof stage>>, task: AbortSignal, automatic = false, progress = { saved: 0 }) {
+    async function enrichStaged(selection: Selection, staged: Awaited<ReturnType<typeof stage>>, task: AbortSignal, progress = { saved: 0 }, regenerate = false) {
       const ids = new Map<string, Candidate>();
       const records = [...selection.values()];
       for (const { index, element } of staged.matches) {
-        if (element.needsDescription && (!automatic || !element.provenance)) ids.set(element.id, records[index]);
+        if (element.manuallyEdited) continue;
+        if (element.needsDescription || regenerate && element.provenance) {
+          ids.set(element.id, records[index]);
+        }
       }
       let saved = 0, processed = selection.size - staged.matches.length, uncertain = processed, interfaceBased = 0;
       const keys = [...ids.keys()];
@@ -488,7 +510,7 @@ function mount(endpoint: string, access: ScanExchange, learning?: Learning) {
         task.throwIfAborted();
         progressMessage(`Generating descriptions · ${processed} of ${keys.length + selection.size - staged.matches.length}`);
         const result = await client.enrich(keys.slice(offset, offset + 8), task, seconds =>
-          progressMessage(`Rate limited. Resuming in up to ${seconds} seconds…`));
+          progressMessage(`Rate limited. Resuming in up to ${seconds} seconds…`), regenerate);
         task.throwIfAborted();
         for (const id of result.uncertain) {
           const record = ids.get(id);
@@ -521,42 +543,30 @@ function mount(endpoint: string, access: ScanExchange, learning?: Learning) {
 
     let lastFingerprint = "";
     async function saveDraft() {
-      if (saving) return;
+      if (saving) return false;
       refresh();
       const fingerprint = learning ? JSON.stringify([...candidates.values()].filter(record => record.reviewed.checked)
         .map(record => [record.facts.role, record.name, record.facts.container, record.selectors,
           record.destination, record.parent && candidates.get(record.parent)?.name])) : "";
-      if (learning && fingerprint === lastFingerprint) return;
+      if (learning && !picking && fingerprint === lastFingerprint) return true;
       const selection = new Map([...candidates].filter(([, record]) => record.reviewed.checked &&
-        (!learning || changed(record) || record.saved?.needsDescription && !record.saved.provenance && !record.saved.manuallyEdited)));
+        (!learning || picking || changed(record))));
       if (learning && !selection.size) {
         lastFingerprint = fingerprint;
         status("Up to date", "No interface changes.");
-        return;
+        return true;
       }
       if (!selection.size) {
         setMode("review");
         status("Review labels", "Select reviewed controls with stable names before saving.");
-        return;
+        return false;
       }
       busy(true);
       emphasize();
       status("Saving…", "Saving the reviewed elements to the draft.");
       const task = generation = new AbortController();
       try {
-        let staged = await stage(selection, task.signal);
-        let enrichmentFailed = false;
-        if (access.autoApprove || learning) {
-          cancelGeneration.hidden = false;
-          cancelGeneration.disabled = false;
-          try { await enrichStaged(selection, staged, task.signal, true); }
-          catch (error) {
-            if (task.signal.aborted) throw error;
-            enrichmentFailed = true;
-          }
-          task.signal.throwIfAborted();
-          if (access.autoApprove && valid()) staged = await stage(selection, task.signal, true);
-        }
+        const staged = await stage(selection, task.signal, access.autoApprove);
         if (valid() && !task.signal.aborted) {
           try {
             const labels = new Map<Element, string>();
@@ -569,18 +579,18 @@ function mount(endpoint: string, access: ScanExchange, learning?: Learning) {
             if (image) await client.savePreview(image);
           } catch {
             if (valid()) status("Draft saved", "The page preview could not be updated.");
-            return;
+            return false;
           }
         }
         if (learning) {
           lastFingerprint = fingerprint;
-          find("[data-learning]").textContent = learning.count(access.pageId!, savedControls.size);
         }
         const { differences, automatic } = staged;
         const exceptions = staged.matches.filter(({ element }) => !element.readable).length;
         status(automatic ? "Scan saved" : "Draft saved", differences.overflow || differences.ambiguous
           ? `Draft saved. ${differences.overflow} exceeded the catalog limit and ${differences.ambiguous} had ambiguous identities. Review in Knowledge.`
-          : automatic ? `Eligible controls saved.${exceptions ? ` ${exceptions} require review.` : ""}${enrichmentFailed ? " Some descriptions could not be generated; retry in this scan or review in Knowledge." : " Review exceptions in Knowledge."}` : "Draft saved. Approve it in Knowledge.");
+          : automatic ? `Eligible controls saved.${exceptions ? ` ${exceptions} require review.` : ""} Review exceptions in Knowledge.` : "Draft saved. Approve it in Knowledge.");
+        return true;
       } catch (error) {
         status(task.signal.aborted ? "Draft saved" : "Save failed", task.signal.aborted
           ? "Generation cancelled. Staged descriptions remain in the draft." : error instanceof Error ? error.message : "Reopen the scanner to try again.");
@@ -596,8 +606,13 @@ function mount(endpoint: string, access: ScanExchange, learning?: Learning) {
       refresh();
       const checked = [...candidates].some(([, record]) => record.reviewed.checked);
       const selection = new Map([...candidates].filter(([, record]) => !record.reviewed.disabled &&
-        (!checked || record.reviewed.checked) && (!record.saved || record.saved.needsDescription)));
-      if (!selection.size) { progressMessage("No eligible controls in this selection."); return; }
+        (!checked || record.reviewed.checked) && !record.saved?.manuallyEdited &&
+        (!record.saved || record.saved.needsDescription || checked && !!record.saved.provenance)));
+      if (!selection.size) {
+        progressMessage(checked ? "Manual descriptions are preserved. Select an AI description to regenerate it."
+          : "Select previously generated controls to refresh their descriptions.");
+        return;
+      }
       emphasize();
       busy(true);
       const task = generation = new AbortController();
@@ -607,7 +622,7 @@ function mount(endpoint: string, access: ScanExchange, learning?: Learning) {
       const progress = { saved: 0 };
       try {
         const staged = await stage(selection, task.signal);
-        const { saved, uncertain, interfaceBased } = await enrichStaged(selection, staged, task.signal, false, progress);
+        const { saved, uncertain, interfaceBased } = await enrichStaged(selection, staged, task.signal, progress, checked);
         progressMessage(`${saved} descriptions saved to draft${interfaceBased ? ` · ${interfaceBased} interface-based` : ""}${uncertain ? ` · ${uncertain} unavailable` : ""}. ${access.autoApprove ? "Save the scan to approve eligible controls." : "Review and approve in Knowledge."}`);
       } catch (error) {
         progressMessage(task.signal.aborted ? `Generation cancelled. ${progress.saved} descriptions saved to draft.`
@@ -672,12 +687,16 @@ function mount(endpoint: string, access: ScanExchange, learning?: Learning) {
         if (learning) learning.stop(); else destroy(true);
         return;
       }
-      if (learning && action.matches("[data-finish]")) { learning.stop(); return; }
-      if (learning && action.matches("[data-pause-learning]")) {
-        learning.toggle();
-        pauseButton.textContent = learning.paused ? "Resume" : "Pause";
-        if (learning.paused) { stopDiscovery(); generation?.abort(); status("Paused", "Resume to keep learning."); }
-        else schedule();
+      if (action.matches("[data-finish]")) {
+        if (saving || !valid()) return;
+        const needsSave = !learning || picking && [...candidates.values()].some(record => record.reviewed.checked);
+        const finish = () => {
+          if (!valid()) return;
+          if (learning) learning.finish();
+          else { destroy(); window.close(); }
+        };
+        if (needsSave) void saveDraft().then(saved => { if (saved) finish(); });
+        else if (find("[data-status]").textContent !== "Save failed") finish();
         return;
       }
       if (action.matches("[data-cancel-generation]")) {
@@ -710,11 +729,11 @@ function mount(endpoint: string, access: ScanExchange, learning?: Learning) {
         if (interactButton.getAttribute("aria-pressed") === "true") { setMode("review"); return; }
         setMode("interact");
         status("Interacting", "Open a menu or dialog to discover more controls.");
-        discover(() => {});
+        if (learning) schedule(); else discover(() => {});
       } else if (action.matches("[data-review-all],[data-clear-review]")) {
         const include = action.matches("[data-review-all]");
         for (const record of candidates.values()) record.reviewed.checked = include && !record.reviewed.disabled;
-      } else if (action.matches("[data-save],[data-finish]")) {
+      } else if (action.matches("[data-save]")) {
         void saveDraft();
       }
     }, { signal: controller.signal });
@@ -759,9 +778,8 @@ function mount(endpoint: string, access: ScanExchange, learning?: Learning) {
     for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "keydown", "auxclick", "contextmenu"]) {
       window.addEventListener(type, select, { capture: true, signal: controller.signal });
     }
-    const pauseButton = find<HTMLButtonElement>("[data-pause-learning]");
     function schedule() {
-      if (!learning || learning.paused || !valid()) return;
+      if (!learning || !interacting || !valid()) return;
       window.clearTimeout(scheduled);
       scheduled = window.setTimeout(() => {
         if (saving || editing) { schedule(); return; }
@@ -772,7 +790,7 @@ function mount(endpoint: string, access: ScanExchange, learning?: Learning) {
           }
         }
         discover(() => {
-          if (!valid() || learning.paused) return;
+          if (!valid() || !interacting) return;
           for (const [element, record] of candidates) {
             record.reviewed.checked = element.isConnected && !!record.identifiable && !!inspect(element)?.name;
           }
@@ -781,13 +799,7 @@ function mount(endpoint: string, access: ScanExchange, learning?: Learning) {
       }, 350);
     }
     if (learning) {
-      const count = find("[data-learning]");
-      find("[data-scan]").hidden = interactButton.hidden = true;
-      saveButton.hidden = true;
-      count.hidden = pauseButton.hidden = false;
-      pauseButton.textContent = learning.paused ? "Resume" : "Pause";
-      count.textContent = learning.count(access.pageId!, savedControls.size);
-      finishButton.textContent = "Finish";
+      find("[data-cancel]").hidden = true;
       setMode("interact");
       const observer = new MutationObserver(records => {
         if (records.some(record => !dock.host.contains(record.target) && !(record.target instanceof Element && record.target.closest("[data-movcues-editor]")))) schedule();
