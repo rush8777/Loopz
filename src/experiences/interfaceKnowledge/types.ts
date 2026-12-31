@@ -12,7 +12,7 @@ export type ScreenObservation = {
     id: string; position?: ReturnType<typeof coarsePosition>; enabled?: boolean; expanded?: boolean; selected?: boolean; required?: boolean; valueMatched?: boolean;
   }[];
 };
-export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "role" | "selectors" | "container"> & { parentLabel?: string; destination?: string; discovered?: boolean; ordinary?: boolean };
+export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "role" | "selectors" | "container"> & { parentLabel?: string; destination?: string; discovered?: boolean; ordinary?: boolean; liveMatch?: true };
 export type InterfaceTransition = { target: HighlightTarget; selected?: boolean; expanded?: boolean; expectedValue?: string };
 export type HighlightGrant = { page: string; revision: string; target: HighlightTarget; expiresAt: number; instruction?: string; canFollowClick?: boolean; observeAfterClick?: boolean; transition?: InterfaceTransition; transitionCandidates?: HighlightTarget[]; locationTask?: { id: string; revision: number } };
 export type GuidancePreferences = {

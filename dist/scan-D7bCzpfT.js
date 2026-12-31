@@ -1,6 +1,6 @@
-import { i as isStrictlyExcluded, m as matchesScreenPage, r as resolveHighlightTarget, s as suggestInterfaceLabel, a as readStrictSemantics, b as interfaceNodes, n as navigationTarget, c as safeTargets, d as semanticParent, e as normalizeStaticSemanticLabel, f as describeControl, M as MAX_CANDIDATES, g as isInterfaceCandidate, h as coarsePosition } from "./reader-C4RKmOiA.js";
+import { i as isStrictlyExcluded, m as matchesScreenPage, r as resolveHighlightTarget, s as suggestInterfaceLabel, a as readStrictSemantics, b as interfaceNodes, n as navigationTarget, c as safeTargets, d as semanticParent, e as normalizeStaticSemanticLabel, f as describeControl, M as MAX_CANDIDATES, g as isInterfaceCandidate, h as coarsePosition } from "./reader-B88MbmFI.js";
 import { g as geoDockMark, d as dockIcon, E as EditorDock, a as dockPanelStyles } from "./EditorDockPanelStyles-uO30sV6T.js";
-import { c as clampPosition, p as positionFrame, s as setRect } from "./module-CjpOUKaM.js";
+import { c as clampPosition, p as positionFrame, s as setRect } from "./module-DUAG6hFz.js";
 const skip = [
   "[data-movcues-editor]",
   "[data-movcues-geo-agent]",
@@ -1268,4 +1268,4 @@ function mount(endpoint, access, learning) {
 export {
   scanner
 };
-//# sourceMappingURL=scan-Bb2uI2AK.js.map
+//# sourceMappingURL=scan-D7bCzpfT.js.map

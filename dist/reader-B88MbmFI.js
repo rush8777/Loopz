@@ -1,4 +1,4 @@
-import { f as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, c as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-CjpOUKaM.js";
+import { f as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, c as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-DUAG6hFz.js";
 const sensitive = new SensitiveElementDetector();
 const excluded = [
   "[data-movcues-private]",
@@ -582,7 +582,20 @@ function matchesReviewedValue(element, expected) {
 }
 const reader = {
   resolveExecutionTarget(target, signal) {
-    return target.selectors.length && !target.discovered ? resolveHighlightTarget(target, signal, () => false) : null;
+    if (target.discovered || target.ordinary) return null;
+    if (target.selectors.length) return resolveHighlightTarget(target, signal, () => false);
+    if (!target.liveMatch || !["checkbox", "textbox"].includes(target.role)) return null;
+    const element = resolveHighlightTarget(target, signal, (visit) => {
+      const inputs = document.getElementsByTagName("input");
+      if (inputs.length > MAX_NODES) return false;
+      const start = performance.now();
+      for (const input of inputs) {
+        if (signal.aborted || performance.now() - start >= MAX_TIME_MS) return false;
+        if (target.role === "checkbox" ? input.type === "checkbox" : ["text", "search"].includes(input.type)) visit(input);
+      }
+      return !signal.aborted;
+    });
+    return element instanceof HTMLInputElement && (target.role === "checkbox" ? element.type === "checkbox" : ["text", "search"].includes(element.type) && !element.readOnly) ? element : null;
   },
   matchesTransition(transition, signal) {
     const element = resolveHighlightTarget(transition.target, signal, walkInterface);
@@ -642,7 +655,7 @@ ${element.label}`;
           discovered.push({ label, selector, role: facts.role });
         }
       }
-      if (policy.mode === "live" && policy.discovery && ordinaryLabels.size && ["button", "combobox", "option", "tab", "menuitem"].includes(facts.role) && !facts.disabled && !element.matches('input[type="submit"],button[type="submit"],form button:not([type])') && !directlyFound.has(element)) {
+      if (policy.mode === "live" && policy.discovery && ordinaryLabels.size && (["button", "combobox", "option", "tab", "menuitem"].includes(facts.role) || element instanceof HTMLInputElement && !element.readOnly && ["text", "search", "checkbox"].includes(element.type)) && !facts.disabled && !element.matches('input[type="submit"],button[type="submit"],form button:not([type])') && !directlyFound.has(element)) {
         const name = suggestInterfaceLabel(element);
         const label = name && ordinaryLabels.get(name.toLowerCase());
         if (label && !policy.elements.some((known) => known.label.toLowerCase() === label.toLowerCase() && known.role === facts.role) && !((_a = policy.excluded) == null ? void 0 : _a.some((known) => known.label.toLowerCase() === label.toLowerCase() && known.role === facts.role || known.selectors.some((selector) => trustedSelector.test(selector) && !!element.closest(selector)))) && coarsePosition(element)) {
@@ -734,4 +747,4 @@ export {
   resolveHighlightTarget as r,
   suggestInterfaceLabel as s
 };
-//# sourceMappingURL=reader-C4RKmOiA.js.map
+//# sourceMappingURL=reader-B88MbmFI.js.map

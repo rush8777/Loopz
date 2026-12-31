@@ -57,6 +57,20 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); document.body.replaceChildren(); history.replaceState(null, "", "/"); });
 describe("bounded interface observations", () => {
+  it("requires a live execution grant and one enabled native checkbox", () => {
+    document.body.innerHTML = '<label><input type="checkbox">Phone number</label>';
+    const input = document.querySelector("input")!;
+    const target = { label: "Phone number", role: "checkbox" as const, selectors: [], liveMatch: true as const };
+    const signal = new AbortController().signal;
+    expect(reader.resolveExecutionTarget!({ ...target, liveMatch: undefined }, signal)).toBeNull();
+    expect(reader.resolveExecutionTarget!(target, signal)).toBe(input);
+    expect(reader.resolveExecutionTarget!({ ...target, discovered: true }, signal)).toBeNull();
+    document.body.append(input.parentElement!.cloneNode(true));
+    expect(reader.resolveExecutionTarget!(target, signal)).toBeNull();
+    document.body.lastElementChild!.remove();
+    input.disabled = true;
+    expect(reader.resolveExecutionTarget!(target, signal)).toBeNull();
+  });
   it("reports only a boolean for an authorized reviewed value and leaves other field values unread", () => {
     history.replaceState(null, "", "/projects/example");
     document.body.innerHTML = `<main><select aria-label="Product" data-testid="product"><option value="">Choose</option><option value="Boxes">Boxes</option><option value="private-option">Other</option></select><input type="number" aria-label="Quantity" value="200" data-testid="quantity"></main>`;
@@ -177,6 +191,16 @@ it("checks only approved, visible option selection and never exports form values
   expect(reader.matchesTransition?.(target, signal)).toBe(true);
   document.body.firstElementChild!.setAttribute("hidden", "");
   expect(reader.matchesTransition?.(target, signal)).toBe(false);
+});
+
+it("discovers only named, unique and enabled native search fields in live mode", () => {
+  history.replaceState(null, "", "/projects/example");
+  document.body.innerHTML = '<input type="search" aria-label="Search reports"><input type="password" aria-label="Search secrets">';
+  const input = { ...policy(), discovery: true, ordinaryLabels: ["Search reports", "Search secrets"] };
+  const signal = new AbortController().signal;
+  expect(reader.capture(input, signal)?.discovered).toMatchObject([{ label: "Search reports", role: "textbox", ordinary: true }]);
+  document.body.append(document.querySelector("input")!.cloneNode(true));
+  expect(reader.capture(input, signal)?.discovered).toBeUndefined();
 });
 
 it("matches documented names without annotations and rejects ambiguous, private and excluded controls", () => {

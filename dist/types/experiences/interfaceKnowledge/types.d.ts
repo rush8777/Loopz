@@ -52,6 +52,7 @@ export type HighlightTarget = Pick<ScreenPolicy["elements"][number], "label" | "
     destination?: string;
     discovered?: boolean;
     ordinary?: boolean;
+    liveMatch?: true;
 };
 export type InterfaceTransition = {
     target: HighlightTarget;
