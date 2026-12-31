@@ -7,6 +7,7 @@ export const suggestionStatus = (kind?: DescriptionProvenance) =>
 export const descriptionFailure = (_reason?: string) => "No new suggestion was received. Your current description is still editable.";
 
 export type ScanDescription = {
+  suggestedRisk?: "low" | "moderate" | "high" | "critical" | "unknown";
   id: string;
   label: string;
   role: string;
@@ -25,7 +26,7 @@ export type ScanDescription = {
 export type ScanSuggestion = {
   id: string;
   description: string;
-  semantic: { goals: string[]; evidence?: { kind: DescriptionProvenance; id: string } };
+  semantic: { goals: string[]; suggestedRisk?: ScanDescription["suggestedRisk"]; evidence?: { kind: DescriptionProvenance; id: string } };
   proof: string;
 };
 

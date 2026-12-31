@@ -180,7 +180,8 @@ function mount(endpoint: string, access: ScanExchange, learning?: Learning) {
     let hovered: Candidate | undefined;
     let interacting = false;
     const live = new Map<Element, Candidate>();
-    const highlight = scanHighlight(find("[data-scan-outline]"), root.querySelector("[data-scan-marks]")!, visibleTargets, controller.signal);
+    const highlight = scanHighlight(find("[data-scan-outline]"), root.querySelector("[data-scan-marks]")!, visibleTargets, controller.signal,
+      target => live.get(target)?.saved?.suggestedRisk);
     const geometry = new MutationObserver(highlight.update);
     geometry.observe(document.body, { subtree: true, childList: true, attributes: true });
     controller.signal.addEventListener("abort", () => geometry.disconnect());
@@ -357,7 +358,9 @@ function mount(endpoint: string, access: ScanExchange, learning?: Learning) {
       : record.saved?.manuallyEdited ? "Manually edited" : "Needs review";
 
     function updateDescriptionRow(record: Candidate) {
-      record.detailStatus.textContent = describeStatus(record);
+      const risk = record.saved?.suggestedRisk;
+      record.detailStatus.textContent = describeStatus(record) + (risk ? " · Risk: " + risk : "");
+      if (risk) find("[data-risk-legend]").hidden = false;
       record.detailStatus.title = record.failure ?? "";
     }
 
@@ -367,13 +370,14 @@ function mount(endpoint: string, access: ScanExchange, learning?: Learning) {
       record.failure = undefined;
       record.description = saved.description;
       updateDescriptionRow(record);
+      highlight.update();
     }
 
     function visibleTargets() {
       live.clear();
-      if (!picking) return live.keys();
+      if (!picking && find("[data-risk-legend]").hidden) return live.keys();
       for (const [element, record] of candidates) {
-        if (!record.identifiable || !record.name) continue;
+        if (!record.identifiable || !record.name || !picking && !record.saved?.suggestedRisk) continue;
         const current = inspect(element);
         const target = current?.name === record.name && current?.facts.role === record.facts.role ? element
           : !element.isConnected && record.selectors.length ? resolveHighlightTarget({

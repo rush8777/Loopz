@@ -2,6 +2,7 @@ export type DescriptionProvenance = "documentation" | "interface" | "destination
 export declare const suggestionStatus: (kind?: DescriptionProvenance) => "AI-inferred · review" | "Interface-based · review" | "Knowledge-informed · review" | "AI-generated";
 export declare const descriptionFailure: (_reason?: string) => string;
 export type ScanDescription = {
+    suggestedRisk?: "low" | "moderate" | "high" | "critical" | "unknown";
     id: string;
     label: string;
     role: string;
@@ -21,6 +22,7 @@ export type ScanSuggestion = {
     description: string;
     semantic: {
         goals: string[];
+        suggestedRisk?: ScanDescription["suggestedRisk"];
         evidence?: {
             kind: DescriptionProvenance;
             id: string;

@@ -756,6 +756,10 @@
         </label>
         <div class="scan-generate"><button type="button" data-generate>${dockIcon("spark")} Generate AI descriptions</button><button type="button" data-cancel-generation hidden>Cancel generation</button></div>
         <p class="muted scan-progress" data-generation-progress role="status" hidden></p>
+        <div class="scan-risk" data-risk-legend hidden>Suggested risk
+          <span data-risk="low">Low</span><span data-risk="moderate">Moderate</span>
+          <span data-risk="high">High</span><span data-risk="critical">Critical</span><span data-risk="unknown">Unknown</span>
+        </div>
       </div>
       <div class="scan-selection">
         <button type="button" data-review-all aria-label="Include all named controls">Select all</button>
@@ -770,7 +774,9 @@
     </div>
   </section>`;
   const scanDescriptionPanel = `
-  <svg class="scan-marks" aria-hidden="true"><path data-scan-marks fill="none" stroke="#7898f2" stroke-opacity=".65"/></svg>
+  <svg class="scan-marks" aria-hidden="true" fill="none"><path data-scan-marks stroke="#7898f2" stroke-opacity=".65"/>
+    <path data-risk="low"/><path data-risk="moderate"/><path data-risk="high"/><path data-risk="critical"/><path data-risk="unknown"/>
+  </svg>
   <div class="scan-outline" data-scan-outline hidden><span aria-hidden="true"></span></div>
   <dialog class="dock-popup scan-description" aria-labelledby="scan-description-title" aria-describedby="scan-description-state">
     <div class="dock-popup-heading">
@@ -832,6 +838,14 @@
   .scan-footer [data-save]{width:100%;min-height:34px;border-radius:8px;background:#262b3c;color:#fff;border-color:#262b3c;font-size:12px;font-weight:600}
   .scan-footer [data-save]:hover:not(:disabled){background:#373e52}
   .scan-marks{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+  [data-risk="low"]{--risk:#07845d}
+  [data-risk="moderate"]{--risk:#ba7000}
+  [data-risk="high"]{--risk:#dc4828}
+  [data-risk="critical"]{--risk:#b32379}
+  [data-risk="unknown"]{--risk:#68758a}
+  .scan-marks [data-risk]{stroke:var(--risk);stroke-width:2}
+  .scan-risk:not([hidden]){display:flex;flex-wrap:wrap;gap:4px 8px;font-size:11px}
+  .scan-risk span::before{content:"";display:inline-block;width:8px;height:8px;margin-right:3px;border-radius:50%;background:var(--risk)}
   .scan-outline{position:fixed;pointer-events:none;z-index:1;outline:2px solid #7898f2;outline-offset:2px;border-radius:5px}
   .scan-outline span{position:absolute;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(280px,90vw);padding:3px 7px;border-radius:4px;background:#262b3c;color:#fff;font:500 11px/16px system-ui}
   .dock-popup.scan-description{position:fixed;inset:0;margin:auto;width:min(420px,calc(100% - 28px));max-height:calc(100% - 28px);transform:none;opacity:1;visibility:visible;overflow:auto;pointer-events:auto}
@@ -914,13 +928,15 @@
       }
     };
   }
-  function scanHighlight(outline, marks, targets, signal) {
+  function scanHighlight(outline, marks, targets, signal, risk) {
+    const paths = /* @__PURE__ */ new Map([["", marks]]);
+    marks.parentElement.querySelectorAll("[data-risk]").forEach((path) => paths.set(path.dataset.risk, path));
     let current;
     const caption = outline.firstElementChild;
     const frame = positionFrame(() => {
       const visible = targets();
       const selected = current == null ? void 0 : current();
-      let path = "";
+      const outlines = /* @__PURE__ */ new Map();
       outline.hidden = true;
       for (const target of visible) {
         const { left, top, width, height, right, bottom } = target.getBoundingClientRect();
@@ -929,10 +945,11 @@
           setRect(outline, left, top, width, height);
           outline.hidden = false;
         } else {
-          path += `M${left} ${top}h${width}v${height}h${-width}Z`;
+          const key = risk(target) ?? "";
+          outlines.set(key, (outlines.get(key) ?? "") + `M${left} ${top}h${width}v${height}h${-width}Z`);
         }
       }
-      marks.setAttribute("d", path);
+      for (const [key, path] of paths) path.setAttribute("d", outlines.get(key) ?? "");
     });
     for (const event of ["scroll", "resize"]) window.addEventListener(
       event,
@@ -1232,7 +1249,16 @@
     let hovered;
     let interacting = false;
     const live = /* @__PURE__ */ new Map();
-    const highlight = scanHighlight(find("[data-scan-outline]"), root.querySelector("[data-scan-marks]"), visibleTargets, controller.signal);
+    const highlight = scanHighlight(
+      find("[data-scan-outline]"),
+      root.querySelector("[data-scan-marks]"),
+      visibleTargets,
+      controller.signal,
+      (target) => {
+        var _a, _b;
+        return (_b = (_a = live.get(target)) == null ? void 0 : _a.saved) == null ? void 0 : _b.suggestedRisk;
+      }
+    );
     const geometry = new MutationObserver(highlight.update);
     geometry.observe(document.body, { subtree: true, childList: true, attributes: true });
     controller.signal.addEventListener("abort", () => geometry.disconnect());
@@ -1399,7 +1425,10 @@
       return ((_a = record.saved) == null ? void 0 : _a.goals) ? suggestionStatus(record.saved.provenance) : ((_b = record.saved) == null ? void 0 : _b.manuallyEdited) ? "Manually edited" : "Needs review";
     };
     function updateDescriptionRow(record) {
-      record.detailStatus.textContent = describeStatus(record);
+      var _a;
+      const risk = (_a = record.saved) == null ? void 0 : _a.suggestedRisk;
+      record.detailStatus.textContent = describeStatus(record) + (risk ? " · Risk: " + risk : "");
+      if (risk) find("[data-risk-legend]").hidden = false;
       record.detailStatus.title = record.failure ?? "";
     }
     function remember(record, saved) {
@@ -1408,12 +1437,14 @@
       record.failure = void 0;
       record.description = saved.description;
       updateDescriptionRow(record);
+      highlight.update();
     }
     function visibleTargets() {
+      var _a;
       live.clear();
-      if (!picking) return live.keys();
+      if (!picking && find("[data-risk-legend]").hidden) return live.keys();
       for (const [element, record] of candidates) {
-        if (!record.identifiable || !record.name) continue;
+        if (!record.identifiable || !record.name || !picking && !((_a = record.saved) == null ? void 0 : _a.suggestedRisk)) continue;
         const current = inspect(element);
         const target = (current == null ? void 0 : current.name) === record.name && (current == null ? void 0 : current.facts.role) === record.facts.role ? element : !element.isConnected && record.selectors.length ? resolveHighlightTarget({
           label: record.name,

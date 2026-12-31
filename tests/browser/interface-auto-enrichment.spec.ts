@@ -23,7 +23,7 @@ test("scanner generates descriptions only on request and publishes signed staged
     if (endpoint === "descriptions") {
       expect(body.changes[0].ai.proof).toBe("proof");
       enriched = true;
-      return route.fulfill({ json: { version, pending, elements: [{ ...control, description: "Find matching reports.", provenance: "inferred", needsDescription: false }] } });
+      return route.fulfill({ json: { version, pending, elements: [{ ...control, description: "Find matching reports.", provenance: "inferred", suggestedRisk: "low", needsDescription: false }] } });
     }
     expect(endpoint).toBe("draft");
     if (body.publish) expect(enriched).toBe(true);
@@ -38,6 +38,8 @@ test("scanner generates descriptions only on request and publishes signed staged
   expect(calls.some(call => call.endpoint === "enrich")).toBe(false);
   await page.getByRole("button", { name: "Generate AI descriptions" }).click();
   await expect(page.getByText(/1 descriptions saved to draft/)).toBeVisible();
+  await expect(page.locator('[data-risk-legend]')).toBeVisible();
+  await expect(page.locator('path[data-risk="low"]')).toHaveAttribute("d", /^M/);
   await page.getByRole("button", { name: "Finish" }).click();
   await expect(page.getByRole("button", { name: "Finish" })).toBeHidden();
   const actions = calls.filter(call => call.endpoint !== "preview");

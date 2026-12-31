@@ -30,6 +30,10 @@ export const scanReview = `
         </label>
         <div class="scan-generate"><button type="button" data-generate>${dockIcon("spark")} Generate AI descriptions</button><button type="button" data-cancel-generation hidden>Cancel generation</button></div>
         <p class="muted scan-progress" data-generation-progress role="status" hidden></p>
+        <div class="scan-risk" data-risk-legend hidden>Suggested risk
+          <span data-risk="low">Low</span><span data-risk="moderate">Moderate</span>
+          <span data-risk="high">High</span><span data-risk="critical">Critical</span><span data-risk="unknown">Unknown</span>
+        </div>
       </div>
       <div class="scan-selection">
         <button type="button" data-review-all aria-label="Include all named controls">Select all</button>
@@ -45,7 +49,9 @@ export const scanReview = `
   </section>`;
 
 export const scanDescriptionPanel = `
-  <svg class="scan-marks" aria-hidden="true"><path data-scan-marks fill="none" stroke="#7898f2" stroke-opacity=".65"/></svg>
+  <svg class="scan-marks" aria-hidden="true" fill="none"><path data-scan-marks stroke="#7898f2" stroke-opacity=".65"/>
+    <path data-risk="low"/><path data-risk="moderate"/><path data-risk="high"/><path data-risk="critical"/><path data-risk="unknown"/>
+  </svg>
   <div class="scan-outline" data-scan-outline hidden><span aria-hidden="true"></span></div>
   <dialog class="dock-popup scan-description" aria-labelledby="scan-description-title" aria-describedby="scan-description-state">
     <div class="dock-popup-heading">
@@ -108,6 +114,14 @@ export const scanDescriptionStyles = `
   .scan-footer [data-save]{width:100%;min-height:34px;border-radius:8px;background:#262b3c;color:#fff;border-color:#262b3c;font-size:12px;font-weight:600}
   .scan-footer [data-save]:hover:not(:disabled){background:#373e52}
   .scan-marks{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+  [data-risk="low"]{--risk:#07845d}
+  [data-risk="moderate"]{--risk:#ba7000}
+  [data-risk="high"]{--risk:#dc4828}
+  [data-risk="critical"]{--risk:#b32379}
+  [data-risk="unknown"]{--risk:#68758a}
+  .scan-marks [data-risk]{stroke:var(--risk);stroke-width:2}
+  .scan-risk:not([hidden]){display:flex;flex-wrap:wrap;gap:4px 8px;font-size:11px}
+  .scan-risk span::before{content:"";display:inline-block;width:8px;height:8px;margin-right:3px;border-radius:50%;background:var(--risk)}
   .scan-outline{position:fixed;pointer-events:none;z-index:1;outline:2px solid #7898f2;outline-offset:2px;border-radius:5px}
   .scan-outline span{position:absolute;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(280px,90vw);padding:3px 7px;border-radius:4px;background:#262b3c;color:#fff;font:500 11px/16px system-ui}
   .dock-popup.scan-description{position:fixed;inset:0;margin:auto;width:min(420px,calc(100% - 28px));max-height:calc(100% - 28px);transform:none;opacity:1;visibility:visible;overflow:auto;pointer-events:auto}
