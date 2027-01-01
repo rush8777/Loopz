@@ -219,6 +219,7 @@
         return "navigating";
       }
       if (operation.action === "click" && nonSubmitting(target) && reader.matchesTransition && (operation.completion === "expanded" || operation.completion === "visible")) {
+        if (operation.target.role === "button" && (target.getAttribute("aria-expanded") !== "false" || !(target instanceof HTMLButtonElement) || target.type !== "button")) return "unknown";
         const check2 = () => reader.matchesTransition({ target: operation.expected, expanded: operation.completion === "expanded" }, signal);
         if (check2() || operation.completion === "expanded" && target.getAttribute("aria-expanded") !== "false") return "unknown";
         const result = waitForTransition(signal, check2, 3500);
@@ -263,7 +264,9 @@
           }
           check = () => target.getAttribute("aria-checked") === value;
         }
-      } else if (operation.action === "select" && target instanceof HTMLSelectElement && !target.multiple && !target.matches(":disabled") && Array.from(target.options).filter((option) => option.value === value && !option.disabled && !option.closest("optgroup[disabled]")).length === 1) {
+      } else if (operation.action === "select" && target instanceof HTMLSelectElement && !target.multiple && !target.matches(":disabled")) {
+        const matches = Array.from(target.options).filter((option) => option.value === value);
+        if (matches.length !== 1 || matches[0].disabled || matches[0].closest("optgroup[disabled]")) return "unknown";
         if (target.value !== value) {
           dispatch();
           if (!setValue(target, value)) return "unknown";

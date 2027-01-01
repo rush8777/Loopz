@@ -19,6 +19,44 @@ describe("Geo execution browser adapter", () => {
   });
   afterEach(() => { vi.restoreAllMocks(); document.body.replaceChildren(); Reflect.deleteProperty(document, "elementFromPoint"); });
 
+  it("expands a live disclosure only when it starts closed and cannot submit a form", async () => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Filters";
+    button.setAttribute("aria-expanded", "false");
+    Object.defineProperty(button, "scrollIntoView", { value: vi.fn() });
+    vi.spyOn(button, "getBoundingClientRect").mockReturnValue(new DOMRect(1, 1, 100, 20));
+    document.body.replaceChildren(button);
+    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => button });
+    const click = vi.fn(() => button.setAttribute("aria-expanded", "true"));
+    button.addEventListener("click", click);
+    const field = { label: "Filters", role: "button", selectors: [], liveMatch: true as const };
+    const operation = claim({ target: field, expected: field, action: "click", completion: "expanded" });
+    expect(await dispatch(operation)).toBe("observed");
+    expect(await dispatch(operation)).toBe("unknown");
+    button.setAttribute("aria-expanded", "false");
+    button.type = "submit";
+    expect(await dispatch(operation)).toBe("unknown");
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it("selects a unique live dropdown value and refuses duplicates", async () => {
+    const select = document.createElement("select");
+    Object.defineProperty(select, "scrollIntoView", { value: vi.fn() });
+    vi.spyOn(select, "getBoundingClientRect").mockReturnValue(new DOMRect(1, 1, 100, 20));
+    select.setAttribute("aria-label", "Country");
+    select.innerHTML = "<option>Canada</option><option>Germany</option>";
+    document.body.replaceChildren(select);
+    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => select });
+    const field = { label: "Country", role: "combobox", selectors: [], liveMatch: true as const };
+    const operation = claim({ target: field, expected: field, action: "select", value: "Germany" });
+    expect(await dispatch(operation)).toBe("local");
+    expect(select.value).toBe("Germany");
+    select.append(new Option("Canada", "Canada"));
+    expect(await dispatch({ ...operation, value: "Canada" })).toBe("unknown");
+    expect(select.value).toBe("Germany");
+  });
+
   it("uses the native setter and verifies the authorized value after events", async () => {
     const input = document.querySelector("input")!;
     const fieldInput = vi.fn();

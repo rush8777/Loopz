@@ -582,17 +582,19 @@
     resolveExecutionTarget(target, signal) {
       if (target.discovered || target.ordinary) return null;
       if (target.selectors.length) return resolveHighlightTarget(target, signal, () => false);
-      if (!target.liveMatch || !["checkbox", "textbox"].includes(target.role)) return null;
+      if (!target.liveMatch || !["checkbox", "textbox", "combobox", "button"].includes(target.role)) return null;
       const element = resolveHighlightTarget(target, signal, (visit) => {
-        const inputs = document.getElementsByTagName("input");
+        const inputs = document.getElementsByTagName(target.role === "combobox" ? "select" : target.role === "button" ? "button" : "input");
         if (inputs.length > MAX_NODES) return false;
         const start = performance.now();
         for (const input of inputs) {
           if (signal.aborted || performance.now() - start >= MAX_TIME_MS) return false;
-          if (target.role === "checkbox" ? input.type === "checkbox" : ["text", "search"].includes(input.type)) visit(input);
+          if (input instanceof HTMLButtonElement || (input instanceof HTMLSelectElement ? !input.multiple : target.role === "checkbox" ? input.type === "checkbox" : ["text", "search"].includes(input.type))) visit(input);
         }
         return !signal.aborted;
       });
+      if (element instanceof HTMLSelectElement) return !element.multiple ? element : null;
+      if (element instanceof HTMLButtonElement) return element.type === "button" && element.hasAttribute("aria-expanded") ? element : null;
       return element instanceof HTMLInputElement && (target.role === "checkbox" ? element.type === "checkbox" : ["text", "search"].includes(element.type) && !element.readOnly) ? element : null;
     },
     matchesTransition(transition, signal) {
