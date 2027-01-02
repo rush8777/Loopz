@@ -1,4 +1,4 @@
-import { w as waitForTransition } from "./transition-C9OBduuM.js";
+import { w as waitForTransition } from "./transition-DNG-KAzY.js";
 let previous;
 let active;
 function point(element) {
@@ -137,7 +137,10 @@ function nonSubmitting(element) {
   return !element.closest("a[href],label,[contenteditable]") && (!element.matches("button,input") || ((_a = element.getAttribute("type")) == null ? void 0 : _a.toLowerCase()) === "button" || element instanceof HTMLButtonElement && !element.form);
 }
 async function executeOperation(operation, reader, signal, canDispatch) {
-  const resolve = reader.resolveExecutionTarget;
+  const resolve = operation.live ? (target2, signal2) => {
+    var _a;
+    return (_a = reader.resolveLiveTarget) == null ? void 0 : _a.call(reader, target2, signal2);
+  } : reader.resolveExecutionTarget;
   const initial = resolve == null ? void 0 : resolve(operation.target, signal);
   if (!(initial instanceof HTMLElement) || !canDispatch()) return "unknown";
   initial.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
@@ -157,6 +160,67 @@ async function executeOperation(operation, reader, signal, canDispatch) {
       if (!signal.aborted && canDispatch()) await cursor.verified(initial);
       return !signal.aborted && canDispatch() ? outcome : "unknown";
     };
+    if (operation.live) {
+      const facts = operation.target;
+      const stillSame = () => {
+        var _a;
+        return !signal.aborted && canDispatch() && ((_a = reader.resolveLiveTarget) == null ? void 0 : _a.call(reader, facts, signal, false)) === target;
+      };
+      if (operation.action === "navigate" && target instanceof HTMLAnchorElement && facts.destination) {
+        const url = new URL(target.href);
+        if (url.origin !== location.origin || url.search || url.hash || (url.pathname.replace(/\/$/, "") || "/") !== facts.destination || target.hasAttribute("download")) return "unknown";
+        cursor.dispatch(target, true);
+        navigating = true;
+        location.assign(url.href);
+        return "navigating";
+      }
+      let check2;
+      if (operation.action === "click" && nonSubmitting(target)) {
+        if (facts.role === "tab" && facts.selected !== true) check2 = () => target.getAttribute("aria-selected") === "true";
+        else if (facts.expanded === false) check2 = () => target.getAttribute("aria-expanded") === "true";
+        else if (facts.role === "option" && facts.selected !== true) check2 = () => target.getAttribute("aria-selected") === "true";
+        if (!check2 || check2() || !valid()) return "unknown";
+        const changed = waitForTransition(signal, check2, 3500);
+        dispatch();
+        target.click();
+        if (!await changed) return "unknown";
+      } else if ((operation.action === "type" || operation.action === "clear") && (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement && ["number", "search", "text"].includes(target.type))) {
+        const value2 = operation.action === "clear" ? "" : operation.value;
+        if (typeof value2 !== "string" || target.readOnly || target.maxLength >= 0 && value2.length > target.maxLength) return "unknown";
+        const candidate = target.cloneNode();
+        candidate.value = value2;
+        if (candidate.value !== value2 || operation.action !== "clear" && !candidate.validity.valid || !valid()) return "unknown";
+        if (target.value !== value2) {
+          dispatch();
+          if (!setValue(target, value2)) return "unknown";
+        }
+        check2 = () => target.value === value2;
+      } else if (operation.action === "select" && target instanceof HTMLSelectElement && !target.multiple) {
+        const options = Array.from(target.options).filter((o) => {
+          var _a;
+          return !o.disabled && !o.closest("optgroup[disabled]") && ((_a = o.label || o.textContent) == null ? void 0 : _a.normalize("NFKC").replace(/\s+/g, " ").trim()) === operation.value;
+        });
+        if (options.length !== 1 || !valid()) return "unknown";
+        if (target.value !== options[0].value) {
+          dispatch();
+          if (!setValue(target, options[0].value)) return "unknown";
+        }
+        check2 = () => target.selectedOptions.length === 1 && target.selectedOptions[0] === options[0];
+      } else if (operation.action === "select" && target instanceof HTMLInputElement && ["checkbox", "radio"].includes(target.type) && ["true", "false"].includes(operation.value ?? "")) {
+        const desired = operation.value === "true";
+        if (target.indeterminate || target.type === "radio" && !desired || !valid()) return "unknown";
+        if (target.checked !== desired) {
+          dispatch();
+          target.click();
+        }
+        check2 = () => target.checked === desired && !target.indeterminate;
+      }
+      if (!check2) return "unknown";
+      await new Promise((done) => requestAnimationFrame(() => done()));
+      if (!stillSame() || !check2()) return "unknown";
+      const outcome = await verified("local");
+      return outcome === "local" && stillSame() && check2() ? "local" : "unknown";
+    }
     if (operation.action === "navigate" && target instanceof HTMLAnchorElement && operation.target.destination && !target.hasAttribute("download") && (!target.target || target.target === "_self") && (!document.querySelector("base[target]") || target.target === "_self")) {
       const destination = new URL(target.href);
       if (destination.origin !== location.origin || destination.search || destination.hash || destination.pathname !== operation.target.destination || destination.pathname === location.pathname) return "unknown";
@@ -243,4 +307,4 @@ async function executeOperation(operation, reader, signal, canDispatch) {
 export {
   executeOperation
 };
-//# sourceMappingURL=executionAdapter-CXn4Ffn1.js.map
+//# sourceMappingURL=executionAdapter-JpfVp7oB.js.map

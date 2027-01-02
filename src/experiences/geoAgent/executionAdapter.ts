@@ -1,12 +1,13 @@
-import type { InterfaceReader, HighlightTarget } from "../interfaceKnowledge/types";
+import type { InterfaceReader, HighlightTarget, LiveControl } from "../interfaceKnowledge/types";
 import { waitForTransition } from "./transition";
 import { ExecutionCursor } from "./executionCursor";
 
 export type ClaimedOperation = {
   id: string; expiresAt: number; highlightActionId: string;
-  action: "click" | "type" | "select" | "navigate";
+  action: "click" | "type" | "select" | "navigate" | "clear";
+  live?:true;
   completion: "expanded" | "visible" | "local_value" | "route";
-  target: HighlightTarget; expected: HighlightTarget; value?: string; valueKind?: "checkbox_state";
+  target: HighlightTarget & Partial<LiveControl>; expected: HighlightTarget; value?: string; valueKind?: "checkbox_state";
 };
 
 function unobstructed(element: HTMLElement) {
@@ -35,7 +36,7 @@ function nonSubmitting(element: HTMLElement) {
 }
 
 export async function executeOperation(operation: ClaimedOperation, reader: InterfaceReader, signal: AbortSignal, canDispatch: () => boolean) {
-  const resolve = reader.resolveExecutionTarget;
+  const resolve = operation.live ? (target:HighlightTarget,signal:AbortSignal) => reader.resolveLiveTarget?.(target as LiveControl,signal) : reader.resolveExecutionTarget;
   const initial = resolve?.(operation.target, signal);
   if (!(initial instanceof HTMLElement) || !canDispatch()) return "unknown";
   initial.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
@@ -57,6 +58,51 @@ export async function executeOperation(operation: ClaimedOperation, reader: Inte
       if (!signal.aborted && canDispatch()) await cursor.verified(initial);
       return !signal.aborted && canDispatch() ? outcome : "unknown";
     };
+
+    if (operation.live) {
+      const facts=operation.target as LiveControl;
+      const stillSame=()=>!signal.aborted&&canDispatch()&&reader.resolveLiveTarget?.(facts,signal,false)===target;
+      if(operation.action==="navigate" && target instanceof HTMLAnchorElement && facts.destination) {
+        const url=new URL(target.href);
+        if(url.origin!==location.origin||url.search||url.hash||(url.pathname.replace(/\/$/,"")||"/")!==facts.destination||target.hasAttribute("download")) return "unknown";
+        cursor.dispatch(target,true);
+        // Use only the verified same-origin URL, not an arbitrary click handler.
+        navigating=true;location.assign(url.href);return "navigating";
+      }
+      let check:(()=>boolean)|undefined;
+      if(operation.action==="click" && nonSubmitting(target)) {
+        if(facts.role==="tab" && facts.selected!==true) check=()=>target.getAttribute("aria-selected")==="true";
+        else if(facts.expanded===false) check=()=>target.getAttribute("aria-expanded")==="true";
+        else if(facts.role==="option"&&facts.selected!==true) check=()=>target.getAttribute("aria-selected")==="true";
+        if(!check||check()||!valid()) return "unknown";
+        const changed=waitForTransition(signal,check,3500);
+        dispatch();target.click();
+        if(!await changed) return "unknown";
+      } else if((operation.action==="type"||operation.action==="clear") && (target instanceof HTMLTextAreaElement||target instanceof HTMLInputElement&&["number","search","text"].includes(target.type))) {
+        const value=operation.action==="clear"?"":operation.value;
+        if(typeof value!=="string"||target.readOnly||target.maxLength>=0&&value.length>target.maxLength) return "unknown";
+        const candidate=target.cloneNode() as HTMLInputElement|HTMLTextAreaElement;
+        candidate.value=value;
+        if(candidate.value!==value||operation.action!=="clear"&&!candidate.validity.valid||!valid()) return "unknown";
+        if(target.value!==value){dispatch();if(!setValue(target,value))return "unknown";}
+        check=()=>target.value===value;
+      } else if(operation.action==="select"&&target instanceof HTMLSelectElement&&!target.multiple) {
+        const options=Array.from(target.options).filter(o=>!o.disabled&&!o.closest("optgroup[disabled]")&&(o.label||o.textContent)?.normalize("NFKC").replace(/\s+/g," ").trim()===operation.value);
+        if(options.length!==1||!valid())return "unknown";
+        if(target.value!==options[0].value){dispatch();if(!setValue(target,options[0].value))return "unknown";}
+        check=()=>target.selectedOptions.length===1&&target.selectedOptions[0]===options[0];
+      } else if(operation.action==="select"&&target instanceof HTMLInputElement&&["checkbox","radio"].includes(target.type)&&["true","false"].includes(operation.value??"")) {
+        const desired=operation.value==="true";
+        if(target.indeterminate||target.type==="radio"&&!desired||!valid())return "unknown";
+        if(target.checked!==desired){dispatch();target.click();}
+        check=()=>target.checked===desired&&!target.indeterminate;
+      }
+      if(!check)return "unknown";
+      await new Promise<void>(done=>requestAnimationFrame(()=>done()));
+      if(!stillSame()||!check())return "unknown";
+      const outcome=await verified("local");
+      return outcome==="local"&&stillSame()&&check()?"local":"unknown";
+    }
 
     if (operation.action === "navigate" && target instanceof HTMLAnchorElement && operation.target.destination &&
       !target.hasAttribute("download") && (!target.target || target.target === "_self") && (!document.querySelector("base[target]") || target.target === "_self")) {

@@ -1,14 +1,14 @@
 import type { CursorFollowerDesign, MountGuidanceFollower } from "../runtime/CursorFollowRenderer";
 import type { SiteThemeTokens } from "../../themes/types";
 export type ScreenPolicy = {
-  revision: string; page: string; mode: "live" | "curated"; discovery?: boolean; ordinaryLabels?: string[]; excluded?: {label: string; role: string; selectors: string[]}[]; elements: {
+  revision: string; page: string; mode: "live" | "curated"; live?:true; discovery?: boolean; ordinaryLabels?: string[]; excluded?: {label: string; role: string; selectors: string[]}[]; elements: {
     id: string; label: string; role: string; selectors: string[]; container?: string; expectedValue?: string;
   }[];
 };
 import type { coarsePosition } from "./geometry";
 
 export type ScreenObservation = {
-  schemaVersion: 1; page: string; revision: string; capturedAt: number; complete?: false; discovered?: {label: string; role: string; selector?: string; ordinary?: true; container?: "nav" | "main" | "aside" | "header" | "footer" | "form" | "fieldset" | "section"; selected?: boolean; expanded?: boolean}[]; structure?: ("navigation" | "dialog" | "menu" | "form" | "table")[]; elements: {
+  schemaVersion: 1; page: string; revision: string; capturedAt: number; complete?: boolean; live?:true; controls?:LiveControl[]; discovered?: {label: string; role: string; selector?: string; ordinary?: true; container?: "nav" | "main" | "aside" | "header" | "footer" | "form" | "fieldset" | "section"; selected?: boolean; expanded?: boolean}[]; structure?: ("navigation" | "dialog" | "menu" | "form" | "table")[]; elements: {
     id: string; position?: ReturnType<typeof coarsePosition>; enabled?: boolean; expanded?: boolean; selected?: boolean; required?: boolean; valueMatched?: boolean;
   }[];
 };
@@ -34,9 +34,17 @@ export type GuidancePresentationOptions = {
   onTargetChange?: (element: Element) => void;
 };
 export type InterfaceReader = {
+  resolveLiveTarget?(target:LiveControl,signal:AbortSignal,requireState?:boolean):Element|null;
   resolveExecutionTarget?(target: HighlightTarget, signal: AbortSignal): Element | null;
   matchesTransition?(transition: InterfaceTransition, signal: AbortSignal): boolean;
   capture(policy: ScreenPolicy, signal: AbortSignal): ScreenObservation | null;
   highlight?(target: HighlightTarget, color: string, signal: AbortSignal, onEnd: (reason: "dismissed" | "missing") => void, presentation?: GuidancePresentationOptions): boolean;
 };
 export type ScanRuntime = { start(apiBase: string, token: string, siteId?: string): Promise<{ destroy(): void } | null> };
+
+/** Bounded, privacy-filtered semantic evidence, never a DOM dump or arbitrary selector. */
+export type LiveControl = {
+  id:string; label:string; role:string; selectors:string[]; container?:string; parentLabel?:string;
+  tag:string; inputType?:string; enabled:boolean; form:"none"|"draft"|"unknown"; submit:boolean; autosave:boolean;
+  destination?:string; expanded?:boolean; selected?:boolean; options?:string[];
+};

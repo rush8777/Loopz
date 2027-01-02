@@ -1,11 +1,12 @@
-import type { InterfaceReader, HighlightTarget } from "../interfaceKnowledge/types";
+import type { InterfaceReader, HighlightTarget, LiveControl } from "../interfaceKnowledge/types";
 export type ClaimedOperation = {
     id: string;
     expiresAt: number;
     highlightActionId: string;
-    action: "click" | "type" | "select" | "navigate";
+    action: "click" | "type" | "select" | "navigate" | "clear";
+    live?: true;
     completion: "expanded" | "visible" | "local_value" | "route";
-    target: HighlightTarget;
+    target: HighlightTarget & Partial<LiveControl>;
     expected: HighlightTarget;
     value?: string;
     valueKind?: "checkbox_state";

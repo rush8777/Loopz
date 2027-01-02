@@ -4,6 +4,7 @@ export type ScreenPolicy = {
     revision: string;
     page: string;
     mode: "live" | "curated";
+    live?: true;
     discovery?: boolean;
     ordinaryLabels?: string[];
     excluded?: {
@@ -26,7 +27,9 @@ export type ScreenObservation = {
     page: string;
     revision: string;
     capturedAt: number;
-    complete?: false;
+    complete?: boolean;
+    live?: true;
+    controls?: LiveControl[];
     discovered?: {
         label: string;
         role: string;
@@ -100,6 +103,7 @@ export type GuidancePresentationOptions = {
     onTargetChange?: (element: Element) => void;
 };
 export type InterfaceReader = {
+    resolveLiveTarget?(target: LiveControl, signal: AbortSignal, requireState?: boolean): Element | null;
     resolveExecutionTarget?(target: HighlightTarget, signal: AbortSignal): Element | null;
     matchesTransition?(transition: InterfaceTransition, signal: AbortSignal): boolean;
     capture(policy: ScreenPolicy, signal: AbortSignal): ScreenObservation | null;
@@ -109,4 +113,23 @@ export type ScanRuntime = {
     start(apiBase: string, token: string, siteId?: string): Promise<{
         destroy(): void;
     } | null>;
+};
+/** Bounded, privacy-filtered semantic evidence, never a DOM dump or arbitrary selector. */
+export type LiveControl = {
+    id: string;
+    label: string;
+    role: string;
+    selectors: string[];
+    container?: string;
+    parentLabel?: string;
+    tag: string;
+    inputType?: string;
+    enabled: boolean;
+    form: "none" | "draft" | "unknown";
+    submit: boolean;
+    autosave: boolean;
+    destination?: string;
+    expanded?: boolean;
+    selected?: boolean;
+    options?: string[];
 };

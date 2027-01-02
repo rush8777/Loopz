@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Unscanned SaaS fixture</title>
+<style>
+ body{font:15px system-ui;margin:30px;background:#f6f8fc;color:#18243a} main{max-width:760px;background:white;padding:22px;border:1px solid #d7deeb;border-radius:10px}
+ label{display:block;margin:10px 0 4px} input,select,button{font:inherit;padding:7px;margin:3px} fieldset{border:1px solid #c7d0df;margin:12px 0} [role=option]{padding:10px;border:1px solid #ddd;cursor:pointer} [hidden]{display:none!important} nav a{margin-right:12px}
+</style>
+<nav><a href="/procurement">ERP</a><a href="/customers">CRM</a><a href="/projects">Projects</a><a href="/deployments">Cloud</a></nav>
+<main><h1>Prepare project</h1>
+<label for="search">Search projects</label><input id="search" type="search">
+<form id="draft"><fieldset><legend>Project details</legend>
+<label for="project">Project title</label><input id="project" type="text">
+<label for="quantity">Quantity</label><input id="quantity" type="number" min="1" max="100">
+<label for="status">Status</label><select id="status"><option value="p">Planning</option><option value="a">Active</option></select>
+<label><input type="checkbox" id="notify">Include archived</label>
+<button type="button" id="more" aria-expanded="false" aria-controls="extra">More settings</button>
+<div id="extra" hidden><label for="notes">Notes</label><textarea id="notes"></textarea></div>
+<button type="button" role="tab" aria-selected="false" id="review">Review</button>
+<button type="submit">Save project</button></fieldset></form>
+<form data-autosave><label for="auto">Immediate update</label><input id="auto" type="text"><button type="submit">Apply</button></form>
+<button id="duplicate-a">Duplicate</button><button id="duplicate-b">Duplicate</button>
+<button disabled>Disabled action</button><button hidden>Hidden action</button>
+<div data-private><input type="text" aria-label="Private field" value="private value"></div>
+</main>
+<script>
+ document.getElementById("draft").addEventListener("submit", e=>{e.preventDefault();window.submitted=true;});
+ document.getElementById("more").addEventListener("click",()=>{setTimeout(()=>{document.getElementById("more").setAttribute("aria-expanded","true");document.getElementById("extra").hidden=false;},100);});
+ document.getElementById("review").addEventListener("click",()=>document.getElementById("review").setAttribute("aria-selected","true"));
+</script></html>

@@ -1,3 +1,4 @@
+import {captureLive,resolveLive} from "./liveObservation";
 import { trustedSelector as locator } from "./discovery";
 import { resolveHighlightTarget, showInterfaceHighlight } from "./highlight";
 import { composedParent, readStrictSemantics, normalizeStaticSemanticLabel, suggestInterfaceLabel } from "../../dom/StrictSemantics";
@@ -58,6 +59,7 @@ function matchesReviewedValue(element: Element, expected: string) {
 }
 
 export const reader: InterfaceReader = {
+  resolveLiveTarget(target,signal,requireState=true) {return resolveLive(target,signal,walkInterface,requireState);},
   resolveExecutionTarget(target, signal) {
     return target.selectors.length && !target.discovered ? resolveHighlightTarget(target, signal, () => false) : null;
   },
@@ -71,6 +73,7 @@ export const reader: InterfaceReader = {
   capture(policy: ScreenPolicy, signal: AbortSignal) {
     const startPath = location.pathname;
     if (!matchesScreenPage(policy.page, startPath) || signal.aborted) return null;
+    if(policy.live) return captureLive(policy,signal,walkInterface);
     const approved = new Set(policy.elements.map(element => element.label));
     const allowed = new Map<string, ScreenPolicy["elements"]>();
     for (const element of policy.elements) {

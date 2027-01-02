@@ -1,4 +1,4 @@
-import { f as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, c as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-CAreDRZo.js";
+import { f as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, c as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-C87G05Zi.js";
 const sensitive = new SensitiveElementDetector();
 const excluded = [
   "[data-movcues-private]",
@@ -21,7 +21,7 @@ const excluded = [
   "script"
 ].join(",");
 const permittedInputs = /* @__PURE__ */ new Set(["button", "submit", "reset", "checkbox", "radio"]);
-const roles = /* @__PURE__ */ new Set(["button", "link", "checkbox", "radio", "switch", "tab", "menuitem", "menuitemcheckbox", "menuitemradio"]);
+const roles$1 = /* @__PURE__ */ new Set(["button", "link", "checkbox", "radio", "switch", "tab", "menuitem", "menuitemcheckbox", "menuitemradio"]);
 const containers = ["nav", "main", "aside", "header", "footer", "form", "fieldset", "section"];
 function composedParent(element) {
   if (element.assignedSlot) return element.assignedSlot;
@@ -159,7 +159,7 @@ function legacyLabel(element) {
   const associated = element.labels;
   return (associated == null ? void 0 : associated.length) ? associated.length === 1 ? legacyLeafText(associated[0]) : void 0 : legacyLeafText(element);
 }
-const interfaceRoles = /* @__PURE__ */ new Set([...roles, "navigation", "menu", "combobox", "textbox", "form", "dialog", "heading", "table", "note", "option"]);
+const interfaceRoles = /* @__PURE__ */ new Set([...roles$1, "navigation", "menu", "combobox", "textbox", "form", "dialog", "heading", "table", "note", "option"]);
 const structuralRole = (element, inputRole, computed) => {
   if (element.matches("textarea")) return "textbox";
   if (element.matches("select")) return "combobox";
@@ -179,7 +179,7 @@ function readStrictSemantics(element, approvedLabels, structure = false) {
   const inputRole = (computed == null ? void 0 : computed.startsWith("input:")) ? computed.slice(6) : null;
   const baseRole = inputRole && ["submit", "reset", "button"].includes(inputRole) ? "button" : inputRole ?? computed;
   const role = structure ? structuralRole(element, inputRole, baseRole) : baseRole;
-  if (!role || !(structure ? interfaceRoles : roles).has(role) || role === "link" && element.matches("a:not([href])")) return null;
+  if (!role || !(structure ? interfaceRoles : roles$1).has(role) || role === "link" && element.matches("a:not([href])")) return null;
   let container;
   for (let parent = composedParent(element); parent && !container; parent = composedParent(parent)) {
     container = containers.find((tag) => parent.localName === tag);
@@ -197,8 +197,8 @@ function readStrictSemantics(element, approvedLabels, structure = false) {
 }
 function strictSemanticRoute({ pathname }, approvedPaths) {
   if (!/^\/(?:[a-z][a-z-]{0,29}(?:\/[a-z][a-z-]{0,29})*)?\/?$/i.test(pathname) || pathname === "//" || /(?:^|[\/-])(?:auth|token|password|otp|secret|credential|session)(?=[\/-]|$)/i.test(pathname)) return null;
-  const route = pathname.replace(/\/$/, "") || "/";
-  return approvedPaths.has(route) ? route : null;
+  const route2 = pathname.replace(/\/$/, "") || "/";
+  return approvedPaths.has(route2) ? route2 : null;
 }
 function isStaticSemanticToken(value) {
   return /^[a-z][a-z-]{0,29}$/i.test(value) && !sensitiveText.test(value);
@@ -209,7 +209,7 @@ function isApprovedSemanticAttribute(attribute, value, approvedValues) {
 const MAX_CANDIDATES = 160;
 const attributes = ["data-movcues-target", "data-testid", "data-qa"];
 const trustedSelector = /^(?:\[(?:data-(?:qa|testid|movcues-target)|id|name)="[a-z][a-z-]{0,29}"\]|a\[href="(?:\.\/|\/)?[a-z][a-z-]{0,29}(?:\/[a-z][a-z-]{0,29})*\/?"\])$/i;
-function safeTargets(element, destination) {
+function safeTargets(element, destination2) {
   const root = element.getRootNode();
   if (root !== document) return [];
   const marked = attributes.flatMap((attribute) => {
@@ -225,7 +225,7 @@ function safeTargets(element, destination) {
     if (!value || !isStaticSemanticToken(value)) return [];
     return [`[${attribute}="${value}"]`];
   });
-  if (destination && element instanceof HTMLAnchorElement) {
+  if (destination2 && element instanceof HTMLAnchorElement) {
     const href = element.getAttribute("href");
     if (href) native.push(`a[href="${href}"]`);
   }
@@ -261,6 +261,109 @@ function semanticParent(element, candidates) {
 }
 function describeControl(role, label) {
   return !label ? "" : `${role[0].toUpperCase()}${role.slice(1)} labeled ${label}.`;
+}
+const roles = /* @__PURE__ */ new Set(["link", "button", "textbox", "combobox", "checkbox", "radio", "tab", "option", "heading"]);
+const tags = /* @__PURE__ */ new Set(["a", "button", "input", "textarea", "select", "div", "span", "li", "h1", "h2", "h3", "h4", "h5", "h6"]);
+const types = /* @__PURE__ */ new Set(["text", "search", "number", "checkbox", "radio", "button", "submit", "reset"]);
+const route = /^\/(?:[a-z][a-z-]{0,29}(?:\/[a-z][a-z-]{0,29})*)?$/i;
+const privateRoute = /(?:^|[/-])(?:auth|password|token|secret|credential|otp|session|security|billing|payment|logout|delete|remove|destroy|publish|deploy|send|transfer|purchase|checkout|reset|disable|revoke|invite)(?=$|[/-])/i;
+function destination(element) {
+  if (!(element instanceof HTMLAnchorElement) || element.hasAttribute("download") || element.target && element.target !== "_self" || document.querySelector("base[target]") && !element.target) return;
+  try {
+    const url = new URL(element.href);
+    const path = url.pathname.replace(/\/$/, "") || "/";
+    return url.origin === location.origin && !url.search && !url.hash && !url.username && !url.password && route.test(path) && !privateRoute.test(path) ? path : void 0;
+  } catch {
+    return;
+  }
+}
+function ownerForm(element) {
+  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement || element instanceof HTMLButtonElement) return element.form;
+  const form = element.closest("form");
+  if (form) return form;
+  const popup = element.closest('[role="listbox"]');
+  if (!(popup == null ? void 0 : popup.id)) return null;
+  const owners = Array.from(document.querySelectorAll("[aria-controls]")).filter((item) => item.getAttribute("aria-controls") === popup.id);
+  return owners.length === 1 ? owners[0].closest("form") : null;
+}
+function describe(element, id) {
+  var _a;
+  const label = suggestInterfaceLabel(element);
+  if (!label || element.getRootNode() !== document) return;
+  const facts = readStrictSemantics(element, /* @__PURE__ */ new Set([label]), true);
+  if (!facts || !roles.has(facts.role) || facts.label !== label) return;
+  const rect = element.getBoundingClientRect(), style = getComputedStyle(element);
+  if (!rect.width || !rect.height || style.visibility !== "visible" || style.display === "none" || style.opacity === "0") return;
+  const form = ownerForm(element);
+  const tag = tags.has(element.localName) ? element.localName : "other";
+  const inputType = element instanceof HTMLInputElement || element instanceof HTMLButtonElement ? types.has(element.type) ? element.type : "other" : void 0;
+  const submit = element instanceof HTMLButtonElement && element.type !== "button" || element instanceof HTMLInputElement && ["submit", "reset", "image"].includes(element.type);
+  const autosave = !!element.closest('[data-autosave],[data-auto-save],[aria-label*="autosave" i],[aria-label*="auto-save" i]') || !!(form == null ? void 0 : form.matches('[data-autosave],[data-auto-save],[aria-label*="autosave" i],[aria-label*="auto-save" i]')) || /\bauto[- ]?sav/i.test(label);
+  const explicitSubmit = form && Array.from(form.elements).some((control) => control instanceof HTMLButtonElement && control.type === "submit" || control instanceof HTMLInputElement && control.type === "submit");
+  const kind = form ? explicitSubmit && !autosave ? "draft" : "unknown" : "none";
+  const parent = element.closest('fieldset,[role="group"],[role="dialog"],dialog,[role="listbox"]');
+  const parentLabel = parent && parent !== element ? normalizeStaticSemanticLabel(parent.getAttribute("aria-label") ?? (parent.localName === "fieldset" ? (_a = parent.querySelector("legend")) == null ? void 0 : _a.textContent : void 0)) : void 0;
+  const to = destination(element);
+  const selectors = safeTargets(element, to).slice(0, 3);
+  const selected = element.getAttribute("aria-selected");
+  const options = element instanceof HTMLSelectElement && !element.multiple ? Array.from(element.options).filter((option) => !option.disabled && !option.closest("optgroup[disabled]")).map((option) => normalizeStaticSemanticLabel(option.label || option.textContent)).filter((x) => !!x).slice(0, 25) : void 0;
+  return {
+    id,
+    label,
+    role: facts.role,
+    selectors,
+    container: facts.container,
+    ...parentLabel && { parentLabel },
+    tag,
+    ...inputType && { inputType },
+    enabled: !facts.disabled && !element.closest('[aria-busy="true"]') && !(element instanceof HTMLInputElement && element.readOnly) && !(element instanceof HTMLTextAreaElement && element.readOnly),
+    form: kind,
+    submit,
+    autosave,
+    ...to && { destination: to },
+    ...facts.expanded !== void 0 && { expanded: facts.expanded },
+    ...selected === "true" || selected === "false" ? { selected: selected === "true" } : {},
+    ...options && { options }
+  };
+}
+const semanticIdentity = (target) => JSON.stringify([target.label, target.role, target.container, target.parentLabel, target.tag, target.inputType, target.destination]);
+const identity = (target) => JSON.stringify([semanticIdentity(target), target.selectors, target.form, target.submit, target.autosave]);
+function captureLive(policy, signal, walk) {
+  const initial = location.pathname;
+  const entries = [];
+  let serial = 0;
+  const complete = walk((element) => {
+    const facts = describe(element, "c" + serial);
+    if (facts) {
+      serial++;
+      entries.push(facts);
+    }
+  }, signal);
+  if (signal.aborted || initial !== location.pathname) return null;
+  const counts = /* @__PURE__ */ new Map();
+  for (const entry of entries) counts.set(semanticIdentity(entry), (counts.get(semanticIdentity(entry)) ?? 0) + 1);
+  const controls = [];
+  let bytes = 0;
+  for (const entry of entries.filter((entry2) => counts.get(semanticIdentity(entry2)) === 1).slice(0, 72)) {
+    const control = { ...entry, id: "c" + controls.length };
+    const size = new TextEncoder().encode(JSON.stringify(control)).length;
+    if (bytes + size > 25e3) continue;
+    bytes += size;
+    controls.push(control);
+  }
+  return { schemaVersion: 1, page: policy.page, revision: policy.revision, capturedAt: Date.now(), elements: [], live: true, complete, controls };
+}
+function resolveLive(target, signal, walk, requireState = true) {
+  if (signal.aborted) return null;
+  const matches = [];
+  const expected = identity(target);
+  let semanticMatches = 0;
+  const complete = walk((element) => {
+    const facts = describe(element, target.id);
+    if (facts && semanticIdentity(facts) === semanticIdentity(target)) semanticMatches++;
+    if (facts && facts.enabled && identity(facts) === expected && (!requireState || facts.expanded === target.expanded && facts.selected === target.selected && JSON.stringify(facts.options) === JSON.stringify(target.options))) matches.push(element);
+  }, signal);
+  return complete && semanticMatches === 1 && matches.length === 1 ? matches[0] : null;
 }
 function mountArrowCursor(color) {
   const cursor = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cpath d='M2 2l17 7-7 3-3 7Z' fill='%23${color.slice(1)}' stroke='white' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E") 2 2`;
@@ -531,7 +634,7 @@ const boundary = 'iframe,script,style,template,table,[role="table"],[role="grid"
 const MAX_NODES = 1400;
 const MAX_TIME_MS = 70;
 function matchesScreenPage(pattern, pathname) {
-  const parts = (route) => route === "/" ? [] : route.replace(/\/$/, "").slice(1).split("/");
+  const parts = (route2) => route2 === "/" ? [] : route2.replace(/\/$/, "").slice(1).split("/");
   const expected = parts(pattern);
   const current = parts(pathname);
   return pathname.startsWith("/") && expected.length === current.length && expected.every((segment, i) => segment.startsWith(":") ? /^[a-z\d][a-z\d_.~-]{0,79}$/i.test(current[i]) && current[i] !== "." && current[i] !== ".." : segment === current[i]);
@@ -570,6 +673,9 @@ function matchesReviewedValue(element, expected) {
   return element instanceof HTMLInputElement && ["number", "text", "search"].includes(element.type) && !element.matches(":disabled") && !element.readOnly && element.value === expected && element.validity.valid;
 }
 const reader = {
+  resolveLiveTarget(target, signal, requireState = true) {
+    return resolveLive(target, signal, walkInterface, requireState);
+  },
   resolveExecutionTarget(target, signal) {
     return target.selectors.length && !target.discovered ? resolveHighlightTarget(target, signal, () => false) : null;
   },
@@ -583,6 +689,7 @@ const reader = {
   capture(policy, signal) {
     const startPath = location.pathname;
     if (!matchesScreenPage(policy.page, startPath) || signal.aborted) return null;
+    if (policy.live) return captureLive(policy, signal, walkInterface);
     const approved = new Set(policy.elements.map((element) => element.label));
     const allowed = /* @__PURE__ */ new Map();
     for (const element of policy.elements) {
@@ -723,4 +830,4 @@ export {
   readStrictSemantics as r,
   suggestInterfaceLabel as s
 };
-//# sourceMappingURL=reader-C8Hyu1C2.js.map
+//# sourceMappingURL=reader-rhTEoJRg.js.map
