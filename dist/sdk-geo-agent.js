@@ -981,8 +981,11 @@
         const identityToken = session.verified ? await ((_f = (_e = this.runtime).identityToken) == null ? void 0 : _f.call(_e)) : void 0;
         const activation = event === "arrive" ? this.targetActivation() : void 0;
         const send = async (revision = ((_g) => (_g = this.task) == null ? void 0 : _g.revision)(), reconcile = false) => {
-          const requestId = !reconcile && (observedAction || event === "extend") ? crypto.randomUUID() : void 0;
-          const capture = requestId ? await this.screen.capture(requestId, { conversationId: session.conversationId, token: session.token }, controller.signal) : void 0;
+          var _a2, _b2;
+          const issued = !reconcile && event === "extend" ? (_a2 = this.task) == null ? void 0 : _a2.observationTicket : void 0;
+          const requestId = !reconcile && (observedAction || event === "extend") ? (issued == null ? void 0 : issued.requestId) ?? crypto.randomUUID() : void 0;
+          if (issued && this.task) delete this.task.observationTicket;
+          const capture = requestId ? await this.screen.capture(requestId, { conversationId: session.conversationId, token: session.token }, controller.signal, void 0, issued) : void 0;
           if (requestId && !capture) throw new Error("Screen observation unavailable");
           const response = await this.runtime.request(`/conversations/${encodeURIComponent(session.conversationId)}/task`, "POST", {
             event: reconcile ? "sync" : event,
@@ -990,7 +993,7 @@
             ...!reconcile && clarification,
             ...event !== "accept" && { revision },
             ...!reconcile && (offer == null ? void 0 : offer.label) === "Allow Geo to act" && { executionConsent: true },
-            ...!reconcile && operation && { operationId: operation.id, ...operation.outcome && { outcome: operation.outcome } },
+            ...!reconcile && operation && { operationId: operation.id, ...operation.outcome && { outcome: operation.outcome }, ...event === "operation_result" && operation.outcome === "verified" && ((_b2 = this.task) == null ? void 0 : _b2.live) && { nextObservationRequestId: crypto.randomUUID() } },
             ...!reconcile && activation && { activation },
             ...capture && { screen: capture.snapshot, requestId, ...observedAction && { actionId: observedAction } },
             ...identityToken && { identityToken }
@@ -1304,7 +1307,8 @@
       clearTimeout(this.expiration);
       this.siteGrant = void 0;
     }
-    async capture(requestId, credential, sendSignal, question) {
+    async capture(requestId, credential, sendSignal, question, issued) {
+      var _a;
       const grant = this.grant;
       if (!grant) return;
       if (this.state !== "enabled" || grant.token !== credential.token || grant.conversationId !== credential.conversationId) {
@@ -1313,12 +1317,17 @@
       }
       const signal = AbortSignal.any([this.pending.signal, sendSignal, AbortSignal.timeout(6e3)]);
       try {
-        const response = await this.request(grant, grant.anchor, "POST", { consent: grant.consent, requestId, ...question && { question } }, true, signal);
-        if (!response.ok) {
-          if (this.grant === grant) this.clear(response.status !== 429, true);
-          return;
+        let data;
+        if (issued && issued.requestId === requestId && issued.expiresAt > Date.now() + 500 && issued.policy.live && issued.policy.revision === ((_a = this.available) == null ? void 0 : _a.revision)) {
+          data = issued;
+        } else {
+          const response = await this.request(grant, grant.anchor, "POST", { consent: grant.consent, requestId, ...question && { question } }, true, signal);
+          if (!response.ok) {
+            if (this.grant === grant) this.clear(response.status !== 429, true);
+            return;
+          }
+          data = await response.json();
         }
-        const data = await response.json();
         const reader = await this.reader();
         if (signal.aborted || this.grant !== grant || grant.url !== location.href || !reader) return;
         const start = performance.now();

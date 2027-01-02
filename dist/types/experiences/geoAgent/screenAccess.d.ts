@@ -1,4 +1,4 @@
-import type { HighlightGrant, InterfaceReader, ScreenObservation } from "../interfaceKnowledge/types";
+import type { HighlightGrant, InterfaceReader, ScreenObservation, ScreenPolicy } from "../interfaceKnowledge/types";
 export type ScreenAvailability = {
     page: string;
     revision: string;
@@ -6,6 +6,12 @@ export type ScreenAvailability = {
 export type ScreenCredential = {
     token: string;
     conversationId: string;
+};
+export type ObservationTicket = {
+    ticket: string;
+    requestId: string;
+    expiresAt: number;
+    policy: ScreenPolicy;
 };
 export type SiteScreenConsent = {
     consent: string;
@@ -39,7 +45,7 @@ export declare class ScreenAccess {
     confirmLocation(task: NonNullable<HighlightGrant["locationTask"]>, actionId: string, identityToken: string | null | undefined, signal: AbortSignal): Promise<void>;
     reader(): Promise<InterfaceReader | null>;
     dispose(revoke: boolean): void;
-    capture(requestId: string, credential: ScreenCredential, sendSignal: AbortSignal, question?: string): Promise<{
+    capture(requestId: string, credential: ScreenCredential, sendSignal: AbortSignal, question?: string, issued?: ObservationTicket): Promise<{
         snapshot: ScreenObservation & {
             ticket: string;
         };

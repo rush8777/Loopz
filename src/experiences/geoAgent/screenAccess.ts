@@ -3,6 +3,7 @@ import type { HighlightGrant, InterfaceReader, ScreenObservation, ScreenPolicy }
 
 export type ScreenAvailability = { page: string; revision: string };
 export type ScreenCredential = { token: string; conversationId: string };
+export type ObservationTicket={ticket:string;requestId:string;expiresAt:number;policy:ScreenPolicy};
 export type SiteScreenConsent = { consent: string; expiresAt: number };
 type SiteGrant = ScreenCredential & SiteScreenConsent & { anchor: string };
 const revoked = () => new DOMException("Screen access ended", "AbortError");
@@ -152,15 +153,20 @@ export class ScreenAccess {
     this.siteGrant = undefined;
   }
 
-  async capture(requestId: string, credential: ScreenCredential, sendSignal: AbortSignal, question?: string): Promise<{ snapshot: ScreenObservation & { ticket: string }; anchor: string } | undefined> {
+  async capture(requestId: string, credential: ScreenCredential, sendSignal: AbortSignal, question?: string, issued?:ObservationTicket): Promise<{ snapshot: ScreenObservation & { ticket: string }; anchor: string } | undefined> {
     const grant = this.grant;
     if (!grant) return;
     if (this.state !== "enabled" || grant.token !== credential.token || grant.conversationId !== credential.conversationId) { this.clear(false, true); return; }
     const signal = AbortSignal.any([this.pending.signal, sendSignal, AbortSignal.timeout(6000)]);
     try {
-      const response = await this.request(grant, grant.anchor, "POST", { consent: grant.consent, requestId, ...(question && { question }) }, true, signal);
-      if (!response.ok) { if (this.grant === grant) this.clear(response.status !== 429, true); return; }
-      const data = await response.json() as { ticket: string; policy: ScreenPolicy };
+      let data:{ticket:string;policy:ScreenPolicy};
+      if(issued&&issued.requestId===requestId&&issued.expiresAt>Date.now()+500&&issued.policy.live&&issued.policy.revision===this.available?.revision){
+        data=issued;
+      }else{
+        const response = await this.request(grant, grant.anchor, "POST", { consent: grant.consent, requestId, ...(question && { question }) }, true, signal);
+        if (!response.ok) { if (this.grant === grant) this.clear(response.status !== 429, true); return; }
+        data = await response.json() as { ticket: string; policy: ScreenPolicy };
+      }
       const reader = await this.reader();
       if (signal.aborted || this.grant !== grant || grant.url !== location.href || !reader) return;
       const start = performance.now();

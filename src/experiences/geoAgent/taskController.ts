@@ -241,12 +241,14 @@ export class GeoTaskController {
       const identityToken = session.verified ? await this.runtime.identityToken?.() : undefined;
       const activation = event === "arrive" ? this.targetActivation() : undefined;
       const send = async (revision = this.task?.revision, reconcile = false) => {
-        const requestId = !reconcile && (observedAction || event === "extend") ? crypto.randomUUID() : undefined;
-        const capture = requestId ? await this.screen.capture(requestId, { conversationId: session.conversationId!, token: session.token }, controller.signal) : undefined;
+        const issued=!reconcile&&event==="extend"?this.task?.observationTicket:undefined;
+        const requestId = !reconcile && (observedAction || event === "extend") ? issued?.requestId??crypto.randomUUID() : undefined;
+        if(issued&&this.task)delete this.task.observationTicket;
+        const capture = requestId ? await this.screen.capture(requestId, { conversationId: session.conversationId!, token: session.token }, controller.signal,undefined,issued) : undefined;
         if (requestId && !capture) throw new Error("Screen observation unavailable");
         const response = await this.runtime.request(`/conversations/${encodeURIComponent(session.conversationId!)}/task`, "POST", {
           event: reconcile ? "sync" : event, taskId, ...(!reconcile && clarification), ...(event !== "accept" && { revision }), ...(!reconcile && offer?.label === "Allow Geo to act" && { executionConsent: true }),
-          ...(!reconcile && operation && { operationId: operation.id, ...(operation.outcome && { outcome: operation.outcome }) }), ...(!reconcile && activation && { activation }),
+          ...(!reconcile && operation && { operationId: operation.id, ...(operation.outcome && { outcome: operation.outcome }), ...(event==="operation_result"&&operation.outcome==="verified"&&this.task?.live&&{nextObservationRequestId:crypto.randomUUID()}) }), ...(!reconcile && activation && { activation }),
           ...(capture && { screen: capture.snapshot, requestId, ...(observedAction && { actionId: observedAction }) }), ...(identityToken && { identityToken }),
         }, controller.signal, false, false, capture?.anchor);
         return await response.json() as AdaptiveTaskView;

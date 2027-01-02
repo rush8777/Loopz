@@ -60,3 +60,20 @@ it("does not restore a revoked grant from a stale server response", async () => 
   expect(requests).toHaveBeenCalledTimes(2);
   screen.dispose(false);
 });
+
+it("uses a prefetched live observation ticket only with a current consent grant",async()=>{
+  const {ScreenAccess}=await import("../src/experiences/geoAgent/screenAccess");
+  const reader={capture:vi.fn(()=>({schemaVersion:1 as const,page:"/",revision:"revision",capturedAt:Date.now(),elements:[]}))};
+  const request=vi.fn(async()=>new Response(null,{status:204}));
+  vi.stubGlobal("fetch",request);
+  const screen=new ScreenAccess("/geo",()=>{},async()=>reader);
+  const credential={token,conversationId:"conversation"},availability={page:"/",revision:"revision"};
+  screen.update(availability,location.href,{consent:"grant",expiresAt:Date.now()+60000},credential);
+  const issued={requestId:"request",ticket:"ticket",expiresAt:Date.now()+10000,policy:{...availability,mode:"live" as const,live:true as const,elements:[]}};
+  expect((await screen.capture("request",credential,new AbortController().signal,undefined,issued))?.snapshot.ticket).toBe("ticket");
+  expect(request).not.toHaveBeenCalled();
+  screen.clear();
+  expect(await screen.capture("request",credential,new AbortController().signal,undefined,issued)).toBeUndefined();
+  expect(reader.capture).toHaveBeenCalledTimes(1);
+  screen.dispose(false);
+});

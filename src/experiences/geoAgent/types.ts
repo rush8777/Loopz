@@ -76,7 +76,8 @@ export type AdaptiveTaskView = {
   screen?: { page: string; revision: string };
   screenConsent?: { consent: string; expiresAt: number } | null;
   clarification?: { id: string; prompt: string; choices: { id: string; label: string; value?: string }[]; input?: { type: "text" | "number"; maxLength: number } };
-  execution?: boolean; automatic?: boolean; uncertain?: boolean;
+  execution?: boolean; automatic?: boolean; uncertain?: boolean; live?:true;
+  observationTicket?:import("./screenAccess").ObservationTicket;
   refreshRequired?: boolean;
   needsObservation?: boolean;
 };

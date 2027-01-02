@@ -123,6 +123,8 @@ export type AdaptiveTaskView = {
     execution?: boolean;
     automatic?: boolean;
     uncertain?: boolean;
+    live?: true;
+    observationTicket?: import("./screenAccess").ObservationTicket;
     refreshRequired?: boolean;
     needsObservation?: boolean;
 };
