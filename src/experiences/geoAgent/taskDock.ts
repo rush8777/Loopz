@@ -361,7 +361,11 @@ export class GeoTaskDock {
         if (!approval && clarification) for (const choice of clarification.choices) {
           const button = this.button(choice.label);
           button.disabled = working;
-          button.addEventListener("click", () => { button.disabled = true; void controller.answerClarification(clarification.id, choice.id, choice.value); });
+          button.addEventListener("click", () => {
+            button.disabled = true;
+            if (choice.value === undefined) void controller.answerClarification(clarification.id, choice.id);
+            else void controller.answerClarification(clarification.id, choice.id, choice.value);
+          });
           this.prompt.append(button);
         }
         if (clarification) queueMicrotask(() => (this.prompt.querySelector("input") ?? this.prompt.querySelector("button"))?.focus());

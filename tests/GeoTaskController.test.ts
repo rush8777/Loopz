@@ -30,6 +30,26 @@ function setup() {
 }
 
 describe("headless Geo task controller", () => {
+  it("binds an exploratory claim to the live link and refuses a different section", async () => {
+    const { controller, request, screen } = setup();
+    const link = document.createElement("a");
+    link.href = "/reports/history";
+    const resolveExecutionTarget = vi.fn(() => link);
+    vi.spyOn(screen, "reader").mockResolvedValue({ capture: vi.fn(), resolveExecutionTarget });
+    const explore = { scope: "/reports/", target: { label: "History", role: "link", selectors: ['[id="history"]'] } };
+    request.mockResolvedValueOnce(Response.json({ ...started, explore }));
+    controller.startTask(offer, true);
+    controller.authorizeOffer();
+    await vi.waitFor(() => expect(request.mock.calls.some(call => (call[2] as { explorePath?: string })?.explorePath === "/reports/history")).toBe(true));
+    const second = setup();
+    link.href = "/other/history";
+    vi.spyOn(second.screen, "reader").mockResolvedValue({ capture: vi.fn(), resolveExecutionTarget });
+    second.request.mockResolvedValueOnce(Response.json({ ...started, explore }));
+    second.controller.startTask(offer, true);
+    second.controller.authorizeOffer();
+    await vi.waitFor(() => expect(second.request.mock.calls.some(call => (call[2] as { event?: string })?.event === "pause")).toBe(true));
+    expect(second.request.mock.calls.some(call => (call[2] as { event?: string })?.event === "claim_operation")).toBe(false);
+  });
   it("keeps execution pending until dock consent and waits for screen access", async () => {
     const { controller, request, screen, runtime } = setup();
     vi.spyOn(screen, "state", "get").mockReturnValue("off");

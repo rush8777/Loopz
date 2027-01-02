@@ -123,6 +123,10 @@ export type AdaptiveTaskView = {
     execution?: boolean;
     automatic?: boolean;
     uncertain?: boolean;
+    explore?: {
+        target: import("../interfaceKnowledge/types").HighlightTarget;
+        scope: string;
+    };
     refreshRequired?: boolean;
     needsObservation?: boolean;
 };

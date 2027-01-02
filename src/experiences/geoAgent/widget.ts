@@ -1274,6 +1274,12 @@ class GeoAgentWidget implements GeoAgentRuntime {
       }
       this.messages.append(discovery);
     }
+    // A conversation owns only one adaptive task. Older offers must not
+    // dispatch an accept request against a superseded task ID.
+    let latestTaskId: string | undefined;
+    for (const turn of this.turns) {
+      for (const action of completedActions(turn.answer?.actions)) if (action.type === "start_task") latestTaskId = action.actionId;
+    }
     for (const turn of this.turns) {
       const question = create("p", turn.question, "question");
       const response = create("article", undefined, "response");
@@ -1302,6 +1308,7 @@ class GeoAgentWidget implements GeoAgentRuntime {
         if (turn.answer) {
           for (const action of completedActions(turn.answer.actions)) {
             if (action.type === "start_task") {
+              if (action.actionId !== latestTaskId) continue;
               const guide = button(action.label === "Allow Geo to act" ? "Review execution" : action.label, "guide-action");
               guide.disabled = this.tasks.active || guidanceLive(this.guidance.state) || action.expiresAt <= Date.now();
               guide.addEventListener("click", () => this.tasks.startTask(action, turn.answer?.requiresScreen === true));

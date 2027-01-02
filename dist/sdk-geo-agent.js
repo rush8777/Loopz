@@ -665,7 +665,8 @@
             button2.disabled = working;
             button2.addEventListener("click", () => {
               button2.disabled = true;
-              void controller.answerClarification(clarification.id, choice.id, choice.value);
+              if (choice.value === void 0) void controller.answerClarification(clarification.id, choice.id);
+              else void controller.answerClarification(clarification.id, choice.id, choice.value);
             });
             this.prompt.append(button2);
           }
@@ -1061,7 +1062,7 @@
       }
     }
     async executeCurrentStep() {
-      var _a, _b, _c, _d;
+      var _a, _b, _c, _d, _e;
       const task = this.task;
       if (!(task == null ? void 0 : task.automatic) || this.executionRun || this.screen.state !== "enabled" || this.taskRoute !== location.href) return;
       const controller = this.executionRun = new AbortController();
@@ -1086,11 +1087,20 @@
         if (!adapter || !reader || !session.conversationId) throw new Error("Execution unavailable");
         const identityToken = session.verified ? await ((_d = (_c = this.runtime).identityToken) == null ? void 0 : _d.call(_c)) : void 0;
         if (!current()) return;
+        let explorePath;
+        if (task.explore) {
+          const link = (_e = reader.resolveExecutionTarget) == null ? void 0 : _e.call(reader, task.explore.target, controller.signal);
+          if (!(link instanceof HTMLAnchorElement) || link.hasAttribute("download") || link.target && link.target !== "_self" || link.closest("form")) return;
+          const destination = new URL(link.href);
+          if (destination.origin !== location.origin || destination.search || destination.hash || destination.username || destination.password || !destination.pathname.startsWith(task.explore.scope) || !/^[a-z][a-z-]{0,29}$/i.test(destination.pathname.slice(task.explore.scope.length)) || destination.pathname === location.pathname) return;
+          explorePath = destination.pathname;
+        }
         const response = await this.runtime.request(`/conversations/${encodeURIComponent(session.conversationId)}/task`, "POST", {
           event: "claim_operation",
           taskId: task.id,
           revision: task.revision,
-          ...identityToken && { identityToken }
+          ...identityToken && { identityToken },
+          ...explorePath && { explorePath }
         }, controller.signal);
         operation = await response.json();
         if (!current()) return;
@@ -3182,7 +3192,7 @@ input:focus-visible{outline-offset:-2px}
       }
     }
     render() {
-      var _a, _b;
+      var _a, _b, _c;
       const appearance = this.delivery.configuration.appearance;
       const previousScroll = this.messages.scrollTop;
       const atBottom = this.messages.scrollHeight - previousScroll - this.messages.clientHeight < 48;
@@ -3227,16 +3237,20 @@ input:focus-visible{outline-offset:-2px}
         }
         this.messages.append(discovery);
       }
+      let latestTaskId;
+      for (const turn of this.turns) {
+        for (const action of completedActions((_a = turn.answer) == null ? void 0 : _a.actions)) if (action.type === "start_task") latestTaskId = action.actionId;
+      }
       for (const turn of this.turns) {
         const question = create("p", turn.question, "question");
         const response = create("article", void 0, "response");
         const body = create("div");
-        const answerText = ((_a = turn.answer) == null ? void 0 : _a.message) ?? turn.error ?? turn.partial ?? "";
+        const answerText = ((_b = turn.answer) == null ? void 0 : _b.message) ?? turn.error ?? turn.partial ?? "";
         if (turn.answer) renderFormattedResponse(body, answerText);
         else body.textContent = answerText;
         if (turn.partial !== void 0 && !turn.answer && !turn.error) body.dataset.currentResponse = "";
         response.append(body);
-        if ((_b = turn.answer) == null ? void 0 : _b.citations.length) {
+        if ((_c = turn.answer) == null ? void 0 : _c.citations.length) {
           const links = create("div", void 0, "sources");
           for (const citation of turn.answer.citations) {
             const url = safeUrl(citation.url, ["https:", "http:"]);
@@ -3256,6 +3270,7 @@ input:focus-visible{outline-offset:-2px}
           if (turn.answer) {
             for (const action of completedActions(turn.answer.actions)) {
               if (action.type === "start_task") {
+                if (action.actionId !== latestTaskId) continue;
                 const guide2 = button(action.label === "Allow Geo to act" ? "Review execution" : action.label, "guide-action");
                 guide2.disabled = this.tasks.active || guidanceLive(this.guidance.state) || action.expiresAt <= Date.now();
                 guide2.addEventListener("click", () => {

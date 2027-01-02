@@ -337,8 +337,20 @@ export class GeoTaskController {
       if (!adapter || !reader || !session.conversationId) throw new Error("Execution unavailable");
       const identityToken = session.verified ? await this.runtime.identityToken?.() : undefined;
       if (!current()) return;
+      let explorePath: string | undefined;
+      if (task.explore) {
+        const link = reader.resolveExecutionTarget?.(task.explore.target, controller.signal);
+        if (!(link instanceof HTMLAnchorElement) || link.hasAttribute("download") ||
+          link.target && link.target !== "_self" || link.closest("form")) return;
+        const destination = new URL(link.href);
+        if (destination.origin !== location.origin || destination.search || destination.hash ||
+          destination.username || destination.password || !destination.pathname.startsWith(task.explore.scope) ||
+          !/^[a-z][a-z-]{0,29}$/i.test(destination.pathname.slice(task.explore.scope.length)) ||
+          destination.pathname === location.pathname) return;
+        explorePath = destination.pathname;
+      }
       const response = await this.runtime.request(`/conversations/${encodeURIComponent(session.conversationId)}/task`, "POST", {
-        event: "claim_operation", taskId: task.id, revision: task.revision, ...(identityToken && { identityToken }),
+        event: "claim_operation", taskId: task.id, revision: task.revision, ...(identityToken && { identityToken }), ...(explorePath && { explorePath }),
       }, controller.signal);
       operation = await response.json() as ClaimedOperation;
       if (!current()) return;
