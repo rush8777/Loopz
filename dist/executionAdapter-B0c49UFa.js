@@ -1,4 +1,4 @@
-import { w as waitForTransition } from "./transition-DNG-KAzY.js";
+import { w as waitForTransition } from "./transition-C9OBduuM.js";
 let previous;
 let active;
 function point(element) {
@@ -307,4 +307,4 @@ async function executeOperation(operation, reader, signal, canDispatch) {
 export {
   executeOperation
 };
-//# sourceMappingURL=executionAdapter-JpfVp7oB.js.map
+//# sourceMappingURL=executionAdapter-B0c49UFa.js.map
