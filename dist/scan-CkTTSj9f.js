@@ -1,6 +1,6 @@
-import { i as isStrictlyExcluded, m as matchesScreenPage, s as suggestInterfaceLabel, a as interfaceNodes, n as navigationTarget, b as safeTargets, c as semanticParent, d as normalizeStaticSemanticLabel, e as describeControl, M as MAX_CANDIDATES, f as isInterfaceCandidate, r as readStrictSemantics, g as coarsePosition, h as resolveHighlightTarget } from "./reader-76GlXkAz.js";
+import { i as isStrictlyExcluded, m as matchesScreenPage, s as suggestInterfaceLabel, a as interfaceNodes, n as navigationTarget, b as safeTargets, c as semanticParent, d as normalizeStaticSemanticLabel, e as describeControl, M as MAX_CANDIDATES, f as isInterfaceCandidate, r as readStrictSemantics, g as coarsePosition, h as resolveHighlightTarget } from "./reader-CJ3E9dyS.js";
 import { g as geoDockMark, d as dockIcon, E as EditorDock, a as dockPanelStyles } from "./EditorDockPanelStyles-C-ifms_P.js";
-import { c as clampPosition, p as positionFrame, s as setRect } from "./module-pR92HJJ6.js";
+import { c as clampPosition, p as positionFrame, s as setRect } from "./module-BcnMp8J2.js";
 const skip = [
   "[data-movcues-editor]",
   "[data-movcues-geo-agent]",
@@ -85,7 +85,6 @@ const scanControls = `
   </div>
   <div class="dock-group dock-modes" role="group" aria-label="Interface scan controls">
     <span data-learning hidden role="status"></span>
-    <button type="button" data-pause-learning hidden>Pause</button>
     <button type="button" data-scan aria-label="Scan" title="Scan this page">${dockIcon("layers")} Scan</button>
     <button type="button" data-interact aria-pressed="false" aria-label="Interact" title="Interact with the page">${dockIcon("navigate")}<span class="dock-wide-label">Interact</span></button>
   </div>
@@ -318,7 +317,7 @@ function scanDescriptionClient(endpoint, access, session) {
   if (key) {
     try {
       const value = JSON.parse(sessionStorage.getItem(key) ?? "null");
-      if ((value == null ? void 0 : value.version) === access.version) pending = value.proof;
+      if ((value == null ? void 0 : value.version) === access.version && value.expiresAt === access.expiresAt) pending = value.proof;
     } catch {
     }
   }
@@ -337,7 +336,7 @@ function scanDescriptionClient(endpoint, access, session) {
     });
     if (!result.ok) {
       const payload = await result.json().catch(() => ({}));
-      const message = result.status === 409 ? "This draft changed. Open a new scan from Knowledge before editing again." : result.status === 404 ? "This scan session is unavailable. Open a new scan from Knowledge." : result.status === 400 ? "Check that the description contains only safe product information." : payload.error === "geo_agent_daily_limit" ? "This site has reached its daily AI limit." : result.status === 429 ? "The AI request limit was reached." : "The request did not finish. Try again.";
+      const message = result.status === 409 ? "This draft changed. Open a new scan from Knowledge before editing again." : result.status === 404 ? "This scan session is unavailable. Open a new scan from Knowledge." : payload.error === "invalid_interface_pending" ? "This scan?s draft approval expired. Reopen the scanner from Knowledge." : payload.error === "invalid_interface_suggestion" ? "The suggestion could not be verified. Generate it again." : payload.error === "interface_destination" ? "A linked page changed. Rescan to refresh its destination." : result.status === 400 && path === "/descriptions" ? "Check that the description contains only safe product information." : result.status === 400 ? "The scanner could not verify the selected controls. Rescan and try again." : payload.error === "geo_agent_daily_limit" ? "This site has reached its daily AI limit." : result.status === 429 ? "The AI request limit was reached." : "The request did not finish. Try again.";
       const retry = result.status === 429 && payload.error !== "geo_agent_daily_limit" ? Number(result.headers.get("Retry-After")) || 60 : 0;
       throw new ScanRequestError(result.status, message, retry);
     }
@@ -347,7 +346,7 @@ function scanDescriptionClient(endpoint, access, session) {
     pending = proof;
     if (key) {
       try {
-        sessionStorage.setItem(key, JSON.stringify({ version: access.version, proof }));
+        sessionStorage.setItem(key, JSON.stringify({ version: access.version, expiresAt: access.expiresAt, proof }));
       } catch {
       }
     }
@@ -433,7 +432,6 @@ async function learn(endpoint, key, siteId, token, patterns) {
   });
   let current = null;
   let path = "";
-  let paused = false;
   let retry = 0;
   const pages = /* @__PURE__ */ new Map();
   const cacheKey = key + ":pages";
@@ -442,51 +440,31 @@ async function learn(endpoint, key, siteId, token, patterns) {
     if (patterns) {
       sessionStorage.setItem(patternKey, JSON.stringify(patterns));
       sessionStorage.removeItem(cacheKey);
-      sessionStorage.removeItem(key + ":pause");
     } else patterns = JSON.parse(sessionStorage.getItem(patternKey) ?? "[]");
     const stored = JSON.parse(sessionStorage.getItem(cacheKey) ?? "[]");
     for (const [id, count] of stored) pages.set(id, count);
-    paused = sessionStorage.getItem(key + ":pause") === "1";
     sessionStorage.setItem(key, "isc_resume_" + token);
   } catch {
   }
-  const stop = () => {
+  const stop = (closeTab = false) => {
+    if (session.signal.aborted) return;
     session.abort();
     current == null ? void 0 : current.destroy();
     try {
       sessionStorage.removeItem(key);
       sessionStorage.removeItem(cacheKey);
       sessionStorage.removeItem(patternKey);
-      sessionStorage.removeItem(key + ":pause");
       for (const id of pages.keys()) sessionStorage.removeItem("movcues:pending:" + id);
     } catch {
     }
     void request("/stop", {}).catch(() => {
+    }).finally(() => {
+      if (closeTab) window.close();
     });
   };
-  const learning = {
-    stop,
-    get paused() {
-      return paused;
-    },
-    toggle() {
-      paused = !paused;
-      try {
-        sessionStorage.setItem(key + ":pause", paused ? "1" : "0");
-      } catch {
-      }
-    },
-    count(id, elements) {
-      pages.set(id, elements);
-      try {
-        sessionStorage.setItem(cacheKey, JSON.stringify([...pages]));
-      } catch {
-      }
-      return pages.size + " pages ? " + [...pages.values()].reduce((a, b) => a + b, 0) + " elements";
-    }
-  };
-  async function navigate() {
-    if (session.signal.aborted || path === location.pathname || retry > Date.now()) return;
+  const learning = { stop, finish: () => stop(true) };
+  async function navigate(save = false) {
+    if (session.signal.aborted || !save && (path === location.pathname || retry > Date.now())) return;
     current == null ? void 0 : current.destroy();
     current = null;
     path = location.pathname;
@@ -496,7 +474,12 @@ async function learn(endpoint, key, siteId, token, patterns) {
     const heading = document.querySelector("h1");
     const name = heading && !isStrictlyExcluded(heading, true) ? suggestInterfaceLabel(heading) : void 0;
     try {
-      const response = await request("/resume", { siteId, path: matching[0] ?? route, name: matching.length ? void 0 : name });
+      const response = await request("/resume", {
+        siteId,
+        path: matching[0] ?? route,
+        name: matching.length ? void 0 : name,
+        ...save && { save: true }
+      });
       if (response.status === 404) {
         stop();
         return;
@@ -509,7 +492,43 @@ async function learn(endpoint, key, siteId, token, patterns) {
         return;
       }
       const access = await response.json();
-      if (!session.signal.aborted && route === location.pathname) current = mount(endpoint, access, learning);
+      if (session.signal.aborted || route !== location.pathname) return;
+      if (access.newPage) {
+        const dock = new EditorDock();
+        dock.mount(dockPanelStyles, scanControls, "");
+        const notice = dock.root.querySelector("[data-learning]");
+        notice.hidden = false;
+        notice.textContent = "Save " + (name || route) + " as a new page?";
+        const saveButton = dock.root.querySelector("[data-scan]");
+        saveButton.textContent = "Save page";
+        saveButton.setAttribute("aria-label", "Save page");
+        saveButton.title = "Save and scan this page";
+        const skip2 = dock.root.querySelector("[data-interact]");
+        skip2.textContent = "Skip";
+        skip2.setAttribute("aria-label", "Skip");
+        skip2.title = "Continue browsing without saving";
+        dock.root.querySelector("[data-finish]").hidden = true;
+        dock.root.querySelector("[data-cancel]").hidden = true;
+        saveButton.onclick = () => {
+          if (route === location.pathname) void navigate(true);
+        };
+        skip2.onclick = () => {
+          notice.textContent = "Page skipped";
+          saveButton.hidden = skip2.hidden = true;
+          const finish = dock.root.querySelector("[data-finish]");
+          finish.hidden = false;
+          finish.onclick = learning.finish;
+        };
+        dock.root.querySelector("[data-cancel]").onclick = () => stop();
+        current = dock;
+      } else {
+        pages.set(access.pageId, 0);
+        try {
+          sessionStorage.setItem(cacheKey, JSON.stringify([...pages]));
+        } catch {
+        }
+        current = mount(endpoint, access, learning);
+      }
     } catch {
       path = "";
       retry = Date.now() + 5e3;
@@ -519,7 +538,7 @@ async function learn(endpoint, key, siteId, token, patterns) {
   if (session.signal.aborted) return null;
   const timer = window.setInterval(() => void navigate(), 350);
   session.signal.addEventListener("abort", () => clearInterval(timer));
-  return { destroy: stop };
+  return { destroy: () => stop() };
 }
 function mount(endpoint, access, learning) {
   if (!matchesScreenPage(access.route, location.pathname)) return null;
@@ -869,19 +888,22 @@ function mount(endpoint, access, learning) {
     }
     return { differences, matches, automatic };
   }
-  async function enrichStaged(selection, staged, task, automatic = false, progress2 = { saved: 0 }) {
+  async function enrichStaged(selection, staged, task, progress2 = { saved: 0 }, regenerate = false) {
     var _a, _b;
     const ids = /* @__PURE__ */ new Map();
     const records = [...selection.values()];
     for (const { index, element } of staged.matches) {
-      if (element.needsDescription && (!automatic || !element.provenance)) ids.set(element.id, records[index]);
+      if (element.manuallyEdited) continue;
+      if (element.needsDescription || regenerate && element.provenance) {
+        ids.set(element.id, records[index]);
+      }
     }
     let saved = 0, processed = selection.size - staged.matches.length, uncertain = processed, interfaceBased = 0;
     const keys = [...ids.keys()];
     for (let offset = 0; offset < keys.length; offset += 8) {
       task.throwIfAborted();
       progressMessage(`Generating descriptions · ${processed} of ${keys.length + selection.size - staged.matches.length}`);
-      const result = await client.enrich(keys.slice(offset, offset + 8), task, (seconds) => progressMessage(`Rate limited. Resuming in up to ${seconds} seconds…`));
+      const result = await client.enrich(keys.slice(offset, offset + 8), task, (seconds) => progressMessage(`Rate limited. Resuming in up to ${seconds} seconds…`), regenerate);
       task.throwIfAborted();
       for (const id of result.uncertain) {
         const record = ids.get(id);
@@ -914,7 +936,7 @@ function mount(endpoint, access, learning) {
   }
   let lastFingerprint = "";
   async function saveDraft() {
-    if (saving) return;
+    if (saving) return false;
     refresh();
     const fingerprint = learning ? JSON.stringify([...candidates.values()].filter((record) => record.reviewed.checked).map((record) => {
       var _a;
@@ -927,40 +949,24 @@ function mount(endpoint, access, learning) {
         record.parent && ((_a = candidates.get(record.parent)) == null ? void 0 : _a.name)
       ];
     })) : "";
-    if (learning && fingerprint === lastFingerprint) return;
-    const selection = new Map([...candidates].filter(([, record]) => {
-      var _a;
-      return record.reviewed.checked && (!learning || changed(record) || ((_a = record.saved) == null ? void 0 : _a.needsDescription) && !record.saved.provenance && !record.saved.manuallyEdited);
-    }));
+    if (learning && !picking && fingerprint === lastFingerprint) return true;
+    const selection = new Map([...candidates].filter(([, record]) => record.reviewed.checked && (!learning || picking || changed(record))));
     if (learning && !selection.size) {
       lastFingerprint = fingerprint;
       status("Up to date", "No interface changes.");
-      return;
+      return true;
     }
     if (!selection.size) {
       setMode("review");
       status("Review labels", "Select reviewed controls with stable names before saving.");
-      return;
+      return false;
     }
     busy(true);
     emphasize();
     status("Saving…", "Saving the reviewed elements to the draft.");
     const task = generation = new AbortController();
     try {
-      let staged = await stage(selection, task.signal);
-      let enrichmentFailed = false;
-      if (access.autoApprove || learning) {
-        cancelGeneration.hidden = false;
-        cancelGeneration.disabled = false;
-        try {
-          await enrichStaged(selection, staged, task.signal, true);
-        } catch (error) {
-          if (task.signal.aborted) throw error;
-          enrichmentFailed = true;
-        }
-        task.signal.throwIfAborted();
-        if (access.autoApprove && valid()) staged = await stage(selection, task.signal, true);
-      }
+      const staged = await stage(selection, task.signal, access.autoApprove);
       if (valid() && !task.signal.aborted) {
         try {
           const labels = /* @__PURE__ */ new Map();
@@ -973,16 +979,16 @@ function mount(endpoint, access, learning) {
           if (image) await client.savePreview(image);
         } catch {
           if (valid()) status("Draft saved", "The page preview could not be updated.");
-          return;
+          return false;
         }
       }
       if (learning) {
         lastFingerprint = fingerprint;
-        find("[data-learning]").textContent = learning.count(access.pageId, savedControls.size);
       }
       const { differences, automatic } = staged;
       const exceptions = staged.matches.filter(({ element }) => !element.readable).length;
-      status(automatic ? "Scan saved" : "Draft saved", differences.overflow || differences.ambiguous ? `Draft saved. ${differences.overflow} exceeded the catalog limit and ${differences.ambiguous} had ambiguous identities. Review in Knowledge.` : automatic ? `Eligible controls saved.${exceptions ? ` ${exceptions} require review.` : ""}${enrichmentFailed ? " Some descriptions could not be generated; retry in this scan or review in Knowledge." : " Review exceptions in Knowledge."}` : "Draft saved. Approve it in Knowledge.");
+      status(automatic ? "Scan saved" : "Draft saved", differences.overflow || differences.ambiguous ? `Draft saved. ${differences.overflow} exceeded the catalog limit and ${differences.ambiguous} had ambiguous identities. Review in Knowledge.` : automatic ? `Eligible controls saved.${exceptions ? ` ${exceptions} require review.` : ""} Review exceptions in Knowledge.` : "Draft saved. Approve it in Knowledge.");
+      return true;
     } catch (error) {
       status(task.signal.aborted ? "Draft saved" : "Save failed", task.signal.aborted ? "Generation cancelled. Staged descriptions remain in the draft." : error instanceof Error ? error.message : "Reopen the scanner to try again.");
     } finally {
@@ -995,9 +1001,12 @@ function mount(endpoint, access, learning) {
     if (saving) return;
     refresh();
     const checked = [...candidates].some(([, record]) => record.reviewed.checked);
-    const selection = new Map([...candidates].filter(([, record]) => !record.reviewed.disabled && (!checked || record.reviewed.checked) && (!record.saved || record.saved.needsDescription)));
+    const selection = new Map([...candidates].filter(([, record]) => {
+      var _a;
+      return !record.reviewed.disabled && (!checked || record.reviewed.checked) && !((_a = record.saved) == null ? void 0 : _a.manuallyEdited) && (!record.saved || record.saved.needsDescription || checked && !!record.saved.provenance);
+    }));
     if (!selection.size) {
-      progressMessage("No eligible controls in this selection.");
+      progressMessage(checked ? "Manual descriptions are preserved. Select an AI description to regenerate it." : "Select previously generated controls to refresh their descriptions.");
       return;
     }
     emphasize();
@@ -1009,7 +1018,7 @@ function mount(endpoint, access, learning) {
     const progress2 = { saved: 0 };
     try {
       const staged = await stage(selection, task.signal);
-      const { saved, uncertain, interfaceBased } = await enrichStaged(selection, staged, task.signal, false, progress2);
+      const { saved, uncertain, interfaceBased } = await enrichStaged(selection, staged, task.signal, progress2, checked);
       progressMessage(`${saved} descriptions saved to draft${interfaceBased ? ` · ${interfaceBased} interface-based` : ""}${uncertain ? ` · ${uncertain} unavailable` : ""}. ${access.autoApprove ? "Save the scan to approve eligible controls." : "Review and approve in Knowledge."}`);
     } catch (error) {
       progressMessage(task.signal.aborted ? `Generation cancelled. ${progress2.saved} descriptions saved to draft.` : `${progress2.saved} descriptions saved. ${error instanceof Error ? error.message : "Generation could not finish."}`);
@@ -1078,18 +1087,21 @@ function mount(endpoint, access, learning) {
       else destroy(true);
       return;
     }
-    if (learning && action.matches("[data-finish]")) {
-      learning.stop();
-      return;
-    }
-    if (learning && action.matches("[data-pause-learning]")) {
-      learning.toggle();
-      pauseButton.textContent = learning.paused ? "Resume" : "Pause";
-      if (learning.paused) {
-        stopDiscovery();
-        generation == null ? void 0 : generation.abort();
-        status("Paused", "Resume to keep learning.");
-      } else schedule();
+    if (action.matches("[data-finish]")) {
+      if (saving || !valid()) return;
+      const needsSave = !learning || picking && [...candidates.values()].some((record) => record.reviewed.checked);
+      const finish = () => {
+        if (!valid()) return;
+        if (learning) learning.finish();
+        else {
+          destroy();
+          window.close();
+        }
+      };
+      if (needsSave) void saveDraft().then((saved) => {
+        if (saved) finish();
+      });
+      else if (find("[data-status]").textContent !== "Save failed") finish();
       return;
     }
     if (action.matches("[data-cancel-generation]")) {
@@ -1132,12 +1144,13 @@ function mount(endpoint, access, learning) {
       }
       setMode("interact");
       status("Interacting", "Open a menu or dialog to discover more controls.");
-      discover(() => {
+      if (learning) schedule();
+      else discover(() => {
       });
     } else if (action.matches("[data-review-all],[data-clear-review]")) {
       const include = action.matches("[data-review-all]");
       for (const record of candidates.values()) record.reviewed.checked = include && !record.reviewed.disabled;
-    } else if (action.matches("[data-save],[data-finish]")) {
+    } else if (action.matches("[data-save]")) {
       void saveDraft();
     }
   }, { signal: controller.signal });
@@ -1185,9 +1198,8 @@ function mount(endpoint, access, learning) {
   for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "keydown", "auxclick", "contextmenu"]) {
     window.addEventListener(type, select, { capture: true, signal: controller.signal });
   }
-  const pauseButton = find("[data-pause-learning]");
   function schedule() {
-    if (!learning || learning.paused || !valid()) return;
+    if (!learning || !interacting || !valid()) return;
     window.clearTimeout(scheduled);
     scheduled = window.setTimeout(() => {
       if (saving || editing) {
@@ -1202,7 +1214,7 @@ function mount(endpoint, access, learning) {
       }
       discover(() => {
         var _a;
-        if (!valid() || learning.paused) return;
+        if (!valid() || !interacting) return;
         for (const [element, record] of candidates) {
           record.reviewed.checked = element.isConnected && !!record.identifiable && !!((_a = inspect(element)) == null ? void 0 : _a.name);
         }
@@ -1211,13 +1223,7 @@ function mount(endpoint, access, learning) {
     }, 350);
   }
   if (learning) {
-    const count = find("[data-learning]");
-    find("[data-scan]").hidden = interactButton.hidden = true;
-    saveButton.hidden = true;
-    count.hidden = pauseButton.hidden = false;
-    pauseButton.textContent = learning.paused ? "Resume" : "Pause";
-    count.textContent = learning.count(access.pageId, savedControls.size);
-    finishButton.textContent = "Finish";
+    find("[data-cancel]").hidden = true;
     setMode("interact");
     const observer = new MutationObserver((records) => {
       if (records.some((record) => !dock.host.contains(record.target) && !(record.target instanceof Element && record.target.closest("[data-movcues-editor]")))) schedule();
@@ -1231,4 +1237,4 @@ function mount(endpoint, access, learning) {
 export {
   scanner
 };
-//# sourceMappingURL=scan-EYlwJe7v.js.map
+//# sourceMappingURL=scan-CkTTSj9f.js.map

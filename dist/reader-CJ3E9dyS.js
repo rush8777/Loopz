@@ -1,4 +1,4 @@
-import { f as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, c as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-pR92HJJ6.js";
+import { f as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, c as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-BcnMp8J2.js";
 const sensitive = new SensitiveElementDetector();
 const excluded = [
   "[data-movcues-private]",
@@ -890,4 +890,4 @@ export {
   readStrictSemantics as r,
   suggestInterfaceLabel as s
 };
-//# sourceMappingURL=reader-76GlXkAz.js.map
+//# sourceMappingURL=reader-CJ3E9dyS.js.map

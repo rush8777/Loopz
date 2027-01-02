@@ -20,7 +20,10 @@ const server = await createServer({
 await server.listen();
 const base = "http://127.0.0.1:" + server.httpServer.address().port;
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
-const page = await browser.newPage();
+const dashboard = await browser.newPage();
+const opened = dashboard.waitForEvent("popup");
+await dashboard.evaluate(() => { window.open("about:blank", "_blank").opener = null; });
+const page = await opened;
 const pages = new Map();
 const sessions = new Map();
 const stats = { writes: 0, previews: 0, enrichmentRequests: 0, tokens: 0, errors: [] };
@@ -38,6 +41,7 @@ await page.route("**/offline/**", async route => {
   if (path === "stop") { stopped = true; return respond({}); }
   if (path === "resume") {
     assert.equal(payload.siteId, "workspace");
+    if (!pages.has(payload.path) && !payload.save) return respond({ newPage: true });
     if (!pages.has(payload.path)) pages.set(payload.path, { id: randomUUID(), elements: [], version: 1 });
     const model = pages.get(payload.path);
     const token = randomUUID();
@@ -89,11 +93,18 @@ try {
     const before = performance.now();
     if (!index) await page.goto(base + "/sales/overview?movcues_editor_token=isc_demo");
     else await page.getByRole("link", { name: "Next workspace" }).click();
-    await page.waitForFunction(index => document.querySelector("[data-movcues-editor]")?.shadowRoot
-      ?.querySelector("[data-learning]")?.textContent.startsWith((index + 1) + " pages"), index, { timeout: 12000 });
+    if (!index) {
+      await page.getByRole("button", { name: "Skip" }).click();
+      assert.equal(pages.size, 0);
+      await page.reload();
+    }
+    await page.getByRole("button", { name: "Save page" }).click();
     await page.waitForFunction(() => document.querySelector("[data-movcues-editor]")?.shadowRoot
       ?.querySelector("[data-status]")?.textContent === "Draft saved", null, { timeout: 12000 });
     const model = pages.get(new URL(page.url()).pathname);
+    for (const label of ["Scan", "Interact", "Finish"]) {
+      assert.ok(await page.getByRole("button", { name: label, exact: true }).isVisible());
+    }
     assert.ok(model?.preview, JSON.stringify({ index, path: page.url(), stats, status: await page.locator("[data-scan-message]").textContent() }));
     assert.ok(model.elements.filter(item => item.role === "button").length >= 20);
     samples.push(performance.now() - before);
@@ -116,18 +127,31 @@ try {
   assert.equal(stats.writes, before);
   assert.equal(stats.enrichmentRequests, beforeCalls);
   assert.equal(pages.size, count);
-  await page.locator("[data-pause-learning]").click();
+  await page.locator("[data-scan]").click();
   await page.locator("#review").evaluate(button => { button.textContent = "Review updated request"; });
   await page.waitForTimeout(500);
   assert.equal(stats.writes, before);
-  await page.locator("[data-pause-learning]").click();
+  await page.locator("[data-interact]").click();
   await page.waitForFunction(() => document.querySelector("[data-movcues-editor]")?.shadowRoot
     ?.querySelector("[data-status]")?.textContent === "Draft saved");
   assert.ok(stats.writes > before);
+  await page.locator("[data-scan]").click();
+  await page.locator("[data-clear-review]").click();
+  const chosen = page.getByRole("checkbox", { name: "Include reviewed Open filters" });
+  await chosen.check();
+  const regenerated = page.waitForRequest(request => request.url().endsWith("/enrich") && request.postDataJSON().regenerate);
+  await page.locator("[data-generate]").click();
+  const batch = (await regenerated).postDataJSON();
+  assert.equal(batch.ids.length, 1);
+  await page.waitForFunction(() => document.querySelector("[data-movcues-editor]")?.shadowRoot
+    ?.querySelector("[data-generation-progress]")?.textContent.includes("1 descriptions saved"));
+  await page.locator("[data-interact]").click();
+  const closed = page.waitForEvent("close", { timeout: 5000 });
   const stop = page.waitForResponse(response => response.url().endsWith("/stop"));
   await page.locator("[data-finish]").click();
   await stop;
-  await page.waitForFunction(() => !sessionStorage.getItem("movcues:scan:workspace"));
+  await closed;
+  assert.ok(!dashboard.isClosed());
   assert.ok(stopped);
   assert.deepEqual(stats.errors, []);
   samples.sort((a,b) => a-b);

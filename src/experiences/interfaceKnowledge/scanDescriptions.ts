@@ -52,7 +52,7 @@ export function scanDescriptionClient(endpoint: string, access: ScanExchange, se
   if (key) {
     try {
       const value = JSON.parse(sessionStorage.getItem(key) ?? "null");
-      if (value?.version === access.version) pending = value.proof;
+      if (value?.version === access.version && value.expiresAt === access.expiresAt) pending = value.proof;
     } catch { /* A missing proof leaves controls in review. */ }
   }
   async function request<T>(path: string, data: object, signal?: AbortSignal): Promise<T> {
@@ -68,7 +68,11 @@ export function scanDescriptionClient(endpoint: string, access: ScanExchange, se
       const payload = await result.json().catch(() => ({}));
       const message = result.status === 409 ? "This draft changed. Open a new scan from Knowledge before editing again."
         : result.status === 404 ? "This scan session is unavailable. Open a new scan from Knowledge."
-        : result.status === 400 ? "Check that the description contains only safe product information."
+        : payload.error === "invalid_interface_pending" ? "This scan?s draft approval expired. Reopen the scanner from Knowledge."
+        : payload.error === "invalid_interface_suggestion" ? "The suggestion could not be verified. Generate it again."
+        : payload.error === "interface_destination" ? "A linked page changed. Rescan to refresh its destination."
+        : result.status === 400 && path === "/descriptions" ? "Check that the description contains only safe product information."
+        : result.status === 400 ? "The scanner could not verify the selected controls. Rescan and try again."
         : payload.error === "geo_agent_daily_limit" ? "This site has reached its daily AI limit."
         : result.status === 429 ? "The AI request limit was reached."
         : "The request did not finish. Try again.";
@@ -82,7 +86,7 @@ export function scanDescriptionClient(endpoint: string, access: ScanExchange, se
   function rememberPending(proof?: string) {
     pending = proof;
     if (key) {
-      try { sessionStorage.setItem(key, JSON.stringify({ version: access.version, proof })); } catch { /* Optional recovery. */ }
+      try { sessionStorage.setItem(key, JSON.stringify({ version: access.version, expiresAt: access.expiresAt, proof })); } catch { /* Optional recovery. */ }
     }
   }
   return {
