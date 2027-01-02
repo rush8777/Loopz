@@ -1,14 +1,14 @@
 import type { CursorFollowerDesign, MountGuidanceFollower } from "../runtime/CursorFollowRenderer";
 import type { SiteThemeTokens } from "../../themes/types";
 export type ScreenPolicy = {
-  revision: string; page: string; mode: "live" | "curated"; live?:true; discovery?: boolean; ordinaryLabels?: string[]; excluded?: {label: string; role: string; selectors: string[]}[]; elements: {
+  revision: string; page: string; mode: "live" | "curated"; live?:true; liveBase?:string; liveObservationId?:string; focusTerms?:string[]; discovery?: boolean; ordinaryLabels?: string[]; excluded?: {label: string; role: string; selectors: string[]}[]; elements: {
     id: string; label: string; role: string; selectors: string[]; container?: string; expectedValue?: string;
   }[];
 };
 import type { coarsePosition } from "./geometry";
 
 export type ScreenObservation = {
-  schemaVersion: 1; page: string; revision: string; capturedAt: number; complete?: boolean; live?:true; controls?:LiveControl[]; discovered?: {label: string; role: string; selector?: string; ordinary?: true; container?: "nav" | "main" | "aside" | "header" | "footer" | "form" | "fieldset" | "section"; selected?: boolean; expanded?: boolean}[]; structure?: ("navigation" | "dialog" | "menu" | "form" | "table")[]; elements: {
+  schemaVersion: 1; page: string; revision: string; capturedAt: number; complete?: boolean; live?:true; controls?:LiveControl[]; base?:string; removed?:string[]; discovered?: {label: string; role: string; selector?: string; ordinary?: true; container?: "nav" | "main" | "aside" | "header" | "footer" | "form" | "fieldset" | "section"; selected?: boolean; expanded?: boolean}[]; structure?: ("navigation" | "dialog" | "menu" | "form" | "table")[]; elements: {
     id: string; position?: ReturnType<typeof coarsePosition>; enabled?: boolean; expanded?: boolean; selected?: boolean; required?: boolean; valueMatched?: boolean;
   }[];
 };

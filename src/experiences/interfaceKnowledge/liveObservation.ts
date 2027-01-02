@@ -26,8 +26,7 @@ function ownerForm(element:Element):HTMLFormElement|null {
   const owners=Array.from(document.querySelectorAll("[aria-controls]")).filter(item=>item.getAttribute("aria-controls")===popup.id);
   return owners.length===1?owners[0].closest("form"):null;
 }
-function describe(element:Element,id:string):LiveControl|undefined {
-  const label=suggestInterfaceLabel(element);
+function describe(element:Element,id:string,label=suggestInterfaceLabel(element)):LiveControl|undefined {
   if(!label || element.getRootNode()!==document) return;
   const facts=readStrictSemantics(element,new Set([label]),true);
   if(!facts||!roles.has(facts.role)||facts.label!==label) return;
@@ -55,28 +54,75 @@ function describe(element:Element,id:string):LiveControl|undefined {
 }
 const semanticIdentity=(target:LiveControl)=>JSON.stringify([target.label,target.role,target.container,target.parentLabel,target.tag,target.inputType,target.destination]);
 const identity=(target:LiveControl)=>JSON.stringify([semanticIdentity(target),target.selectors,target.form,target.submit,target.autosave]);
+// Task-ticket-scoped, short-lived observation cache. Never used by the
+// execution resolver, which still reads the live DOM before every dispatch.
+type CachedObservation={snapshot:ScreenObservation & {controls:LiveControl[]}; ticket:string; key:string; at:number};
+let previous:CachedObservation|undefined, observer:MutationObserver|undefined, dirty=true, cleanup:ReturnType<typeof setTimeout>|undefined;
+const invalidate=()=>{dirty=true;};
+function stopObserving(){
+  observer?.disconnect();observer=undefined;previous=undefined;dirty=true;
+  for(const event of ["resize","scroll","input","change","focusin","focusout","transitionend","animationend","load"]) window.removeEventListener(event,invalidate,true);
+}
+function monitor(){
+  if(!observer){
+    observer=new MutationObserver(invalidate);
+    observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true});
+    for(const event of ["resize","scroll","input","change","focusin","focusout","transitionend","animationend","load"]) window.addEventListener(event,invalidate,true);
+  }
+  clearTimeout(cleanup);cleanup=setTimeout(stopObserving,5000);
+  if(observer.takeRecords().length)dirty=true;
+}
+function rank(entry:LiveControl,terms:string[]){
+  const text=[entry.label,entry.parentLabel,entry.destination].join(" ").toLowerCase();
+  return terms.reduce((score,term)=>score+(text.includes(term)?4:0),0)+(entry.container==="form"?2:0)+(entry.role==="link"?1:0);
+}
 export function captureLive(policy:ScreenPolicy,signal:AbortSignal,walk:Walk):ScreenObservation|null {
   const initial=location.pathname;
-  const entries:LiveControl[]=[];
-  let serial=0;
-  const complete=walk(element=>{
-    const facts=describe(element,"c"+serial);
-    if(facts) {serial++;entries.push(facts);}
-  },signal);
-  if(signal.aborted||initial!==location.pathname) return null;
-  const counts=new Map<string,number>();
-  for(const entry of entries) counts.set(semanticIdentity(entry),(counts.get(semanticIdentity(entry))??0)+1);
-  // Omit ambiguous targets instead of selecting the first. Preserve headings
-  // as potential context, but never dispatch against them.
-  const controls:LiveControl[]=[];
-  let bytes=0;
-  for(const entry of entries.filter(entry=>counts.get(semanticIdentity(entry))===1).slice(0,72)) {
-    const control={...entry,id:"c"+controls.length};
-    const size=new TextEncoder().encode(JSON.stringify(control)).length;
-    if(bytes+size>25_000)continue;
-    bytes+=size;controls.push(control);
+  const terms=(policy.focusTerms??[]).slice(0,16).map(term=>term.toLowerCase());
+  const key=JSON.stringify([location.href,policy.page,policy.revision,terms,innerWidth,innerHeight]);
+  const base=previous&&previous.key===key&&previous.ticket===policy.liveBase?previous:undefined;
+  if(policy.liveObservationId)monitor();
+  else stopObserving();
+  let snapshot:CachedObservation["snapshot"];
+  if(base&&!dirty&&base.snapshot.complete&&performance.now()-base.at<500&&!document.getAnimations?.().some(animation=>animation.playState==="running")){
+    snapshot={...base.snapshot,capturedAt:Date.now()};
+  }else{
+    const entries:LiveControl[]=[];
+    const complete=walk(element=>{
+      const facts=describe(element,"c"+entries.length);
+      if(facts)entries.push(facts);
+    },signal);
+    if(signal.aborted||initial!==location.pathname)return null;
+    const counts=new Map<string,number>();
+    for(const entry of entries) counts.set(semanticIdentity(entry),(counts.get(semanticIdentity(entry))??0)+1);
+    const eligible=entries.filter(entry=>counts.get(semanticIdentity(entry))===1);
+    if(terms.length)eligible.sort((a,b)=>rank(b,terms)-rank(a,terms));
+    const controls:LiveControl[]=[];
+    let bytes=0;
+    const encoder=new TextEncoder();
+    for(const entry of eligible.slice(0,72)) {
+      const control={...entry,id:"c"+controls.length};
+      const size=encoder.encode(JSON.stringify(control)).length;
+      if(bytes+size>25_000)continue;
+      bytes+=size;controls.push(control);
+    }
+    snapshot={schemaVersion:1,page:policy.page,revision:policy.revision,capturedAt:Date.now(),elements:[],live:true,complete,controls};
+    dirty=!!observer?.takeRecords().length;
   }
-  return {schemaVersion:1,page:policy.page,revision:policy.revision,capturedAt:Date.now(),elements:[],live:true,complete,controls};
+  if(signal.aborted||initial!==location.pathname)return null;
+  if(policy.liveObservationId){
+    previous={snapshot,ticket:policy.liveObservationId,key,at:base?.snapshot.controls===snapshot.controls?base.at:performance.now()};
+    if(base?.snapshot.complete&&snapshot.complete){
+      const old=new Map(base.snapshot.controls.map(control=>[control.id,JSON.stringify(control)]));
+      const ids=new Set(snapshot.controls.map(control=>control.id));
+      const changed=snapshot.controls.filter(control=>old.get(control.id)!==JSON.stringify(control));
+      const removed=base.snapshot.controls.filter(control=>!ids.has(control.id)).map(control=>control.id);
+      // A full snapshot is smaller when a large part of the interface changes.
+      const delta={...snapshot,base:base.ticket,removed,controls:changed};
+      if(JSON.stringify(delta).length<JSON.stringify(snapshot).length)return delta;
+    }
+  }
+  return snapshot;
 }
 export function resolveLive(target:LiveControl,signal:AbortSignal,walk:Walk,requireState=true):Element|null {
   if(signal.aborted) return null;
@@ -84,7 +130,9 @@ export function resolveLive(target:LiveControl,signal:AbortSignal,walk:Walk,requ
   const expected=identity(target);
   let semanticMatches=0;
   const complete=walk(element=>{
-    const facts=describe(element,target.id);
+    const label=suggestInterfaceLabel(element);
+    if(label!==target.label)return;
+    const facts=describe(element,target.id,label);
     if(facts&&semanticIdentity(facts)===semanticIdentity(target))semanticMatches++;
     if(facts&&facts.enabled&&identity(facts)===expected&&(!requireState||facts.expanded===target.expanded&&facts.selected===target.selected&&JSON.stringify(facts.options)===JSON.stringify(target.options))) matches.push(element);
   },signal);

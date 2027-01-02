@@ -5,6 +5,9 @@ export type ScreenPolicy = {
     page: string;
     mode: "live" | "curated";
     live?: true;
+    liveBase?: string;
+    liveObservationId?: string;
+    focusTerms?: string[];
     discovery?: boolean;
     ordinaryLabels?: string[];
     excluded?: {
@@ -30,6 +33,8 @@ export type ScreenObservation = {
     complete?: boolean;
     live?: true;
     controls?: LiveControl[];
+    base?: string;
+    removed?: string[];
     discovered?: {
         label: string;
         role: string;

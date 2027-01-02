@@ -1,4 +1,4 @@
-import { f as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, c as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-C87G05Zi.js";
+import { f as computeElementRole, S as SensitiveElementDetector, P as PANEL_NAMES, c as clampPosition, p as positionFrame, s as setRect, g as positionSpotlight } from "./module-DDLYsm4E.js";
 const sensitive = new SensitiveElementDetector();
 const excluded = [
   "[data-movcues-private]",
@@ -286,9 +286,8 @@ function ownerForm(element) {
   const owners = Array.from(document.querySelectorAll("[aria-controls]")).filter((item) => item.getAttribute("aria-controls") === popup.id);
   return owners.length === 1 ? owners[0].closest("form") : null;
 }
-function describe(element, id) {
+function describe(element, id, label = suggestInterfaceLabel(element)) {
   var _a;
-  const label = suggestInterfaceLabel(element);
   if (!label || element.getRootNode() !== document) return;
   const facts = readStrictSemantics(element, /* @__PURE__ */ new Set([label]), true);
   if (!facts || !roles.has(facts.role) || facts.label !== label) return;
@@ -328,30 +327,79 @@ function describe(element, id) {
 }
 const semanticIdentity = (target) => JSON.stringify([target.label, target.role, target.container, target.parentLabel, target.tag, target.inputType, target.destination]);
 const identity = (target) => JSON.stringify([semanticIdentity(target), target.selectors, target.form, target.submit, target.autosave]);
-function captureLive(policy, signal, walk) {
-  const initial = location.pathname;
-  const entries = [];
-  let serial = 0;
-  const complete = walk((element) => {
-    const facts = describe(element, "c" + serial);
-    if (facts) {
-      serial++;
-      entries.push(facts);
-    }
-  }, signal);
-  if (signal.aborted || initial !== location.pathname) return null;
-  const counts = /* @__PURE__ */ new Map();
-  for (const entry of entries) counts.set(semanticIdentity(entry), (counts.get(semanticIdentity(entry)) ?? 0) + 1);
-  const controls = [];
-  let bytes = 0;
-  for (const entry of entries.filter((entry2) => counts.get(semanticIdentity(entry2)) === 1).slice(0, 72)) {
-    const control = { ...entry, id: "c" + controls.length };
-    const size = new TextEncoder().encode(JSON.stringify(control)).length;
-    if (bytes + size > 25e3) continue;
-    bytes += size;
-    controls.push(control);
+let previous, observer, dirty = true, cleanup;
+const invalidate = () => {
+  dirty = true;
+};
+function stopObserving() {
+  observer == null ? void 0 : observer.disconnect();
+  observer = void 0;
+  previous = void 0;
+  dirty = true;
+  for (const event of ["resize", "scroll", "input", "change", "focusin", "focusout", "transitionend", "animationend", "load"]) window.removeEventListener(event, invalidate, true);
+}
+function monitor() {
+  if (!observer) {
+    observer = new MutationObserver(invalidate);
+    observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true });
+    for (const event of ["resize", "scroll", "input", "change", "focusin", "focusout", "transitionend", "animationend", "load"]) window.addEventListener(event, invalidate, true);
   }
-  return { schemaVersion: 1, page: policy.page, revision: policy.revision, capturedAt: Date.now(), elements: [], live: true, complete, controls };
+  clearTimeout(cleanup);
+  cleanup = setTimeout(stopObserving, 5e3);
+  if (observer.takeRecords().length) dirty = true;
+}
+function rank(entry, terms) {
+  const text = [entry.label, entry.parentLabel, entry.destination].join(" ").toLowerCase();
+  return terms.reduce((score, term) => score + (text.includes(term) ? 4 : 0), 0) + (entry.container === "form" ? 2 : 0) + (entry.role === "link" ? 1 : 0);
+}
+function captureLive(policy, signal, walk) {
+  var _a;
+  const initial = location.pathname;
+  const terms = (policy.focusTerms ?? []).slice(0, 16).map((term) => term.toLowerCase());
+  const key = JSON.stringify([location.href, policy.page, policy.revision, terms, innerWidth, innerHeight]);
+  const base = previous && previous.key === key && previous.ticket === policy.liveBase ? previous : void 0;
+  if (policy.liveObservationId) monitor();
+  else stopObserving();
+  let snapshot;
+  if (base && !dirty && base.snapshot.complete && performance.now() - base.at < 500 && !((_a = document.getAnimations) == null ? void 0 : _a.call(document).some((animation) => animation.playState === "running"))) {
+    snapshot = { ...base.snapshot, capturedAt: Date.now() };
+  } else {
+    const entries = [];
+    const complete = walk((element) => {
+      const facts = describe(element, "c" + entries.length);
+      if (facts) entries.push(facts);
+    }, signal);
+    if (signal.aborted || initial !== location.pathname) return null;
+    const counts = /* @__PURE__ */ new Map();
+    for (const entry of entries) counts.set(semanticIdentity(entry), (counts.get(semanticIdentity(entry)) ?? 0) + 1);
+    const eligible = entries.filter((entry) => counts.get(semanticIdentity(entry)) === 1);
+    if (terms.length) eligible.sort((a, b) => rank(b, terms) - rank(a, terms));
+    const controls = [];
+    let bytes = 0;
+    const encoder = new TextEncoder();
+    for (const entry of eligible.slice(0, 72)) {
+      const control = { ...entry, id: "c" + controls.length };
+      const size = encoder.encode(JSON.stringify(control)).length;
+      if (bytes + size > 25e3) continue;
+      bytes += size;
+      controls.push(control);
+    }
+    snapshot = { schemaVersion: 1, page: policy.page, revision: policy.revision, capturedAt: Date.now(), elements: [], live: true, complete, controls };
+    dirty = !!(observer == null ? void 0 : observer.takeRecords().length);
+  }
+  if (signal.aborted || initial !== location.pathname) return null;
+  if (policy.liveObservationId) {
+    previous = { snapshot, ticket: policy.liveObservationId, key, at: (base == null ? void 0 : base.snapshot.controls) === snapshot.controls ? base.at : performance.now() };
+    if ((base == null ? void 0 : base.snapshot.complete) && snapshot.complete) {
+      const old = new Map(base.snapshot.controls.map((control) => [control.id, JSON.stringify(control)]));
+      const ids = new Set(snapshot.controls.map((control) => control.id));
+      const changed = snapshot.controls.filter((control) => old.get(control.id) !== JSON.stringify(control));
+      const removed = base.snapshot.controls.filter((control) => !ids.has(control.id)).map((control) => control.id);
+      const delta = { ...snapshot, base: base.ticket, removed, controls: changed };
+      if (JSON.stringify(delta).length < JSON.stringify(snapshot).length) return delta;
+    }
+  }
+  return snapshot;
 }
 function resolveLive(target, signal, walk, requireState = true) {
   if (signal.aborted) return null;
@@ -359,7 +407,9 @@ function resolveLive(target, signal, walk, requireState = true) {
   const expected = identity(target);
   let semanticMatches = 0;
   const complete = walk((element) => {
-    const facts = describe(element, target.id);
+    const label = suggestInterfaceLabel(element);
+    if (label !== target.label) return;
+    const facts = describe(element, target.id, label);
     if (facts && semanticIdentity(facts) === semanticIdentity(target)) semanticMatches++;
     if (facts && facts.enabled && identity(facts) === expected && (!requireState || facts.expanded === target.expanded && facts.selected === target.selected && JSON.stringify(facts.options) === JSON.stringify(target.options))) matches.push(element);
   }, signal);
@@ -441,7 +491,7 @@ function presentGuidance(element, options, signal, validate, onEnd) {
   function stop() {
     if (listeners.signal.aborted) return;
     listeners.abort();
-    observer == null ? void 0 : observer.disconnect();
+    observer2 == null ? void 0 : observer2.disconnect();
     follower == null ? void 0 : follower.destroy();
     cursorStyle == null ? void 0 : cursorStyle.remove();
     frame.cancel();
@@ -514,8 +564,8 @@ function presentGuidance(element, options, signal, validate, onEnd) {
     }
   }
   const markGeometry = () => frame.request();
-  const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(markGeometry) : void 0;
-  observer == null ? void 0 : observer.observe(element);
+  const observer2 = typeof ResizeObserver !== "undefined" ? new ResizeObserver(markGeometry) : void 0;
+  observer2 == null ? void 0 : observer2.observe(element);
   window.addEventListener("scroll", markGeometry, { ...events, capture: true });
   window.addEventListener("resize", markGeometry, events);
   (_a = window.visualViewport) == null ? void 0 : _a.addEventListener("resize", markGeometry, events);
@@ -662,6 +712,16 @@ function walkInterface(visit, signal, root = document, start = performance.now()
   }
   return !signal.aborted;
 }
+function walkLiveInterface(visit, signal) {
+  const start = performance.now();
+  const candidates = document.querySelectorAll(candidate);
+  if (candidates.length > MAX_NODES) return false;
+  for (const element of candidates) {
+    if (signal.aborted || performance.now() - start >= MAX_TIME_MS) return false;
+    if (!element.closest(boundary)) visit(element);
+  }
+  return !signal.aborted;
+}
 function selectedState(element, role) {
   if (!["option", "tab"].includes(role)) return;
   const value = element.getAttribute("aria-selected");
@@ -674,7 +734,7 @@ function matchesReviewedValue(element, expected) {
 }
 const reader = {
   resolveLiveTarget(target, signal, requireState = true) {
-    return resolveLive(target, signal, walkInterface, requireState);
+    return resolveLive(target, signal, walkLiveInterface, requireState);
   },
   resolveExecutionTarget(target, signal) {
     return target.selectors.length && !target.discovered ? resolveHighlightTarget(target, signal, () => false) : null;
@@ -689,7 +749,7 @@ const reader = {
   capture(policy, signal) {
     const startPath = location.pathname;
     if (!matchesScreenPage(policy.page, startPath) || signal.aborted) return null;
-    if (policy.live) return captureLive(policy, signal, walkInterface);
+    if (policy.live) return captureLive(policy, signal, walkLiveInterface);
     const approved = new Set(policy.elements.map((element) => element.label));
     const allowed = /* @__PURE__ */ new Map();
     for (const element of policy.elements) {
@@ -830,4 +890,4 @@ export {
   readStrictSemantics as r,
   suggestInterfaceLabel as s
 };
-//# sourceMappingURL=reader-rhTEoJRg.js.map
+//# sourceMappingURL=reader-CWWutvHA.js.map

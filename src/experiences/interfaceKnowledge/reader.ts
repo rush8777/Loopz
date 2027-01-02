@@ -44,6 +44,20 @@ export function walkInterface(visit: (node: Element) => void, signal: AbortSigna
   return !signal.aborted;
 }
 
+// Live document-root execution excludes shadow roots and the same privacy
+// boundaries as the legacy traversal. Native candidate enumeration avoids
+// visiting thousands of unrelated layout/text nodes in JS.
+function walkLiveInterface(visit: (node: Element) => void, signal: AbortSignal) {
+  const start=performance.now();
+  const candidates=document.querySelectorAll(candidate);
+  if(candidates.length>MAX_NODES) return false;
+  for(const element of candidates) {
+    if(signal.aborted||performance.now()-start>=MAX_TIME_MS) return false;
+    if(!element.closest(boundary)) visit(element);
+  }
+  return !signal.aborted;
+}
+
 function selectedState(element: Element, role: string) {
   if (!["option", "tab"].includes(role)) return;
   const value = element.getAttribute("aria-selected");
@@ -59,7 +73,7 @@ function matchesReviewedValue(element: Element, expected: string) {
 }
 
 export const reader: InterfaceReader = {
-  resolveLiveTarget(target,signal,requireState=true) {return resolveLive(target,signal,walkInterface,requireState);},
+  resolveLiveTarget(target,signal,requireState=true) {return resolveLive(target,signal,walkLiveInterface,requireState);},
   resolveExecutionTarget(target, signal) {
     return target.selectors.length && !target.discovered ? resolveHighlightTarget(target, signal, () => false) : null;
   },
@@ -73,7 +87,7 @@ export const reader: InterfaceReader = {
   capture(policy: ScreenPolicy, signal: AbortSignal) {
     const startPath = location.pathname;
     if (!matchesScreenPage(policy.page, startPath) || signal.aborted) return null;
-    if(policy.live) return captureLive(policy,signal,walkInterface);
+    if(policy.live) return captureLive(policy,signal,walkLiveInterface);
     const approved = new Set(policy.elements.map(element => element.label));
     const allowed = new Map<string, ScreenPolicy["elements"]>();
     for (const element of policy.elements) {
