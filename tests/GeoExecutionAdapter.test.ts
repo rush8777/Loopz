@@ -19,6 +19,21 @@ describe("Geo execution browser adapter", () => {
   });
   afterEach(() => { vi.restoreAllMocks(); document.body.replaceChildren(); Reflect.deleteProperty(document, "elementFromPoint"); });
 
+  it("attempts an observed live link without a destination and leaves its result uncertain", async () => {
+    const link = document.createElement("a");
+    link.textContent = "Studio";
+    document.body.replaceChildren(link);
+    Object.defineProperty(link, "scrollIntoView", { value: vi.fn() });
+    vi.spyOn(link, "getBoundingClientRect").mockReturnValue(new DOMRect(1, 1, 100, 20));
+    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => link });
+    vi.spyOn(reader, "resolveLiveTarget").mockReturnValue(link);
+    const click = vi.fn();
+    link.addEventListener("click", click);
+    const facts = { id: "c0", label: "Studio", role: "link" as const, tag: "a" as const, selectors: [], enabled: true, form: "none" as const, submit: false, autosave: false };
+    expect(await dispatch(claim({ live: true, action: "navigate", target: facts, expected: facts }))).toBe("unknown");
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
   it("uses the native setter and verifies the authorized value after events", async () => {
     const input = document.querySelector("input")!;
     const fieldInput = vi.fn();

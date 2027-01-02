@@ -69,6 +69,13 @@ export async function executeOperation(operation: ClaimedOperation, reader: Inte
         // Use only the verified same-origin URL, not an arbitrary click handler.
         navigating=true;location.assign(url.href);return "navigating";
       }
+      if(operation.action==="navigate" && target instanceof HTMLAnchorElement && !facts.destination) {
+        const url=new URL(target.href || location.href,location.href);
+        if(url.origin!==location.origin || url.username || url.password || url.search || url.hash || url.pathname!==location.pathname || target.hasAttribute("download") ||
+          target.target && target.target!=="_self" || document.querySelector("base[target]") && !target.target || !valid()) return "unknown";
+        dispatch();target.click();
+        return "unknown";
+      }
       let check:(()=>boolean)|undefined;
       if(operation.action==="click" && nonSubmitting(target)) {
         if(facts.role==="tab" && facts.selected!==true) check=()=>target.getAttribute("aria-selected")==="true";

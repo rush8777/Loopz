@@ -271,7 +271,7 @@
   const roles = /* @__PURE__ */ new Set(["link", "button", "textbox", "combobox", "checkbox", "radio", "tab", "option", "heading"]);
   const tags = /* @__PURE__ */ new Set(["a", "button", "input", "textarea", "select", "div", "span", "li", "h1", "h2", "h3", "h4", "h5", "h6"]);
   const types = /* @__PURE__ */ new Set(["text", "search", "number", "checkbox", "radio", "button", "submit", "reset"]);
-  const route = /^\/(?:[a-z][a-z-]{0,29}(?:\/[a-z][a-z-]{0,29})*)?$/i;
+  const route = /^\/(?:[a-z0-9_][a-z0-9_-]{0,79}(?:\/[a-z0-9_][a-z0-9_-]{0,79})*)?$/i;
   const privateRoute = /(?:^|[/-])(?:auth|password|token|secret|credential|otp|session|security|billing|payment|logout|delete|remove|destroy|publish|deploy|send|transfer|purchase|checkout|reset|disable|revoke|invite)(?=$|[/-])/i;
   function destination(element) {
     if (!(element instanceof HTMLAnchorElement) || element.hasAttribute("download") || element.target && element.target !== "_self" || document.querySelector("base[target]") && !element.target) return;

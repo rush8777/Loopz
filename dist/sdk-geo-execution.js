@@ -227,6 +227,13 @@
           location.assign(url.href);
           return "navigating";
         }
+        if (operation.action === "navigate" && target instanceof HTMLAnchorElement && !facts.destination) {
+          const url = new URL(target.href || location.href, location.href);
+          if (url.origin !== location.origin || url.username || url.password || url.search || url.hash || url.pathname !== location.pathname || target.hasAttribute("download") || target.target && target.target !== "_self" || document.querySelector("base[target]") && !target.target || !valid()) return "unknown";
+          dispatch();
+          target.click();
+          return "unknown";
+        }
         let check2;
         if (operation.action === "click" && nonSubmitting(target)) {
           if (facts.role === "tab" && facts.selected !== true) check2 = () => target.getAttribute("aria-selected") === "true";
